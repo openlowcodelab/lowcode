@@ -1,0 +1,499 @@
+@page "/mini-game/manage"
+
+@layout MiniGameLayout
+@inject IMiniGameAppService GameService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject HToastService Toast
+
+<HCard Title="游戏管理" Description="游戏条目可改名、换图标、调难度、上下架；玩法与参数由元数据声明，表单自动生成。">
+    <Extra>
+        <button class="h-btn h-btn-sm" @onclick="ShowMeta">查看元数据</button>
+        <button class="h-btn h-btn-primary h-btn-sm" @onclick="ShowCreate">新增游戏</button>
+    </Extra>
+    <ChildContent>
+
+    <div class="h-toolbar">
+        <input type="text" class="h-input" style="width:180px;" placeholder="名称 / 编码"
+               @bind="filter" @bind:event="oninput" @onkeyup="OnFilterKeyUp" />
+        <select class="h-input" style="width:150px;" @bind="rendererFilter">
+            <option value="">全部玩法</option>
+            @foreach (var schema in schemaSet.Schemas)
+            {
+                <option value="@schema.Renderer">@schema.Name</option>
+            }
+        </select>
+        <button class="h-btn h-btn-primary" @onclick="LoadAsync">查询</button>
+        <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">排行榜</button>
+        <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game"))">去游戏大厅</button>
+    </div>
+
+    <HTable Loading="@loading" ShowEmpty="@(!loading && !items.Any())">
+        <thead>
+            <tr>
+                <th style="width:52px;">图标</th>
+                <th>名称</th>
+                <th>编码</th>
+                <th>分类</th>
+                <th>渲染器</th>
+                <th>玩法参数</th>
+                <th style="width:64px;">排序</th>
+                <th style="width:76px;">状态</th>
+                <th>游玩 / 最高分</th>
+                <th style="width:190px;">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var item in items)
+            {
+                <tr>
+                    <td style="font-size:22px;">@item.Icon</td>
+                    <td><strong>@item.Name</strong></td>
+                    <td><span class="mg-tag">@item.Code</span></td>
+                    <td>@item.Category</td>
+                    <td><span class="mg-tag mg-tag-purple">@item.RendererName</span></td>
+                    <td><span class="mg-config-summary">@ConfigSummary(item)</span></td>
+                    <td>@item.SortOrder</td>
+                    <td>
+                        <span class="mg-tag @(item.IsEnabled ? "mg-tag-green" : "")">
+                            @(item.IsEnabled ? "已上架" : "已下架")
+                        </span>
+                    </td>
+                    <td>@item.PlayCount 次 / @item.BestScore 分</td>
+                    <td>
+                        <span class="row-actions">
+                            <a @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{item.Id}"))">试玩</a>
+                            <a @onclick="@(() => ShowEdit(item))">编辑</a>
+                            <a @onclick="@(() => ToggleEnabled(item))">@(item.IsEnabled ? "下架" : "上架")</a>
+                            <a class="danger" @onclick="@(() => ConfirmDelete(item))">删除</a>
+                        </span>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </HTable>
+
+    </ChildContent>
+</HCard>
+
+<HModal Title="@modalTitle" Visible="@showModal" OnOk="SaveAsync" OnCancel="CloseModal"
+        ConfirmLoading="@saving" Style="width:680px;">
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">渲染器</label>
+        <div class="h-form-control">
+            <select class="h-input" value="@current.Renderer" @onchange="OnRendererChanged">
+                @foreach (var schema in schemaSet.Schemas)
+                {
+                    <option value="@schema.Renderer">@schema.Name（@schema.Renderer）</option>
+                }
+            </select>
+            <div class="mg-form-tip">来自玩法元数据；切换后下方参数表单会按新玩法自动重建。</div>
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">游戏名称</label>
+        <div class="h-form-control">
+            <input type="text" class="h-input" @bind="current.Name" placeholder="如：贪吃蛇大作战" />
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">图标</label>
+        <div class="h-form-control h-space">
+            <input type="text" class="h-input" style="width:90px;" @bind="current.Icon" />
+            @foreach (var icon in QuickIcons)
+            {
+                <button class="h-btn h-btn-sm" @onclick="@(() => current.Icon = icon)">@icon</button>
+            }
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">分类</label>
+        <div class="h-form-control">
+            <input type="text" class="h-input" list="mg-category-options" @bind="current.Category" />
+            <datalist id="mg-category-options">
+                @foreach (var c in CategoryOptions)
+                {
+                    <option value="@c"></option>
+                }
+            </datalist>
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">难度</label>
+        <div class="h-form-control">
+            <input type="text" class="h-input" list="mg-difficulty-options" @bind="current.Difficulty" />
+            <datalist id="mg-difficulty-options">
+                @foreach (var d in DifficultyOptions)
+                {
+                    <option value="@d"></option>
+                }
+            </datalist>
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">编码</label>
+        <div class="h-form-control">
+            <input type="text" class="h-input" @bind="current.Code" placeholder="留空自动生成" />
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">排序值</label>
+        <div class="h-form-control">
+            <input type="number" class="h-input" @bind="current.SortOrder" />
+            <span class="mg-form-tip" style="margin-left:8px;">越小越靠前</span>
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">简介</label>
+        <div class="h-form-control">
+            <textarea class="h-textarea" rows="2" @bind="current.Description"></textarea>
+        </div>
+    </div>
+    <div class="h-form-item h-form-horizontal">
+        <label class="h-form-label">上架状态</label>
+        <div class="h-form-control">
+            <label style="font-size:14px;">
+                <input type="checkbox" @bind="current.IsEnabled" /> 在大厅展示，允许开始游玩
+            </label>
+        </div>
+    </div>
+
+    <div class="mg-meta-section">
+        <div class="mg-meta-title">
+            玩法参数
+            <span>由 @(CurrentSchema?.Name ?? "元数据") 的 params 声明自动生成</span>
+        </div>
+        @if (CurrentSchema is null)
+        {
+            <div class="mg-form-tip">请选择一个渲染器。</div>
+        }
+        else if (CurrentSchema.Params.Length == 0)
+        {
+            <div class="mg-form-tip">该玩法没有可配置参数。</div>
+        }
+        else
+        {
+            @foreach (var define in CurrentSchema.Params)
+            {
+                var param = define;
+                <div class="h-form-item h-form-horizontal">
+                    <label class="h-form-label">@param.Label</label>
+                    <div class="h-form-control">
+                        @if (param.Type == GameParamTypes.Select)
+                        {
+                            <select class="h-input" value="@GetConfigValue(param)"
+                                    @onchange="@(e => SetConfigValue(param, e.Value?.ToString()))">
+                                @foreach (var option in param.Options ?? [])
+                                {
+                                    <option value="@option.Value">@option.Label</option>
+                                }
+                            </select>
+                        }
+                        else if (param.Type == GameParamTypes.Switch)
+                        {
+                            <label style="font-size:14px;">
+                                <input type="checkbox" checked="@IsSwitchOn(param)"
+                                       @onchange="@(e => SetSwitchValue(param, e))" /> 启用
+                            </label>
+                        }
+                        else if (param.Type == GameParamTypes.Number)
+                        {
+                            <input type="number" class="h-input" style="width:160px;"
+                                   min="@param.Min" max="@param.Max" value="@GetConfigValue(param)"
+                                   @onchange="@(e => SetConfigValue(param, e.Value?.ToString()))" />
+                        }
+                        else
+                        {
+                            <input type="text" class="h-input" value="@GetConfigValue(param)"
+                                   @onchange="@(e => SetConfigValue(param, e.Value?.ToString()))" />
+                        }
+                        @if (!string.IsNullOrWhiteSpace(param.Tip))
+                        {
+                            <div class="mg-form-tip">@param.Tip</div>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </div>
+</HModal>
+
+<HModal Title="玩法元数据（低代码）" Visible="@showMetaModal" OnOk="SyncAsync" OnCancel="@(() => showMetaModal = false)"
+        ConfirmLoading="@syncing" Style="width:720px;" OkText="从元数据同步">
+    <div class="mg-meta-source">
+        来源：<strong>@schemaSet.Source</strong>
+        @if (!string.IsNullOrWhiteSpace(schemaSet.SourcePath))
+        {
+            <span>@schemaSet.SourcePath</span>
+        }
+    </div>
+    <div class="mg-form-tip" style="margin:8px 0;">
+        JSON 中的 code / renderer / params 决定大厅条目、参数表单与游玩页组件。
+        部署时在内容根目录放 <code>mini-game/game-schemas.json</code> 即可热覆盖，无需重新编译。
+    </div>
+    <textarea class="h-textarea mg-meta-json" rows="14" readonly>@MetaJson</textarea>
+    <label class="mg-meta-check" style="font-size:14px;margin-top:10px;">
+        <input type="checkbox" @bind="refreshExisting" /> 同步时同时刷新已存在条目的展示信息（不覆盖参数 / 排序 / 上下架）
+    </label>
+</HModal>
+
+@code {
+    private static readonly string[] QuickIcons = ["🎮", "🐍", "🧩", "🃏", "⭕", "🔢", "💣", "🧱", "🎯", "🚀"];
+    private static readonly string[] CategoryOptions = ["经典", "益智", "记忆", "休闲", "反应"];
+    private static readonly string[] DifficultyOptions = ["简单", "中等", "挑战"];
+
+    private List<GameDto> items = [];
+    private GameSchemaSetDto schemaSet = new();
+    private bool loading;
+    private string filter = string.Empty;
+    private string rendererFilter = string.Empty;
+
+    private bool showModal;
+    private bool saving;
+    private string modalTitle = "新增游戏";
+    private Guid? editingId;
+    private CreateUpdateGameDto current = new();
+    private GameConfig currentConfig = new();
+
+    private bool showMetaModal;
+    private bool syncing;
+    private bool refreshExisting;
+
+    private GameSchema? CurrentSchema => MiniGameClientCache.Find(schemaSet, current.Renderer);
+    private string MetaJson => GameSchemaCatalog.ToJson(schemaSet.Schemas);
+
+    protected override async Task OnInitializedAsync()
+    {
+        schemaSet = await MiniGameClientCache.GetSchemasAsync(GameService);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            var input = new GameQueryDto
+            {
+                MaxResultCount = 200,
+                Filter = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim(),
+                Renderer = string.IsNullOrWhiteSpace(rendererFilter) ? null : rendererFilter
+            };
+            items = ((await GameService.GetListAsync(input)).Data?.Items ?? []).ToList();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"加载失败：{ex.Message}（首次使用请先运行数据库迁移）", 6000);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void OnFilterKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") _ = LoadAsync();
+    }
+
+    private void ShowCreate()
+    {
+        var schema = schemaSet.Schemas.FirstOrDefault();
+        editingId = null;
+        modalTitle = "新增游戏";
+        current = new CreateUpdateGameDto
+        {
+            Renderer = schema?.Renderer ?? string.Empty,
+            SortOrder = 100,
+            IsEnabled = true
+        };
+        currentConfig = schema?.Defaults ?? new GameConfig();
+        if (schema is not null) ApplySchemaDefaults(schema);
+        showModal = true;
+    }
+
+    private void ShowEdit(GameDto item)
+    {
+        var schema = MiniGameClientCache.Find(schemaSet, item.Renderer);
+        editingId = item.Id;
+        modalTitle = $"编辑「{item.Name}」";
+        current = new CreateUpdateGameDto
+        {
+            Code = item.Code,
+            Name = item.Name,
+            Icon = item.Icon,
+            Category = item.Category,
+            Renderer = item.Renderer,
+            Description = item.Description,
+            Difficulty = item.Difficulty,
+            SortOrder = item.SortOrder,
+            IsEnabled = item.IsEnabled
+        };
+        currentConfig = GameConfig.Merge(schema, GameConfig.FromJson(item.ConfigJson));
+        current.ConfigJson = currentConfig.ToJson();
+        showModal = true;
+    }
+
+    private void ApplySchemaDefaults(GameSchema schema)
+    {
+        current.Renderer = schema.Renderer;
+        current.Name = schema.Name;
+        current.Icon = schema.Icon;
+        current.Category = schema.Category;
+        current.Difficulty = schema.Difficulty;
+        current.Description = schema.Description;
+        current.Code = string.Empty;
+        currentConfig = schema.Defaults;
+        current.ConfigJson = currentConfig.ToJson();
+    }
+
+    private void OnRendererChanged(ChangeEventArgs args)
+    {
+        var schema = MiniGameClientCache.Find(schemaSet, args.Value?.ToString());
+        if (schema is null) return;
+
+        current.Renderer = schema.Renderer;
+        currentConfig = schema.Defaults;
+        current.ConfigJson = currentConfig.ToJson();
+
+        // 新增时顺带带出默认展示信息；编辑时只重建参数，避免覆盖用户改过的名字
+        if (editingId is null) ApplySchemaDefaults(schema);
+    }
+
+    private string GetConfigValue(GameParamDefine define) =>
+        currentConfig.Get(define.Key, define.DefaultValue ?? string.Empty);
+
+    private bool IsSwitchOn(GameParamDefine define) =>
+        string.Equals(GetConfigValue(define), "true", StringComparison.OrdinalIgnoreCase);
+
+    private void SetConfigValue(GameParamDefine define, string? value)
+    {
+        currentConfig.Set(define.Key, value ?? define.DefaultValue ?? string.Empty);
+        current.ConfigJson = currentConfig.ToJson();
+    }
+
+    private void SetSwitchValue(GameParamDefine define, ChangeEventArgs args) =>
+        SetConfigValue(define, args.Value is bool b && b ? "true" : "false");
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(current.Name))
+        {
+            Toast.Warning("游戏名称不能为空");
+            return;
+        }
+        if (CurrentSchema is null)
+        {
+            Toast.Warning("请选择已声明的渲染器");
+            return;
+        }
+
+        current.ConfigJson = currentConfig.ToJson();
+        saving = true;
+        try
+        {
+            if (editingId.HasValue)
+                await GameService.UpdateAsync(editingId.Value, current);
+            else
+                await GameService.CreateAsync(current);
+
+            Toast.Success("已保存");
+            CloseModal();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"保存失败：{ex.Message}");
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task ToggleEnabled(GameDto item)
+    {
+        try
+        {
+            await GameService.UpdateAsync(item.Id, new CreateUpdateGameDto
+            {
+                Code = item.Code,
+                Name = item.Name,
+                Icon = item.Icon,
+                Category = item.Category,
+                Renderer = item.Renderer,
+                Description = item.Description,
+                Difficulty = item.Difficulty,
+                SortOrder = item.SortOrder,
+                ConfigJson = item.ConfigJson,
+                IsEnabled = !item.IsEnabled
+            });
+            Toast.Success(item.IsEnabled ? "已下架" : "已上架");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"操作失败：{ex.Message}");
+        }
+    }
+
+    private async Task ConfirmDelete(GameDto item)
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm", $"确定删除游戏「{item.Name}」？历史游玩记录会保留。");
+        if (!ok) return;
+
+        try
+        {
+            await GameService.DeleteAsync(item.Id);
+            Toast.Success("已删除");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"删除失败：{ex.Message}");
+        }
+    }
+
+    private void ShowMeta() => showMetaModal = true;
+
+    private async Task SyncAsync()
+    {
+        syncing = true;
+        try
+        {
+            var result = (await GameService.SyncSchemasAsync(new SyncSchemasDto
+            {
+                RefreshExisting = refreshExisting
+            })).Data;
+
+            MiniGameClientCache.Invalidate();
+            schemaSet = await MiniGameClientCache.GetSchemasAsync(GameService);
+            Toast.Success($"同步完成：新增 {result?.Created ?? 0} 个，刷新 {result?.Updated ?? 0} 个");
+            showMetaModal = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"同步失败：{ex.Message}");
+        }
+        finally
+        {
+            syncing = false;
+        }
+    }
+
+    private static string ConfigSummary(GameDto item)
+    {
+        var config = GameConfig.FromJson(item.ConfigJson);
+        if (config.Values.Count == 0) return "默认参数";
+        return string.Join(" · ", config.Values.Take(3).Select(x => $"{x.Key}={x.Value}"));
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        editingId = null;
+        current = new CreateUpdateGameDto();
+        currentConfig = new GameConfig();
+    }
+}

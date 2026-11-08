@@ -13,6 +13,7 @@ using H.Util.Blazor;
 using H.LowCode.DesignEngine.Application.Contracts;
 using H.LowCode.RenderEngine.Application.Contracts;
 using H.LowCode.RenderEngineBase;
+using H.MiniGame.Application.Contracts;
 using H.Notification.Application.Contracts;
 using H.Order.Application.Contracts;
 using H.Organization.Application.Contracts;
@@ -44,6 +45,7 @@ public static class ClientServices
     public const string EnterpriseRemoteServiceName = "Enterprise";
     public const string SystemPortalRemoteServiceName = "SystemPortal";
     public const string AIRemoteServiceName = "AI";
+    public const string MiniGameRemoteServiceName = "MiniGame";
 
     public static void Configure(IServiceCollection services, IConfiguration configuration, string baseAddress)
     {
@@ -75,7 +77,8 @@ public static class ClientServices
             SystemPortalRemoteServiceName, OrderRemoteServiceName,
             EducationRemoteServiceName,
             SettingRemoteServiceName, SupplyChainRemoteServiceName,
-            BackgroundTaskRemoteServiceName, FileRemoteServiceName
+            BackgroundTaskRemoteServiceName, FileRemoteServiceName,
+            MiniGameRemoteServiceName
         ];
 
         foreach (var name in serviceNames)
@@ -127,6 +130,8 @@ public static class ClientServices
             s.AddHttpClientProxies(typeof(BackgroundTaskApplicationContractsModule).Assembly, BackgroundTaskRemoteServiceName),
         ["file"] = (s, _) =>
             s.AddHttpClientProxies(typeof(FileApplicationContractsModule).Assembly, FileRemoteServiceName),
+        ["mini-game"] = (s, _) =>
+            s.AddHttpClientProxies(typeof(MiniGameApplicationContractsModule).Assembly, MiniGameRemoteServiceName),
         ["account"] = (s, _) =>
             s.AddHttpClientProxies(typeof(AccountApplicationContractsModule).Assembly, AccountRemoteServiceName),
         ["ai"] = (s, _) =>

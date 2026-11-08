@@ -107,6 +107,8 @@ app.MapRazorComponents<App>()
         typeof(H.Order.Web._Imports).Assembly,
         typeof(H.Education.Web._Imports).Assembly,
         typeof(H.SupplyChain.Web._Imports).Assembly,
-        typeof(H.BackgroundTask.Web._Imports).Assembly);
+        typeof(H.BackgroundTask.Web._Imports).Assembly,
+        // 小游戏：服务端登记路由程序集后，直接访问 / 刷新 /mini-game/... 也能正确返回应用外壳
+        typeof(H.MiniGame.Web._Imports).Assembly);
 
 app.Run();

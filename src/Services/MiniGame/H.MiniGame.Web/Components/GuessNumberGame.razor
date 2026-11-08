@@ -1,0 +1,111 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+<div class="mg-stage">
+    <div class="mg-stage-main">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@attempts</span><span class="mg-stat-label">已猜次数</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@(finished ? score : 0)</span><span class="mg-stat-label">本局得分</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@min~@max</span><span class="mg-stat-label">数字范围</span></div>
+        </div>
+
+        @if (!finished)
+        {
+            <div class="h-space" style="gap:8px;">
+                <input type="number" class="h-input" style="width:140px;font-size:16px;" min="@min" max="@max"
+                       placeholder="输入 @min~@max" @bind="typing" @bind:event="oninput"
+                       @onkeyup="OnKeyUp" disabled="@finished" />
+                <button class="h-btn h-btn-primary" @onclick="Guess" disabled="@string.IsNullOrWhiteSpace(typing)">猜一下</button>
+            </div>
+        }
+        else
+        {
+            <div class="mg-notice mg-notice-win">
+                🎉 猜中了！答案就是 @target，一共用了 @attempts 次，本局得分 @score。
+            </div>
+        }
+
+        <div class="mg-guess-history">
+            @foreach (var entry in history)
+            {
+                <div class="mg-guess-row">
+                    <span class="mg-guess-num">@entry.Value</span>
+                    <span>@entry.Hint</span>
+                </div>
+            }
+            @if (history.Count == 0 && !finished)
+            {
+                <div style="font-size:13px;color:var(--h-text-3,#86909c);padding:8px 0;">
+                    我已经想好一个数了，试试看？
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="mg-stage-side">
+        <div class="mg-controls">
+            <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
+        </div>
+        <div class="mg-play-hint">
+            每次猜测都会告诉你「大了」还是「小了」。用的次数越少，得分越高（满分 @maxScore）。
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly List<(int Value, string Hint)> history = [];
+    private readonly Random random = new();
+    private int min = 1;
+    private int max = 100;
+    private int maxScore = 100;
+    private int target;
+    private int attempts;
+    private int score;
+    private bool finished;
+    private string typing = string.Empty;
+
+    protected override void OnInitialized() => Restart();
+
+    private void Restart()
+    {
+        min = Cfg.GetInt("min", 1, 0, 9999);
+        max = Cfg.GetInt("max", 100, 2, 9999);
+        if (max <= min) max = min + 1;
+        maxScore = Cfg.GetInt("maxScore", 100, 10, 1000);
+        target = random.Next(min, max + 1);
+        MarkStart();
+        attempts = 0;
+        score = 0;
+        finished = false;
+        typing = string.Empty;
+        history.Clear();
+    }
+
+    private async Task OnKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await Guess();
+    }
+
+    private async Task Guess()
+    {
+        if (finished || !int.TryParse(typing.Trim(), out var value)) return;
+        if (value < min || value > max) return;
+
+        attempts++;
+        typing = string.Empty;
+
+        if (value == target)
+        {
+            score = Math.Max(10, maxScore - (attempts - 1) * 10);
+            history.Add((value, "✅ 猜中了！"));
+            finished = true;
+            await ReportAsync(score, GameResults.Win, $"用了 {attempts} 次猜中");
+            return;
+        }
+
+        history.Insert(0, (value, value > target ? "📈 大了，往小一点猜" : "📉 小了，往大一点猜"));
+    }
+
+    public void Dispose() => history.Clear();
+}

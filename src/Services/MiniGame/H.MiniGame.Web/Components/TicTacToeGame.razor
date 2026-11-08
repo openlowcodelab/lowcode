@@ -1,0 +1,162 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+
+<div class="mg-stage">
+    <div class="mg-stage-main">
+        <div class="mg-board" style="grid-template-columns:repeat(3, 82px);gap:4px;">
+            @for (var i = 0; i < 9; i++)
+            {
+                var index = i;
+                var mark = board[index];
+                <button class="mg-ttt-cell @(mark == 'O' ? "mg-ttt-x" : mark == 'X' ? "mg-ttt-o" : "")"
+                        disabled="@(finished || mark.HasValue)" @onclick="@(() => Play(index))">
+                    @(mark == 'O' ? "⭕" : mark == 'X' ? "❌" : "")
+                </button>
+            }
+        </div>
+
+        @if (finished)
+        {
+            <div class="mg-notice @(result == "win" ? "mg-notice-win" : result == "draw" ? "mg-notice-info" : "mg-notice-lose")">
+                @resultText（本局得分 @score）
+            </div>
+        }
+        else
+        {
+            <div class="mg-notice mg-notice-info" style="margin-top:12px;">轮到你了：你是 ⭕，点一个空格落子。</div>
+        }
+    </div>
+
+    <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@wins</span><span class="mg-stat-label">胜</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@draws</span><span class="mg-stat-label">平</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@losses</span><span class="mg-stat-label">负</span></div>
+        </div>
+        <div class="mg-controls">
+            <button class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+        </div>
+        <div class="mg-play-hint">先让三个棋子连成一条直线（横、竖、斜）的一方获胜。电脑会优先堵你的必胜位。</div>
+    </div>
+</div>
+
+@code {
+    private int WinScore => Cfg.GetInt("winScore", 100, 10, 1000);
+
+    private static readonly int[][] Lines =
+    [
+        [0, 1, 2], [3, 4, 5], [6, 7, 8],
+        [0, 3, 6], [1, 4, 7], [2, 5, 8],
+        [0, 4, 8], [2, 4, 6]
+    ];
+
+    private readonly Random random = new();
+    private readonly char?[] board = new char?[9];
+    private bool finished;
+    private string result = string.Empty;
+    private string resultText = string.Empty;
+    private int score;
+    private int wins;
+    private int draws;
+    private int losses;
+
+    protected override void OnInitialized() => MarkStart();
+
+    private async Task Play(int index)
+    {
+        if (finished || board[index].HasValue) return;
+
+        board[index] = 'O';
+        if (await SettleAsync('O')) return;
+
+        var ai = PickAiMove();
+        if (ai.HasValue)
+        {
+            board[ai.Value] = 'X';
+            if (await SettleAsync('X')) return;
+        }
+
+        if (Array.TrueForAll(board, x => x.HasValue))
+        {
+            draws++;
+            await EndAsync(GameResults.Draw, WinScore / 2, "🤝 平局，旗鼓相当");
+        }
+    }
+
+    /// <summary>检查刚刚落子的一方是否获胜；只有真正结束时才结算成绩</summary>
+    private async Task<bool> SettleAsync(char player)
+    {
+        if (!HasLine(player)) return false;
+
+        if (player == 'O')
+        {
+            wins++;
+            await EndAsync(GameResults.Win, WinScore, "🎉 你赢了！三个 ⭕ 连成一线");
+        }
+        else
+        {
+            losses++;
+            await EndAsync(GameResults.Lose, WinScore / 10, "😅 电脑赢了，再来一局？");
+        }
+        return true;
+    }
+
+    private bool HasLine(char player) => Lines.Any(line => line.All(i => board[i] == player));
+
+    private int? PickAiMove()
+    {
+        if (string.Equals(Cfg.Get("aiLevel", "smart"), "random", StringComparison.OrdinalIgnoreCase))
+        {
+            var empties = Enumerable.Range(0, board.Length).Where(i => !board[i].HasValue).ToArray();
+            return empties.Length > 0 ? empties[random.Next(empties.Length)] : null;
+        }
+
+        // 1. 自己能赢就赢；2. 堵住玩家的必胜位
+        var winning = FindImmediateMove('X');
+        if (winning.HasValue) return winning;
+
+        var blocking = FindImmediateMove('O');
+        if (blocking.HasValue) return blocking;
+
+        // 3. 中心 → 角 → 边
+        if (!board[4].HasValue) return 4;
+
+        var corners = new[] { 0, 2, 6, 8 }.Where(i => !board[i].HasValue).ToArray();
+        if (corners.Length > 0) return corners[random.Next(corners.Length)];
+
+        var edges = new[] { 1, 3, 5, 7 }.Where(i => !board[i].HasValue).ToArray();
+        return edges.Length > 0 ? edges[random.Next(edges.Length)] : null;
+    }
+
+    private int? FindImmediateMove(char player)
+    {
+        for (var i = 0; i < 9; i++)
+        {
+            if (board[i].HasValue) continue;
+            board[i] = player;
+            var winsNow = HasLine(player);
+            board[i] = null;
+            if (winsNow) return i;
+        }
+        return null;
+    }
+
+    private async Task EndAsync(string kind, int points, string text)
+    {
+        finished = true;
+        result = kind;
+        resultText = text;
+        score = points;
+        await ReportAsync(points, kind, text);
+    }
+
+    private void Restart()
+    {
+        Array.Clear(board);
+        MarkStart();
+        finished = false;
+        result = string.Empty;
+        resultText = string.Empty;
+        score = 0;
+    }
+}

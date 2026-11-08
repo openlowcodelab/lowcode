@@ -1,0 +1,212 @@
+@page "/mini-game/play/{Id}"
+
+@layout MiniGameLayout
+@inject IMiniGameAppService GameService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject HToastService Toast
+
+@if (!string.IsNullOrEmpty(error))
+{
+    <HCard Title="开始游戏">
+        <div class="h-alert h-alert-error">@error</div>
+        <button class="h-btn" style="margin-top:12px;" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回游戏大厅</button>
+    </HCard>
+}
+else if (game is null)
+{
+    <HCard Title="开始游戏"><div style="padding:32px;text-align:center;color:var(--h-text-3,#86909c);">加载中…</div></HCard>
+}
+else
+{
+    <HCard>
+        <Extra>
+            <div class="h-space">
+                <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">🏆 排行榜</button>
+                <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回大厅</button>
+            </div>
+        </Extra>
+        <ChildContent>
+
+        <div class="mg-play-head">
+            <span style="font-size:32px;line-height:1;">@game.Icon</span>
+            <span class="mg-play-title">@game.Name</span>
+            <span class="mg-tag mg-tag-blue">@game.RendererName</span>
+            <span class="mg-tag">@game.Category</span>
+            <span class="mg-tag @(game.IsEnabled ? "mg-tag-green" : "mg-tag-orange")">
+                @(game.IsEnabled ? "已上架" : "未上架（试玩）")
+            </span>
+        </div>
+
+        <div class="mg-play-hint">@(string.IsNullOrWhiteSpace(game.HowToPlay) ? game.Description : game.HowToPlay)</div>
+
+        <div class="mg-player-bar">
+            <label>玩家昵称</label>
+            <input type="text" class="h-input" style="width:160px;" maxlength="20"
+                   @bind="playerName" @bind:event="oninput" placeholder="匿名玩家" />
+            <span>每局成绩会写入游玩记录并计入排行榜</span>
+        </div>
+
+        <div class="h-space" style="margin-top:12px;gap:20px;flex-wrap:wrap;">
+            <span style="font-size:13px;color:var(--h-text-3,#86909c);">
+                历史最高 <strong style="color:var(--h-primary,#165dff);">@game.BestScore</strong> 分
+            </span>
+            <span style="font-size:13px;color:var(--h-text-3,#86909c);">累计游玩 @game.PlayCount 次</span>
+            @if (lastOutcome is not null)
+            {
+                <span class="mg-tag @GameResults.GetCssClass(lastOutcome.Result)">
+                    @GameResults.GetDisplayName(lastOutcome.Result) · 本局 @lastOutcome.Score 分
+                </span>
+                @if (!string.IsNullOrWhiteSpace(lastOutcome.Detail))
+                {
+                    <span style="font-size:13px;color:var(--h-text-3,#86909c);">@lastOutcome.Detail</span>
+                }
+            }
+        </div>
+
+        <div style="margin-top:16px;">
+            @if (GameRendererRegistry.TryResolve(game.Renderer, out var componentType))
+            {
+                @* 渲染器由元数据的 renderer 字段决定，不再有按玩法枚举分支的 switch *@
+                <DynamicComponent @key="game.Id" Type="componentType" Parameters="RendererParameters" />
+            }
+            else
+            {
+                <div class="h-alert h-alert-warning">
+                    渲染器 “@game.Renderer” 尚未登记组件实现，请在 GameRendererRegistry 中补一条映射。
+                </div>
+            }
+        </div>
+
+        </ChildContent>
+    </HCard>
+}
+
+@code {
+    // 路由参数只会以字符串传入，声明成 Guid 会在赋值时抛 InvalidCastException
+    [Parameter] public string? Id { get; set; }
+
+    private GameDto? game;
+    private GameSchemaSetDto schemaSet = new();
+    private string? error;
+    private string playerName = "匿名玩家";
+    private GameOutcome? lastOutcome;
+    private Guid? parametersForId;
+    private Dictionary<string, object?>? rendererParameters;
+
+    /// <summary>传给玩法组件的统一参数：元数据参数 + 结算回调</summary>
+    private Dictionary<string, object?> RendererParameters
+    {
+        get
+        {
+            if (rendererParameters is null || parametersForId != game?.Id)
+            {
+                var schema = MiniGameClientCache.Find(schemaSet, game?.Renderer);
+                rendererParameters = new Dictionary<string, object?>
+                {
+                    ["Config"] = GameConfig.Merge(schema, GameConfig.FromJson(game?.ConfigJson)),
+                    ["OnFinished"] = EventCallback.Factory.Create<GameOutcome>(this, OnGameFinished)
+                };
+                parametersForId = game?.Id;
+            }
+            return rendererParameters;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        schemaSet = await MiniGameClientCache.GetSchemasAsync(GameService);
+        await RestorePlayerNameAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Guid.TryParse(Id, out var gameId))
+        {
+            error = "游戏地址无效，请从游戏大厅进入。";
+            return;
+        }
+
+        error = null;
+        lastOutcome = null;
+        rendererParameters = null;
+        parametersForId = null;
+        try
+        {
+            game = (await GameService.GetAsync(gameId)).Data;
+            if (game is null) error = "游戏不存在或已被删除。";
+        }
+        catch (Exception ex)
+        {
+            error = $"加载游戏失败：{ex.Message}";
+        }
+    }
+
+    private async Task OnGameFinished(GameOutcome outcome)
+    {
+        var current = game;
+        if (current is null) return;
+
+        lastOutcome = outcome;
+        await PersistPlayerNameAsync();
+
+        try
+        {
+            var updated = (await GameService.RecordPlayAsync(new RecordGamePlayDto
+            {
+                GameId = current.Id,
+                Score = outcome.Score,
+                PlayerName = playerName,
+                Result = outcome.Result,
+                Detail = outcome.Detail,
+                DurationSeconds = outcome.DurationSeconds
+            })).Data;
+
+            if (updated is not null)
+            {
+                game = updated;
+                current = updated;
+            }
+
+            if (outcome.Score > 0 && outcome.Score >= current.BestScore)
+                Toast.Success($"{GameResults.GetDisplayName(outcome.Result)}！本局 {outcome.Score} 分，刷新最高分");
+            else
+                Toast.Success($"{GameResults.GetDisplayName(outcome.Result)}，本局 {outcome.Score} 分，已记录");
+        }
+        catch (Exception ex)
+        {
+            // 成绩只是附加信息，上报失败不应该打断正在玩的游戏
+            Toast.Warning($"成绩记录失败：{ex.Message}");
+        }
+    }
+
+    private async Task RestorePlayerNameAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", "miniGamePlayerName");
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                playerName = saved;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception)
+        {
+            // 服务端预渲染阶段没有 JS 运行时，忽略即可
+        }
+    }
+
+    private async Task PersistPlayerNameAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "miniGamePlayerName",
+                string.IsNullOrWhiteSpace(playerName) ? "匿名玩家" : playerName.Trim());
+        }
+        catch (Exception)
+        {
+            // 隐私模式下 localStorage 可能不可用，不影响游戏本身
+        }
+    }
+}

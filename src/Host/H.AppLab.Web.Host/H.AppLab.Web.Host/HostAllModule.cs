@@ -14,6 +14,7 @@ using H.LowCode.DesignEngine.Repository.JsonFile;
 using H.LowCode.RenderEngine.Application;
 using H.LowCode.RenderEngine.EntityFrameworkCore;
 using H.LowCode.RenderEngine.Repository.JsonFile;
+using H.MiniGame.Application;
 using H.Notification.Application;
 using H.Order.Application;
 using H.Organization.Application;
@@ -75,7 +76,9 @@ namespace H.AppLab.Web.Host;
     // BackgroundTask
     typeof(BackgroundTaskApplicationModule),
     // File（文件管理）
-    typeof(FileApplicationModule)
+    typeof(FileApplicationModule),
+    // MiniGame（小游戏：游戏管理 + 游戏大厅）
+    typeof(MiniGameApplicationModule)
 )]
 public class HostAllModule : AbpModule
 {
@@ -157,6 +160,7 @@ public class HostAllModule : AbpModule
             options.ConventionalControllers.Create(typeof(SupplyChainApplicationModule).Assembly);
             options.ConventionalControllers.Create(typeof(BackgroundTaskApplicationModule).Assembly);
             options.ConventionalControllers.Create(typeof(FileApplicationModule).Assembly);
+            options.ConventionalControllers.Create(typeof(MiniGameApplicationModule).Assembly);
         });
     }
 

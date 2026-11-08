@@ -1,0 +1,121 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+
+<div class="mg-stage">
+    <div class="mg-stage-main">
+        <div class="mg-board" style="grid-template-columns:repeat(4, 66px);gap:6px;">
+            @for (var i = 0; i < cards.Count; i++)
+            {
+                var index = i;
+                var card = cards[index];
+                <button class="mg-flip @(card.IsMatched ? "mg-flip-matched" : card.IsOpen ? "mg-flip-open" : "")"
+                        disabled="@(card.IsMatched || card.IsOpen || locked || finished)"
+                        @onclick="@(() => Flip(index))">
+                    @(card.IsOpen || card.IsMatched ? card.Emoji : "❔")
+                </button>
+            }
+        </div>
+
+        @if (finished)
+        {
+            <div class="mg-notice mg-notice-win">
+                🎉 全部配对完成！用了 @moves 次翻牌，本局得分 @score。
+            </div>
+        }
+    </div>
+
+    <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@moves</span><span class="mg-stat-label">翻牌次数</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@matchedPairs/@pairCount</span><span class="mg-stat-label">已配对</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@(finished ? score : 0)</span><span class="mg-stat-label">本局得分</span></div>
+        </div>
+        <div class="mg-controls">
+            <button class="h-btn h-btn-primary" @onclick="Restart">重新洗牌</button>
+        </div>
+        <div class="mg-play-hint">翻开两张相同的图案即可消除。理想情况是 @pairCount 次翻牌全部配对，多翻的次数会扣分。</div>
+    </div>
+</div>
+
+@code {
+    private sealed class Card
+    {
+        public string Emoji { get; init; } = string.Empty;
+        public bool IsOpen { get; set; }
+        public bool IsMatched { get; set; }
+    }
+
+    private static readonly string[] Symbols = ["🍎", "🍋", "🍇", "🍉", "🍒", "🥑", "🍑", "🥝", "🥥", "🍍", "🍓", "🥕"];
+    private readonly Random random = new();
+    private List<Card> cards = [];
+    private int pairCount = 8;
+    private int peekMs = 650;
+    private int? firstIndex;
+    private int moves;
+    private int matchedPairs;
+    private int score;
+    private bool locked;
+    private bool finished;
+
+    protected override void OnInitialized() => Restart();
+
+    private void Restart()
+    {
+        pairCount = Cfg.GetInt("pairs", 8, 2, Symbols.Length);
+        peekMs = Cfg.GetInt("peekMs", 650, 200, 2000);
+        var symbols = Symbols.Take(pairCount).ToArray();
+        cards = symbols.Concat(symbols)
+            .OrderBy(_ => random.Next())
+            .Select(emoji => new Card { Emoji = emoji })
+            .ToList();
+        MarkStart();
+        firstIndex = null;
+        moves = 0;
+        matchedPairs = 0;
+        score = 0;
+        locked = false;
+        finished = false;
+    }
+
+    private async Task Flip(int index)
+    {
+        if (locked || finished) return;
+        var card = cards[index];
+        if (card.IsOpen || card.IsMatched) return;
+
+        card.IsOpen = true;
+
+        if (firstIndex is null)
+        {
+            firstIndex = index;
+            return;
+        }
+
+        moves++;
+        var first = cards[firstIndex.Value];
+        firstIndex = null;
+
+        if (string.Equals(first.Emoji, card.Emoji, StringComparison.Ordinal))
+        {
+            first.IsMatched = true;
+            card.IsMatched = true;
+            matchedPairs++;
+
+            if (matchedPairs == pairCount)
+            {
+                score = Math.Max(20, 200 - Math.Max(0, moves - pairCount) * 10);
+                finished = true;
+                await ReportAsync(score, GameResults.Win, $"{moves} 次翻牌");
+            }
+            return;
+        }
+
+        // 不匹配时给一点时间看清楚，再盖回去
+        locked = true;
+        await Task.Delay(peekMs);
+        first.IsOpen = false;
+        card.IsOpen = false;
+        locked = false;
+        await InvokeAsync(StateHasChanged);
+    }
+}
