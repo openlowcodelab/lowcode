@@ -77,7 +77,7 @@ public class PracticeItemEntity : AuditedEntity<Guid>, IMultiTenant
     /// <summary>提示（如英语首字母提示、诗词出处）</summary>
     public string? Hint { get; set; }
 
-    /// <summary>需要朗读的英文原文，听力与对话题由浏览器合成语音朗读</summary>
+    /// <summary>需要朗读的英文原文，听力与对话题播放时由 AI 语音合成人声</summary>
     public string? AudioText { get; set; }
 
     /// <summary>是否按关键词宽松判定（对话练习学生自己组织句子时用），拼写与默写题为 false</summary>

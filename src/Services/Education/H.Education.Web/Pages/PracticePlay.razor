@@ -122,8 +122,14 @@ else if (stage == Stage.Playing && current is not null)
         @if (!string.IsNullOrWhiteSpace(current.AudioText))
         {
             <div class="h-space" style="margin-bottom:14px;">
-                <button class="h-btn h-btn-primary" @onclick="@(() => PlayAsync(current.AudioText, 0.9))">🔊 播放录音</button>
-                <button class="h-btn" @onclick="@(() => PlayAsync(current.AudioText, 0.55))">🐢 慢速一遍</button>
+                <button class="h-btn h-btn-primary" @onclick="@(() => PlayAsync(current.AudioText, false))" disabled="@speechBusy">
+                    @if (speechBusy)
+                    {
+                        <span class="h-btn-loading"></span>
+                    }
+                    🔊 播放录音
+                </button>
+                <button class="h-btn" @onclick="@(() => PlayAsync(current.AudioText, true))" disabled="@speechBusy">🐢 慢速一遍</button>
                 <button class="h-btn h-btn-text" @onclick="ToggleScript">@(showScript ? "隐藏原文" : "看原文")</button>
             </div>
             @if (showScript)
@@ -264,10 +270,10 @@ else if (outcome is not null)
                     @if (!string.IsNullOrWhiteSpace(item.AudioText))
                     {
                         <div class="h-space" style="margin-top:6px;align-items:center;">
-                            <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.AudioText, 0.9))">🔊 上句</button>
+                            <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.AudioText, false))">🔊 上句</button>
                             @if (item.InputType == PracticeInputTypeEnum.Typing)
                             {
-                                <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.Answer, 0.9))">🔊 参考答案</button>
+                                <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.Answer, false))">🔊 参考答案</button>
                             }
                             <span>原文：@item.AudioText</span>
                         </div>
@@ -331,6 +337,7 @@ else if (outcome is not null)
 
     private IJSObjectReference? ttsModule;
     private bool showScript;
+    private bool speechBusy;
     private Guid autoPlayedItemId;
 
     private PracticeQuestionDto? current =>
@@ -636,22 +643,35 @@ else if (outcome is not null)
     private void ToggleScript() => showScript = !showScript;
 
     /// <summary>
-    /// 用浏览器 Web Speech 朗读。语音引擎在部分浏览器里可能缺失或没英文音色，
-    /// 失败时静默降级——界面上还有「看原文」可以用。
+    /// 朗读：先放服务端百炼 Qwen-TTS 合成的人声，浏览器本地合成只在合成失败时兜底。
+    /// 很多机器只装了中文桌面音色，英文交给它会念得洋腔洋调，所以本地合成不作首选；
+    /// 自动播放被浏览器策略拦下时也不兜底，等孩子自己点播放。
     /// </summary>
-    private async Task PlayAsync(string? text, double rate)
+    private async Task PlayAsync(string? text, bool slow = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
+        speechBusy = true;
+        StateHasChanged();
         try
         {
             ttsModule ??= await JS.InvokeAsync<IJSObjectReference>(
                 "import", "./_content/H.Education.Web/js/tts.js");
-            await ttsModule.InvokeAsync<bool>("speak", text, rate);
+
+            var url = Nav.ToAbsoluteUri($"/api/ai/speech?text={Uri.EscapeDataString(text)}").ToString();
+            var status = await ttsModule.InvokeAsync<string>("playAudio", url, slow ? 0.7 : 1.0);
+            if (status == "error")
+            {
+                await ttsModule.InvokeAsync<bool>("speak", text, slow ? 0.6 : 0.9);
+            }
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
         {
             // 不弹错误打断答题，孩子点「看原文」即可
+        }
+        finally
+        {
+            speechBusy = false;
         }
     }
 
@@ -676,7 +696,7 @@ else if (outcome is not null)
         if (!string.IsNullOrWhiteSpace(current.AudioText) && current.Id != autoPlayedItemId)
         {
             autoPlayedItemId = current.Id;
-            await PlayAsync(current.AudioText, 0.9);
+            await PlayAsync(current.AudioText);
         }
     }
 

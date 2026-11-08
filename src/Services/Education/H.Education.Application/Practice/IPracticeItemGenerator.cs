@@ -23,7 +23,7 @@ public record GeneratedPracticeItem(
     string Answer,
     string? Hint)
 {
-    /// <summary>需要浏览器朗读的文本，听力与对话题使用</summary>
+    /// <summary>需要朗读的文本，听力与对话题使用；播放时由 AI 语音合成人声</summary>
     public string? AudioText { get; init; }
 
     /// <summary>
@@ -102,7 +102,7 @@ internal static class PracticeGameCatalog
             Category = PracticeCategoryEnum.Topic,
             Name = "听力练习",
             Icon = "🎧",
-            Description = "分「单词 / 句子 / 短文」三种模式，浏览器朗读，听音选意，关卡越高越要听写",
+            Description = "分「单词 / 句子 / 短文」三种模式，真人发音朗读，听音选意，关卡越高越要听写",
             CountOptions = [6, 8, 10],
             MaxLevel = 6,
             Modes =

@@ -120,7 +120,7 @@ internal static class PracticeContentBanks
 
     /// <summary>
     /// 英语听力短文：朗读原文 + 理解题 + 听写题，按学段分组。
-    /// 原文会被浏览器朗读且必须落在 PracticeItems.AudioText 的 500 字符上限内，
+    /// 原文要整段合成人声，且必须落在 PracticeItems.AudioText 的 500 字符上限内，
     /// 所以每篇控制在四五句；问题一律用中文问、中文选项，朗读文本不会泄露答案。
     /// </summary>
     public readonly record struct ListeningPassage(string Text, PassageQuestion[] Questions, PassageCloze[] Clozes);

@@ -53,7 +53,7 @@ public class PracticeQuestionDto
     public List<string> Options { get; set; } = [];
     public string? Hint { get; set; }
 
-    /// <summary>听力与对话题的朗读文本，由浏览器合成语音播放</summary>
+    /// <summary>听力与对话题的朗读文本，播放时由 AI 语音合成人声</summary>
     public string? AudioText { get; set; }
 
     /// <summary>

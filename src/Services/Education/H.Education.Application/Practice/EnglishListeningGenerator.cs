@@ -7,7 +7,7 @@ namespace H.Education.Application.Practice;
 /// 单词——听词选中文意思，第 3 关起掺入听写拼单词；
 /// 句子——听句选中文意思，第 4 关起掺入听写整句（按关键词宽松判定，标点与个别拼写不苛求）；
 /// 短文——朗读一整段，按段意选答案，第 4 关起掺入「补全短文中缺的单词」。
-/// 音频由浏览器 Web Speech 合成，服务端只下发要朗读的英文原文；
+/// 服务端只下发要朗读的英文原文，播放时由 AI 语音合成成人声音频；
 /// 选择题一律用中文给选项，朗读文本不会正好等于某个选项，避免泄题。
 /// </summary>
 public class EnglishListeningGenerator : IPracticeItemGenerator
