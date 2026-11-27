@@ -3,7 +3,7 @@
 @inherits GameComponentBase
 
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
-     @onkeydown="HandleKey" @onkeydown:preventDefault="true" @onclick="@(() => RefocusAsync(focusTarget))">
+     @onkeydown="HandleKey" @onclick="@(() => RefocusAsync(focusTarget))">
     <div class="mg-stage">
         <div class="mg-stage-main">
             <div class="mg-board" style="--mg-cell:min(@(TilePx)px, calc((100dvh - 160px) / @Size));grid-template-columns:repeat(@Size, calc(var(--mg-cell) * var(--mg-scale)));gap:6px;">
@@ -32,7 +32,7 @@
                 <div class="mg-stat"><span class="mg-stat-value">@MaxTile</span><span class="mg-stat-label">最大方块</span></div>
             </div>
             <div class="mg-controls">
-                @if (won && finished)
+                @if (won && finished && !keepPlaying)
                 {
                     <button class="h-btn" @onclick="Continue">继续挑战</button>
                 }

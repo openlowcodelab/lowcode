@@ -6,78 +6,78 @@
 @inject NavigationManager Nav
 @inject HToastService Toast
 
-<HCard>
-    <div class="mg-hero">
-        <span class="mg-hero-icon">🎮</span>
-        <div>
-            <div class="mg-hero-title">小游戏大厅</div>
-            <div class="mg-hero-sub">挑一个游戏，点开就能玩。每款游戏都有三档难度，成绩会自动计入排行榜。</div>
+<HCard Class="mg-lobby">
+    <section class="mg-hero">
+        <div class="mg-hero-icon" aria-hidden="true">🎮</div>
+        <div class="mg-hero-copy">
+            <span class="mg-hero-eyebrow">PLAY · RELAX · CHALLENGE</span>
+            <h1>今天，玩点什么？</h1>
+            <p>挑一款喜欢的小游戏，随时开局。三档难度，自动记录每一次进步。</p>
         </div>
-        <span class="mg-hero-count">共 @GameCatalog.All.Length 款</span>
-    </div>
+        <div class="mg-hero-aside">
+            <strong>@GameCatalog.All.Length.ToString("00")</strong>
+            <span>款精选游戏<br />等你来挑战</span>
+        </div>
+    </section>
 
-    <div class="h-toolbar">
-        <input type="text" class="h-input" style="width:220px;" placeholder="搜索游戏名称"
-               @bind="keyword" @bind:event="oninput" />
-        <button class="h-btn" @onclick="LoadStatsAsync">刷新</button>
-        <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">🏆 排行榜</button>
+    <div class="mg-discovery">
+        <label class="mg-search">
+            <span aria-hidden="true">⌕</span>
+            <input type="text" class="h-input" placeholder="搜索游戏名称"
+                   @bind="keyword" @bind:event="oninput" />
+        </label>
+        <div class="mg-discovery-actions">
+            <button class="h-btn" @onclick="LoadStatsAsync">↻ 刷新</button>
+            <button class="h-btn h-btn-primary" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">排行榜 <span aria-hidden="true">↗</span></button>
+        </div>
     </div>
 
     <div class="mg-filters">
         <div class="mg-filter-row">
             <span class="mg-filter-label">分类</span>
             <div class="mg-filter-chips">
-                <button class="h-btn h-btn-sm @(category == null ? "h-btn-primary" : "")" @onclick="@(() => category = null)">全部</button>
+                <button class="mg-chip @(category == null ? "active" : "")" @onclick="@(() => category = null)">全部</button>
                 @foreach (var c in Categories)
                 {
-                    <button class="h-btn h-btn-sm @(category == c ? "h-btn-primary" : "")" @onclick="@(() => category = c)">@c</button>
+                    <button class="mg-chip @(category == c ? "active" : "")" @onclick="@(() => category = c)">@c</button>
                 }
             </div>
         </div>
         <div class="mg-filter-row">
-            <span class="mg-filter-label">难度</span>
+            <span class="mg-filter-label">默认难度</span>
             <div class="mg-filter-chips">
-                <button class="h-btn h-btn-sm @(difficulty == null ? "h-btn-primary" : "")" @onclick="@(() => difficulty = null)">全部</button>
+                <button class="mg-chip @(difficulty == null ? "active" : "")" @onclick="@(() => difficulty = null)">全部</button>
                 @foreach (var d in GameDifficulty.All)
                 {
-                    <button class="h-btn h-btn-sm @(difficulty == d ? "h-btn-primary" : "")" @onclick="@(() => difficulty = d)">@d</button>
+                    <button class="mg-chip @(difficulty == d ? "active" : "")" @onclick="@(() => difficulty = d)">@d</button>
                 }
             </div>
-            <span class="mg-filter-count">共 @FilteredGames.Length 款</span>
         </div>
+    </div>
+
+    <div class="mg-section-head">
+        <h2>@(string.IsNullOrWhiteSpace(keyword) ? "全部游戏" : "搜索结果")</h2>
+        <span>共 @FilteredGames.Length 款</span>
     </div>
 
     @if (FilteredGames.Length == 0)
     {
-        <div style="padding:40px;text-align:center;color:var(--h-text-3,#86909c);">没有匹配的游戏，换个关键词试试。</div>
+        <div class="mg-empty-state">
+            <span aria-hidden="true">⌕</span>
+            <strong>没有找到匹配的游戏</strong>
+            <p>换个关键词，或清除分类和难度筛选试试。</p>
+            <button class="h-btn" @onclick="ClearFilters">清除筛选</button>
+        </div>
     }
     else
     {
         <div class="mg-grid">
             @foreach (var game in FilteredGames)
             {
-                <div class="mg-card" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))"
-                     role="button" tabindex="0"
-                     @onkeydown="@(e => OnCardKey(e, game.Code))">
-                    <div class="mg-card-head">
+                <article class="mg-card @GameTone(game.Code)" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))">
+                    <div class="mg-card-top">
                         <span class="mg-card-icon">@game.Icon</span>
-                        <div>
-                            <div class="mg-card-title">@game.Name</div>
-                            <div class="mg-card-tags">
-                                <span class="mg-tag mg-tag-blue">@game.Category</span>
-                                <span class="mg-tag @DifficultyClass(game.Difficulty)">@game.Difficulty</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="mg-card-desc">@game.Description</div>
-                    <div class="mg-card-meta">
-                        <span class="mg-brief">@game.Brief(game.Difficulty)</span>
-                        <span class="mg-level mg-level-@GameDifficulty.Level(game.Difficulty)" title="难度：@game.Difficulty">
-                            <i></i><i></i><i></i>
-                        </span>
-                    </div>
-                    <div class="mg-card-foot">
-                        <span class="mg-card-foot-left">
+                        <div class="mg-card-level">
                             <span class="mg-card-lv" title="关卡 @LevelOf(game.Code)/5（按最佳综合分）">Lv.@LevelOf(game.Code)</span>
                             <span class="mg-stars" role="img" aria-label="关卡 @LevelOf(game.Code) 星，共 5 星">
                                 @for (var s = 1; s <= 5; s++)
@@ -85,12 +85,31 @@
                                     <i class="@(s <= LevelOf(game.Code) ? "on" : "")"></i>
                                 }
                             </span>
-                            <span class="mg-card-stat">最高 @BestScoreOf(game.Code) 分 · 玩过 @PlayCountOf(game.Code) 次</span>
-                        </span>
-                        <button class="h-btn h-btn-sm h-btn-primary" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))"
-                                @onclick:stopPropagation="true">开始玩</button>
+                        </div>
                     </div>
-                </div>
+                    <div class="mg-card-title-row">
+                        <h3>@game.Name</h3>
+                        <span class="mg-level mg-level-@GameDifficulty.Level(game.Difficulty)" title="难度：@game.Difficulty" aria-label="难度：@game.Difficulty">
+                            <i></i><i></i><i></i>
+                        </span>
+                    </div>
+                    <div class="mg-card-tags">
+                        <span class="mg-tag">@game.Category</span>
+                        <span class="mg-tag @DifficultyClass(game.Difficulty)">@game.Difficulty</span>
+                    </div>
+                    <p class="mg-card-desc">@game.Description</p>
+                    <div class="mg-card-meta">
+                        <span class="mg-brief">@game.Brief(game.Difficulty)</span>
+                    </div>
+                    <div class="mg-card-foot">
+                        <div class="mg-card-metrics">
+                            <span><small>最高分</small><strong>@BestScoreOf(game.Code)</strong></span>
+                            <span><small>游玩次数</small><strong>@PlayCountOf(game.Code)</strong></span>
+                        </div>
+                        <button class="mg-play-button" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))"
+                                @onclick:stopPropagation="true">开始玩 <span aria-hidden="true">→</span></button>
+                    </div>
+                </article>
             }
         </div>
     }
@@ -118,6 +137,24 @@
     private int BestScoreOf(string code) => stats.TryGetValue(code, out var s) ? s.BestScore : 0;
     private int LevelOf(string code) => GameScore.ToLevel(stats.TryGetValue(code, out var s) ? s.NormalizedBest : 0);
 
+    private void ClearFilters()
+    {
+        keyword = string.Empty;
+        category = null;
+        difficulty = null;
+    }
+
+    private static string GameTone(string code) => code switch
+    {
+        "snake" => "mg-tone-snake",
+        "2048" => "mg-tone-2048",
+        "memory" => "mg-tone-memory",
+        "tic-tac-toe" => "mg-tone-ttt",
+        "guess-number" => "mg-tone-guess",
+        "minesweeper" => "mg-tone-mines",
+        _ => "mg-tone-tetris"
+    };
+
     protected override Task OnInitializedAsync() => LoadStatsAsync();
 
     private async Task LoadStatsAsync()
@@ -132,11 +169,6 @@
             // 游戏目录是硬编码的，成绩服务不可用也照常展示可玩的游戏
             Toast.Warning($"游玩统计加载失败：{ex.Message}");
         }
-    }
-
-    private void OnCardKey(KeyboardEventArgs args, string code)
-    {
-        if (args.Key is "Enter" or " ") Nav.NavigateTo($"/mini-game/play/{code}");
     }
 
     private static string DifficultyClass(string difficulty) => GameDifficulty.Normalize(difficulty) switch

@@ -26,10 +26,9 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
     {
         var gameCode = TrimOrNull(input.GameCode)
             ?? throw new UserFriendlyException("游戏编码不能为空");
-        if (gameCode.Length > 64) gameCode = gameCode[..64];
-
-        var gameName = TrimOrNull(input.GameName) ?? gameCode;
-        if (gameName.Length > 128) gameName = gameName[..128];
+        var definition = GameScoreCatalog.Find(gameCode, input.Difficulty)
+            ?? throw new UserFriendlyException("游戏编码无效");
+        gameCode = gameCode.ToLowerInvariant();
 
         var playerName = TrimOrNull(input.PlayerName)
                          ?? TrimOrNull(CurrentUser?.UserName)
@@ -38,17 +37,18 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
         if (playerName.Length > 64) playerName = playerName[..64];
 
         var score = Math.Max(0, input.Score);
-        var normalized = Math.Clamp(input.NormalizedScore, 0, GameScore.Max);
+        var normalized = GameScore.Normalize(score, definition.Reference);
+        var difficulty = GameDifficulty.Normalize(input.Difficulty);
 
         await _playRecords.InsertAsync(new GamePlayRecord
         {
             GameCode = gameCode,
-            GameName = gameName,
+            GameName = definition.Name,
             PlayerName = playerName,
             Score = score,
             NormalizedScore = normalized,
             Result = NormalizeResult(input.Result),
-            Difficulty = GameDifficulty.Normalize(input.Difficulty),
+            Difficulty = difficulty,
             DurationSeconds = Math.Clamp(input.DurationSeconds, 0, 86400),
             Detail = TrimOrNull(input.Detail) is { } detail && detail.Length > 512 ? detail[..512] : TrimOrNull(input.Detail)
         }, autoSave: true);
@@ -69,7 +69,7 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
 
         if (!string.IsNullOrWhiteSpace(input.GameCode))
         {
-            var gameCode = input.GameCode.Trim();
+            var gameCode = input.GameCode.Trim().ToLowerInvariant();
             query = query.Where(x => x.GameCode == gameCode);
         }
 
@@ -137,7 +137,7 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
 
         if (!string.IsNullOrWhiteSpace(input.GameCode))
         {
-            var gameCode = input.GameCode.Trim();
+            var gameCode = input.GameCode.Trim().ToLowerInvariant();
             query = query.Where(x => x.GameCode == gameCode);
         }
 

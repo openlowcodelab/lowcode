@@ -39,11 +39,11 @@
         <div class="mg-series">先胜 2 局 · @SeriesText</div>
         <div class="mg-controls">
             <div class="mg-firstmove" role="group" aria-label="先后手">
-                <button class="h-btn h-btn-sm @(playerFirst ? "h-btn-primary" : "")" @onclick="@(() => SetFirstMoveAsync(true))">我先手</button>
-                <button class="h-btn h-btn-sm @(!playerFirst ? "h-btn-primary" : "")" @onclick="@(() => SetFirstMoveAsync(false))">电脑先手</button>
+                <button class="h-btn h-btn-sm @(playerFirst ? "h-btn-primary" : "")" disabled="@thinking" @onclick="@(() => SetFirstMoveAsync(true))">我先手</button>
+                <button class="h-btn h-btn-sm @(!playerFirst ? "h-btn-primary" : "")" disabled="@thinking" @onclick="@(() => SetFirstMoveAsync(false))">电脑先手</button>
             </div>
-            <button class="h-btn h-btn-primary" @onclick="NextRoundAsync">再来一局</button>
-            <button class="h-btn" @onclick="NewSeriesAsync">重开系列</button>
+            <button class="h-btn h-btn-primary" disabled="@thinking" @onclick="NextRoundAsync">再来一局</button>
+            <button class="h-btn" disabled="@thinking" @onclick="NewSeriesAsync">重开系列</button>
         </div>
         <div class="mg-play-hint">你是 ⭕，先连成一线者胜；先胜两局拿下系列。电脑强度：@AiName(Difficulty)（顶部可切换难度）。</div>
     </div>
@@ -96,6 +96,7 @@
     private int draws;
     private int losses;
     private bool playerFirst = true;
+    private int roundGeneration;
     private int[]? winLine;
 
     private bool MatchOver => wins >= 2 || losses >= 2;
@@ -112,12 +113,14 @@
         if (finished || thinking || board[index].HasValue) return;
 
         thinking = true;
+        var generation = roundGeneration;
         try
         {
             board[index] = 'O';
             if (await SettleAsync('O')) return;
 
             await Task.Delay(260);
+            if (generation != roundGeneration) return;
             var ai = PickAiMove();
             if (ai.HasValue)
             {
@@ -133,7 +136,7 @@
         }
         finally
         {
-            thinking = false;
+            if (generation == roundGeneration) thinking = false;
         }
     }
 
@@ -257,6 +260,7 @@
 
     private void ResetBoard()
     {
+        roundGeneration++;
         Array.Clear(board);
         MarkStart();
         thinking = false;

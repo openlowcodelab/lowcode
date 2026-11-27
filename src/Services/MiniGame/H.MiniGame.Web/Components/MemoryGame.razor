@@ -1,5 +1,6 @@
 @namespace H.MiniGame.Web.Components
 @inherits GameComponentBase
+@implements IDisposable
 
 <div class="mg-stage">
     <div class="mg-stage-main">
@@ -84,9 +85,10 @@
     private int score;
     private bool locked;
     private bool finished;
+    private bool disposed;
 
     // 配对数可配置，列数跟着变，避免 12 对时挤成一条长龙
-    private int Columns => pairCount <= 2 ? 2 : pairCount <= 6 ? 4 : 6;
+    private int Columns => pairCount <= 8 ? 4 : 6;
 
     protected override void OnInitialized() => Restart();
 
@@ -119,7 +121,7 @@
             _ = InvokeAsync(async () =>
             {
                 await Task.Delay(preset.PreviewMs);
-                if (gen != generation) return;   // 期间已重开，放弃这一次盖回
+                if (disposed || gen != generation) return;   // 期间已重开或离开页面，放弃这一次盖回
                 previewing = false;
                 await InvokeAsync(StateHasChanged);
             });
@@ -168,11 +170,18 @@
         locked = true;
         var currentGeneration = generation;
         await Task.Delay(peekMs);
-        if (currentGeneration != generation) return;   // 期间已重新洗牌，不再改新一局的状态
+        if (disposed || currentGeneration != generation) return;   // 期间已重新洗牌或离开页面，不再改新一局的状态
 
         first.IsOpen = false;
         card.IsOpen = false;
         locked = false;
         await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        generation++;
+        GC.SuppressFinalize(this);
     }
 }

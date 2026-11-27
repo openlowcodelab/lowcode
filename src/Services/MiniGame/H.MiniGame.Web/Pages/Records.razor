@@ -134,7 +134,7 @@
                         <td><strong>@item.NormalizedScore</strong></td>
                         <td>@item.DurationSeconds s</td>
                         <td>@item.Detail</td>
-                        <td><span class="row-actions"><a class="danger" @onclick="@(() => ConfirmDeleteRecord(item.Id))">删除</a></span></td>
+                        <td><span class="row-actions"><button type="button" class="link-action link-action-danger" @onclick="@(() => ConfirmDeleteRecord(item.Id))">删除</button></span></td>
                     </tr>
                 }
             </tbody>
@@ -244,7 +244,11 @@
 
         totalRecords = result?.TotalCount ?? 0;
         records = result?.Items?.ToArray() ?? [];
-        if (page > 0 && records.Length == 0) pageIndex = Math.Max(0, page - 1);
+        if (page > 0 && records.Length == 0)
+        {
+            pageIndex = page - 1;
+            await LoadRecordsAsync(pageIndex);
+        }
     }
 
     private void OnRecordFilterKeyUp(KeyboardEventArgs args)

@@ -18,6 +18,35 @@ public sealed class GameOutcome
     public int DurationSeconds { get; set; }
 }
 
+/// <summary>服务端游戏白名单与各难度综合分参照值</summary>
+public static class GameScoreCatalog
+{
+    private sealed record Definition(string Name, int EasyReference, int NormalReference, int HardReference);
+
+    private static readonly Dictionary<string, Definition> Definitions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["snake"] = new("贪吃蛇", 250, 500, 1000),
+        ["2048"] = new("2048", 6000, 12000, 20000),
+        ["memory"] = new("记忆翻牌", 200, 200, 200),
+        ["tic-tac-toe"] = new("井字棋", 80, 120, 160),
+        ["guess-number"] = new("猜数字", 100, 300, 500),
+        ["minesweeper"] = new("扫雷", 290, 670, 1100),
+        ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000)
+    };
+
+    public static (string Name, int Reference)? Find(string? code, string? difficulty)
+    {
+        if (code is null || !Definitions.TryGetValue(code.Trim(), out var definition)) return null;
+        var reference = GameDifficulty.Normalize(difficulty) switch
+        {
+            GameDifficulty.Easy => definition.EasyReference,
+            GameDifficulty.Hard => definition.HardReference,
+            _ => definition.NormalReference
+        };
+        return (definition.Name, reference);
+    }
+}
+
 /// <summary>把各游戏量纲不同的原始分归一到统一的 0–1000 综合分</summary>
 public static class GameScore
 {

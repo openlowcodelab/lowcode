@@ -4,7 +4,7 @@
 @implements IDisposable
 
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
-     @onkeydown="HandleKey" @onkeydown:preventDefault="true" @onclick="@(() => RefocusAsync(focusTarget))">
+     @onkeydown="HandleKey" @onclick="@(() => RefocusAsync(focusTarget))">
     <div class="mg-stage">
         <div class="mg-stage-main">
             <div class="mg-board mg-tt-board" style="--mg-cell:min(30px, calc((100dvh - 160px) / @rows));grid-template-columns:repeat(@cols, calc(var(--mg-cell) * var(--mg-scale)));gap:1px;">
@@ -304,7 +304,7 @@
     }
 
     /// <summary>暂存当前块 / 换出已暂存的块，每次落地前只能用一次</summary>
-    private void HoldPiece()
+    private async Task HoldPiece()
     {
         if (finished || !started || paused || !canHold) return;
         var stash = pieceId;
@@ -327,6 +327,7 @@
 
         holdId = stash;
         canHold = false;
+        await CheckGameOverAsync();
     }
 
     private async Task HandleKey(KeyboardEventArgs args)
@@ -338,7 +339,7 @@
             case "ArrowUp" or "w" or "W": Rotate(); break;
             case "ArrowDown" or "s" or "S": await SoftDropAsync(); break;
             case " ": await HardDropAsync(); break;
-            case "c" or "C": HoldPiece(); break;
+            case "c" or "C": await HoldPiece(); break;
             case "p" or "P": TogglePause(); break;
             case "r" or "R": Restart(); break;
         }
@@ -535,7 +536,7 @@
         _ = InvokeAsync(async () =>
         {
             await Task.Delay(1100);
-            if (gen != bannerGen) return;
+            if (disposed || gen != bannerGen) return;
             banner = string.Empty;
             await InvokeAsync(StateHasChanged);
         });

@@ -16,96 +16,111 @@
 else
 {
     <div class="mg-play">
-        <aside class="mg-play-left">
-            <div class="mg-play-head">
-                <span class="mg-play-icon">@game.Icon</span>
-                <div class="mg-play-head-main">
-                    <div class="mg-play-head-line">
-                        <span class="mg-play-title">@game.Name</span>
-                    </div>
-                    <div class="mg-play-tags">
-                        <span class="mg-tag mg-tag-blue">@game.Category</span>
-                        <span class="mg-tag @DifficultyCss(selectedDifficulty)">@selectedDifficulty</span>
+        <section class="mg-game-profile">
+                <div class="mg-play-head">
+                    <span class="mg-play-icon">@game.Icon</span>
+                    <div class="mg-play-head-main">
+                        <span class="mg-profile-eyebrow">NOW PLAYING</span>
+                        <h1 class="mg-play-title">@game.Name</h1>
+                        <div class="mg-play-tags">
+                            <span class="mg-tag">@game.Category</span>
+                            <span class="mg-tag @DifficultyCss(selectedDifficulty)">@selectedDifficulty</span>
+                        </div>
                     </div>
                 </div>
-            </div>
-            <div class="mg-play-sub">@game.Brief(selectedDifficulty) · @GameDifficulty.Summary(selectedDifficulty)</div>
-            <div class="mg-play-hint">@game.HowToPlay</div>
-
-            <div class="mg-play-stats">
-                <span>历史最高 <strong>@bestScore</strong> 分</span>
-                <span>累计游玩 <strong>@playCount</strong> 次</span>
+                <p class="mg-play-sub">@game.Brief(selectedDifficulty) · @GameDifficulty.Summary(selectedDifficulty)</p>
+                <div class="mg-play-stats">
+                    <div class="mg-profile-stat">
+                        <span>历史最高</span>
+                        <strong>@bestScore<small>分</small></strong>
+                    </div>
+                    <div class="mg-profile-stat">
+                        <span>累计游玩</span>
+                        <strong>@playCount<small>次</small></strong>
+                    </div>
+                </div>
                 @if (lastOutcome is not null)
                 {
-                    <span class="mg-tag @GameResults.GetCssClass(lastOutcome.Result)">
-                        @GameResults.GetDisplayName(lastOutcome.Result) · 本局 @lastOutcome.Score 分
-                    </span>
+                    <div class="mg-last-result">
+                        <span class="mg-tag @GameResults.GetCssClass(lastOutcome.Result)">@GameResults.GetDisplayName(lastOutcome.Result)</span>
+                        <span>本局 <strong>@lastOutcome.Score</strong> 分</span>
+                    </div>
                 }
-            </div>
+            </section>
 
-            <div class="mg-play-settings">
-                <div class="mg-setting-row">
-                    <label>玩家昵称</label>
-                    <input type="text" class="h-input" maxlength="20"
-                           @bind="playerName" @bind:event="oninput" placeholder="匿名玩家" />
-                </div>
-                <div class="mg-setting-row">
-                    <label>难度</label>
-                    <div class="mg-difficulty-switch" role="group" aria-label="难度" title="切换难度会按该档预设重开一局">
-                        @foreach (var level in GameDifficulty.All)
+            <section class="mg-play-right">
+                <div class="mg-stage-wrap">
+                    @* 难度变化时通过 @key 重建组件，套用新预设并开始新一局 *@
+                    <div @key="@(game.Code + ":" + selectedDifficulty)">
+                        @if (game.Code == "snake")
                         {
-                            <button class="mg-diff-btn @(selectedDifficulty == level ? "active" : "")"
-                                    title="@GameDifficulty.Summary(level)"
-                                    @onclick="@(() => SelectDifficulty(level))">@level</button>
+                            <SnakeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        }
+                        else if (game.Code == "2048")
+                        {
+                            <Game2048 Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        }
+                        else if (game.Code == "memory")
+                        {
+                            <MemoryGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        }
+                        else if (game.Code == "tic-tac-toe")
+                        {
+                            <TicTacToeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        }
+                        else if (game.Code == "guess-number")
+                        {
+                            <GuessNumberGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        }
+                        else if (game.Code == "minesweeper")
+                        {
+                            <MinesweeperGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        }
+                        else if (game.Code == "tetris")
+                        {
+                            <TetrisGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
                         }
                     </div>
                 </div>
-                <label class="mg-motion-toggle" title="关闭方块弹跳 / 闪烁等动画">
-                    <input type="checkbox" @checked="@(Layout?.ReduceMotion ?? false)" @onchange="OnReduceMotionChanged" /> 减弱动效
-                </label>
-            </div>
+            </section>
 
-            <div class="mg-play-nav">
-                <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">🏆 排行榜</button>
-                <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回大厅</button>
-            </div>
-        </aside>
+            <aside class="mg-play-left">
+                <section class="mg-play-guide">
+                    <span class="mg-section-eyebrow">HOW TO PLAY</span>
+                    <h2>玩法说明</h2>
+                    <p>@game.HowToPlay</p>
+                </section>
 
-        <section class="mg-play-right">
-        <div class="mg-stage-wrap">
-            @* 难度变化时通过 @key 重建组件，套用新预设并开始新一局 *@
-            <div @key="@(game.Code + ":" + selectedDifficulty)">
-                @if (game.Code == "snake")
-                {
-                    <SnakeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-                else if (game.Code == "2048")
-                {
-                    <Game2048 Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-                else if (game.Code == "memory")
-                {
-                    <MemoryGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-                else if (game.Code == "tic-tac-toe")
-                {
-                    <TicTacToeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-                else if (game.Code == "guess-number")
-                {
-                    <GuessNumberGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-                else if (game.Code == "minesweeper")
-                {
-                    <MinesweeperGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-                else if (game.Code == "tetris")
-                {
-                    <TetrisGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
-                }
-            </div>
-        </div>
-        </section>
+                <section class="mg-play-settings">
+                    <span class="mg-section-eyebrow">PREFERENCES</span>
+                    <h2>游戏设置</h2>
+                    <div class="mg-setting-row">
+                        <label for="mg-player-name">玩家昵称</label>
+                        <input id="mg-player-name" type="text" class="h-input" maxlength="20"
+                               @bind="playerName" @bind:event="oninput" placeholder="匿名玩家" />
+                    </div>
+                    <div class="mg-setting-row mg-setting-difficulty">
+                        <label>难度</label>
+                        <div class="mg-difficulty-switch" role="group" aria-label="难度" title="切换难度会按该档预设重开一局">
+                            @foreach (var level in GameDifficulty.All)
+                            {
+                                <button class="mg-diff-btn @(selectedDifficulty == level ? "active" : "")"
+                                        title="@GameDifficulty.Summary(level)"
+                                        @onclick="@(() => SelectDifficulty(level))">@level</button>
+                            }
+                        </div>
+                    </div>
+                    <label class="mg-motion-toggle" title="关闭方块弹跳 / 闪烁等动画">
+                        <input type="checkbox" @checked="@(Layout?.ReduceMotion ?? false)" @onchange="OnReduceMotionChanged" />
+                        <span>减弱动效</span>
+                    </label>
+                </section>
+
+                <div class="mg-play-nav">
+                    <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game"))"><span aria-hidden="true">←</span> 返回大厅</button>
+                    <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">排行榜 <span aria-hidden="true">↗</span></button>
+                </div>
+            </aside>
     </div>
 }
 
