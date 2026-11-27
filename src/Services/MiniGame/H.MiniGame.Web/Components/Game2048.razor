@@ -3,17 +3,17 @@
 @inherits GameComponentBase
 
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
-     @onkeydown="HandleKey" @onkeydown:preventDefault="true">
+     @onkeydown="HandleKey" @onkeydown:preventDefault="true" @onclick="@(() => RefocusAsync(focusTarget))">
     <div class="mg-stage">
         <div class="mg-stage-main">
-            <div class="mg-board" style="grid-template-columns:repeat(@Size, @(TilePx)px);gap:6px;">
+            <div class="mg-board" style="--mg-cell:min(@(TilePx)px, calc((100dvh - 160px) / @Size));grid-template-columns:repeat(@Size, calc(var(--mg-cell) * var(--mg-scale)));gap:6px;">
                 @for (var r = 0; r < Size; r++)
                 {
                     for (var c = 0; c < Size; c++)
                     {
                         var value = grid[r, c];
-                        <div class="mg-tile @TileClass(value)"
-                             style="width:@(TilePx)px;height:@(TilePx)px;">@(value == 0 ? "" : value.ToString())</div>
+                        <div class="mg-tile @TileClass(value) @NewClass(r, c)" role="gridcell"
+                             aria-label="@(value == 0 ? "空格" : $"{value}")">@(value == 0 ? "" : value.ToString())</div>
                     }
                 }
             </div>
@@ -32,22 +32,45 @@
                 <div class="mg-stat"><span class="mg-stat-value">@MaxTile</span><span class="mg-stat-label">最大方块</span></div>
             </div>
             <div class="mg-controls">
+                @if (won && finished)
+                {
+                    <button class="h-btn" @onclick="Continue">继续挑战</button>
+                }
+                else if (keepPlaying && !finished)
+                {
+                    <button class="h-btn" @onclick="SettleAsync">结束并保存成绩</button>
+                }
+                <button class="h-btn" disabled="@(finished || history.Count == 0)" @onclick="Undo">撤销</button>
                 <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
             </div>
             <div class="mg-dpad">
                 <span class="mg-dpad-empty"></span>
-                <button title="上" @onclick="@(() => Move(Direction.Up))">↑</button>
+                <button title="上" @onclick="@(() => Move(Direction.Up))">▲</button>
                 <span class="mg-dpad-empty"></span>
-                <button title="左" @onclick="@(() => Move(Direction.Left))">←</button>
-                <button title="下" @onclick="@(() => Move(Direction.Down))">↓</button>
-                <button title="右" @onclick="@(() => Move(Direction.Right))">→</button>
+                <button title="左" @onclick="@(() => Move(Direction.Left))">◀</button>
+                <button title="下" @onclick="@(() => Move(Direction.Down))">▼</button>
+                <button title="右" @onclick="@(() => Move(Direction.Right))">▶</button>
             </div>
-            <div class="mg-play-hint">用方向键或 WASD 移动，也可以点左边的方向按钮。相同数字相撞会合并，合并值累计为得分。</div>
+            <div class="mg-play-hint">键位：方向键 / WASD 或点按钮移动，误滑可「撤销」。当前 @Size×@Size 棋盘，凑出 @Target 即通关。</div>
         </div>
     </div>
 </div>
 
 @code {
+    public sealed record GamePreset(int Size, int Target, int Par);
+
+    // 正向梯度：棋盘越大越宽容、目标越低；小棋盘 + 高目标即挑战档
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(6, 1024, 6000),
+        GameDifficulty.Hard => new(4, 2048, 20000),
+        _ => new(5, 2048, 12000)
+    };
+
+    private int Par => Preset(Level).Par;
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
+
     private enum Direction { Left, Right, Up, Down }
 
     private readonly Random random = new();
@@ -56,10 +79,13 @@
     private int score;
     private bool finished;
     private bool won;
+    private bool keepPlaying;
+    private readonly List<(int[,] Grid, int Score, bool Won, bool KeepPlaying)> history = [];
+    private (int R, int C)? spawnPos;
 
-    private int Size => Cfg.GetInt("boardSize", 4, 3, 6);
-    private int Target => Cfg.GetInt("target", 2048, 64, 8192);
-    private int TilePx => Size <= 4 ? 68 : Size <= 5 ? 56 : 48;
+    private int Size => Preset(Level).Size;
+    private int Target => Preset(Level).Target;
+    private int TilePx => Size <= 4 ? 100 : Size <= 5 ? 80 : 66;
 
     private int MaxTile => Enumerable.Range(0, Size)
         .SelectMany(r => Enumerable.Range(0, Size).Select(c => grid[r, c]))
@@ -69,11 +95,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try { await focusTarget.FocusAsync(); }
-            catch (Exception) { /* 预渲染阶段没有 DOM，忽略 */ }
-        }
+        if (firstRender) await RefocusAsync(focusTarget);
     }
 
     private void Restart()
@@ -82,9 +104,39 @@
         score = 0;
         finished = false;
         won = false;
+        keepPlaying = false;
+        history.Clear();
+        spawnPos = null;
         MarkStart();
         AddRandomTile();
         AddRandomTile();
+    }
+
+    /// <summary>回到上一步：撤销一步误滑，胜负未定前可用</summary>
+    private void Undo()
+    {
+        if (finished || history.Count == 0) return;
+        var prev = history[^1];
+        history.RemoveAt(history.Count - 1);
+        grid = prev.Grid;
+        score = prev.Score;
+        won = prev.Won;
+        keepPlaying = prev.KeepPlaying;
+        spawnPos = null;
+    }
+
+    /// <summary>通关后继续玩：重新武装结算，续玩结束还能上报最终成绩</summary>
+    private void Continue()
+    {
+        finished = false;
+        keepPlaying = true;
+        AllowResettle();
+    }
+
+    /// <summary>续玩途中主动收手，按最终成绩再结算一次</summary>
+    private async Task SettleAsync()
+    {
+        await FinishAsync(won);
     }
 
     private async Task HandleKey(KeyboardEventArgs args)
@@ -104,6 +156,7 @@
     {
         if (finished) return;
 
+        var prev = (CloneGrid(), score, won, keepPlaying);
         var changed = false;
         for (var i = 0; i < Size; i++)
         {
@@ -118,16 +171,19 @@
 
         if (!changed) return;
 
+        history.Add(prev);
+        if (history.Count > 200) history.RemoveAt(0);   // 撤销栈上限，避免长局堆积
         AddRandomTile();
 
-        if (MaxTile >= Target)
+        if (!keepPlaying && MaxTile >= Target)
         {
             won = true;
             await FinishAsync(true);
         }
         else if (!CanMove())
         {
-            await FinishAsync(false);
+            // 续玩无路可走时按是否已达标判定胜负，最终成绩仍会上报
+            await FinishAsync(won);
         }
     }
 
@@ -197,7 +253,19 @@
         if (empty.Count == 0) return;
         var (row, col) = empty[random.Next(empty.Count)];
         grid[row, col] = random.NextDouble() < 0.9 ? 2 : 4;
+        spawnPos = (row, col);   // 新块标记，供落位弹跳动画
     }
+
+    private int[,] CloneGrid()
+    {
+        var copy = new int[Size, Size];
+        for (var r = 0; r < Size; r++)
+            for (var c = 0; c < Size; c++)
+                copy[r, c] = grid[r, c];
+        return copy;
+    }
+
+    private string NewClass(int r, int c) => spawnPos is { R: var pr, C: var pc } && pr == r && pc == c ? "mg-tile-new" : string.Empty;
 
     private bool CanMove()
     {

@@ -1,4 +1,4 @@
-@page "/mini-game/play/{Id}"
+@page "/mini-game/play/{Code}"
 
 @layout MiniGameLayout
 @inject IMiniGameAppService GameService
@@ -6,139 +6,165 @@
 @inject NavigationManager Nav
 @inject HToastService Toast
 
-@if (!string.IsNullOrEmpty(error))
+@if (game is null)
 {
     <HCard Title="开始游戏">
-        <div class="h-alert h-alert-error">@error</div>
+        <div class="h-alert h-alert-error">游戏地址无效，请从游戏大厅进入。</div>
         <button class="h-btn" style="margin-top:12px;" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回游戏大厅</button>
     </HCard>
 }
-else if (game is null)
-{
-    <HCard Title="开始游戏"><div style="padding:32px;text-align:center;color:var(--h-text-3,#86909c);">加载中…</div></HCard>
-}
 else
 {
-    <HCard>
-        <Extra>
-            <div class="h-space">
+    <div class="mg-play">
+        <aside class="mg-play-left">
+            <div class="mg-play-head">
+                <span class="mg-play-icon">@game.Icon</span>
+                <div class="mg-play-head-main">
+                    <div class="mg-play-head-line">
+                        <span class="mg-play-title">@game.Name</span>
+                    </div>
+                    <div class="mg-play-tags">
+                        <span class="mg-tag mg-tag-blue">@game.Category</span>
+                        <span class="mg-tag @DifficultyCss(selectedDifficulty)">@selectedDifficulty</span>
+                    </div>
+                </div>
+            </div>
+            <div class="mg-play-sub">@game.Brief(selectedDifficulty) · @GameDifficulty.Summary(selectedDifficulty)</div>
+            <div class="mg-play-hint">@game.HowToPlay</div>
+
+            <div class="mg-play-stats">
+                <span>历史最高 <strong>@bestScore</strong> 分</span>
+                <span>累计游玩 <strong>@playCount</strong> 次</span>
+                @if (lastOutcome is not null)
+                {
+                    <span class="mg-tag @GameResults.GetCssClass(lastOutcome.Result)">
+                        @GameResults.GetDisplayName(lastOutcome.Result) · 本局 @lastOutcome.Score 分
+                    </span>
+                }
+            </div>
+
+            <div class="mg-play-settings">
+                <div class="mg-setting-row">
+                    <label>玩家昵称</label>
+                    <input type="text" class="h-input" maxlength="20"
+                           @bind="playerName" @bind:event="oninput" placeholder="匿名玩家" />
+                </div>
+                <div class="mg-setting-row">
+                    <label>难度</label>
+                    <div class="mg-difficulty-switch" role="group" aria-label="难度" title="切换难度会按该档预设重开一局">
+                        @foreach (var level in GameDifficulty.All)
+                        {
+                            <button class="mg-diff-btn @(selectedDifficulty == level ? "active" : "")"
+                                    title="@GameDifficulty.Summary(level)"
+                                    @onclick="@(() => SelectDifficulty(level))">@level</button>
+                        }
+                    </div>
+                </div>
+                <label class="mg-motion-toggle" title="关闭方块弹跳 / 闪烁等动画">
+                    <input type="checkbox" @checked="@(Layout?.ReduceMotion ?? false)" @onchange="OnReduceMotionChanged" /> 减弱动效
+                </label>
+            </div>
+
+            <div class="mg-play-nav">
                 <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">🏆 排行榜</button>
                 <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回大厅</button>
             </div>
-        </Extra>
-        <ChildContent>
+        </aside>
 
-        <div class="mg-play-head">
-            <span style="font-size:32px;line-height:1;">@game.Icon</span>
-            <span class="mg-play-title">@game.Name</span>
-            <span class="mg-tag mg-tag-blue">@game.RendererName</span>
-            <span class="mg-tag">@game.Category</span>
-            <span class="mg-tag @(game.IsEnabled ? "mg-tag-green" : "mg-tag-orange")">
-                @(game.IsEnabled ? "已上架" : "未上架（试玩）")
-            </span>
-        </div>
-
-        <div class="mg-play-hint">@(string.IsNullOrWhiteSpace(game.HowToPlay) ? game.Description : game.HowToPlay)</div>
-
-        <div class="mg-player-bar">
-            <label>玩家昵称</label>
-            <input type="text" class="h-input" style="width:160px;" maxlength="20"
-                   @bind="playerName" @bind:event="oninput" placeholder="匿名玩家" />
-            <span>每局成绩会写入游玩记录并计入排行榜</span>
-        </div>
-
-        <div class="h-space" style="margin-top:12px;gap:20px;flex-wrap:wrap;">
-            <span style="font-size:13px;color:var(--h-text-3,#86909c);">
-                历史最高 <strong style="color:var(--h-primary,#165dff);">@game.BestScore</strong> 分
-            </span>
-            <span style="font-size:13px;color:var(--h-text-3,#86909c);">累计游玩 @game.PlayCount 次</span>
-            @if (lastOutcome is not null)
-            {
-                <span class="mg-tag @GameResults.GetCssClass(lastOutcome.Result)">
-                    @GameResults.GetDisplayName(lastOutcome.Result) · 本局 @lastOutcome.Score 分
-                </span>
-                @if (!string.IsNullOrWhiteSpace(lastOutcome.Detail))
+        <section class="mg-play-right">
+        <div class="mg-stage-wrap">
+            @* 难度变化时通过 @key 重建组件，套用新预设并开始新一局 *@
+            <div @key="@(game.Code + ":" + selectedDifficulty)">
+                @if (game.Code == "snake")
                 {
-                    <span style="font-size:13px;color:var(--h-text-3,#86909c);">@lastOutcome.Detail</span>
+                    <SnakeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
                 }
-            }
+                else if (game.Code == "2048")
+                {
+                    <Game2048 Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                }
+                else if (game.Code == "memory")
+                {
+                    <MemoryGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                }
+                else if (game.Code == "tic-tac-toe")
+                {
+                    <TicTacToeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                }
+                else if (game.Code == "guess-number")
+                {
+                    <GuessNumberGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                }
+                else if (game.Code == "minesweeper")
+                {
+                    <MinesweeperGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                }
+                else if (game.Code == "tetris")
+                {
+                    <TetrisGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                }
+            </div>
         </div>
-
-        <div style="margin-top:16px;">
-            @if (GameRendererRegistry.TryResolve(game.Renderer, out var componentType))
-            {
-                @* 渲染器由元数据的 renderer 字段决定，不再有按玩法枚举分支的 switch *@
-                <DynamicComponent @key="game.Id" Type="componentType" Parameters="RendererParameters" />
-            }
-            else
-            {
-                <div class="h-alert h-alert-warning">
-                    渲染器 “@game.Renderer” 尚未登记组件实现，请在 GameRendererRegistry 中补一条映射。
-                </div>
-            }
-        </div>
-
-        </ChildContent>
-    </HCard>
+        </section>
+    </div>
 }
 
 @code {
-    // 路由参数只会以字符串传入，声明成 Guid 会在赋值时抛 InvalidCastException
-    [Parameter] public string? Id { get; set; }
+    // 路由参数只会以字符串传入
+    [Parameter] public string? Code { get; set; }
 
-    private GameDto? game;
-    private GameSchemaSetDto schemaSet = new();
-    private string? error;
+    [CascadingParameter] public MiniGameLayout? Layout { get; set; }
+
+    private GameCatalog.Entry? game;
     private string playerName = "匿名玩家";
     private GameOutcome? lastOutcome;
-    private Guid? parametersForId;
-    private Dictionary<string, object?>? rendererParameters;
+    private string selectedDifficulty = GameDifficulty.Normal;
+    private int playCount;
+    private int bestScore;
 
-    /// <summary>传给玩法组件的统一参数：元数据参数 + 结算回调</summary>
-    private Dictionary<string, object?> RendererParameters
+    private static string DifficultyCss(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
     {
-        get
-        {
-            if (rendererParameters is null || parametersForId != game?.Id)
-            {
-                var schema = MiniGameClientCache.Find(schemaSet, game?.Renderer);
-                rendererParameters = new Dictionary<string, object?>
-                {
-                    ["Config"] = GameConfig.Merge(schema, GameConfig.FromJson(game?.ConfigJson)),
-                    ["OnFinished"] = EventCallback.Factory.Create<GameOutcome>(this, OnGameFinished)
-                };
-                parametersForId = game?.Id;
-            }
-            return rendererParameters;
-        }
+        GameDifficulty.Easy => "mg-tag-green",
+        GameDifficulty.Hard => "mg-tag-orange",
+        _ => "mg-tag-blue"
+    };
+
+    private void SelectDifficulty(string level)
+    {
+        var normalized = GameDifficulty.Normalize(level);
+        if (normalized == selectedDifficulty) return;
+        selectedDifficulty = normalized;
+        lastOutcome = null;
     }
 
-    protected override async Task OnInitializedAsync()
+    private async Task OnReduceMotionChanged(ChangeEventArgs e)
     {
-        schemaSet = await MiniGameClientCache.GetSchemasAsync(GameService);
-        await RestorePlayerNameAsync();
+        if (Layout is not null)
+            await Layout.SetReduceMotionAsync(e.Value is true or "true" or "on");
     }
+
+    protected override async Task OnInitializedAsync() => await RestorePlayerNameAsync();
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!Guid.TryParse(Id, out var gameId))
-        {
-            error = "游戏地址无效，请从游戏大厅进入。";
-            return;
-        }
-
-        error = null;
+        game = GameCatalog.Find(Code);
         lastOutcome = null;
-        rendererParameters = null;
-        parametersForId = null;
+        playCount = 0;
+        bestScore = 0;
+        if (game is null) return;
+
+        selectedDifficulty = game.Difficulty;
         try
         {
-            game = (await GameService.GetAsync(gameId)).Data;
-            if (game is null) error = "游戏不存在或已被删除。";
+            var stats = (await GameService.GetGameStatsAsync()).Data ?? [];
+            var mine = stats.FirstOrDefault(x => x.GameCode == game.Code);
+            playCount = mine?.PlayCount ?? 0;
+            bestScore = mine?.BestScore ?? 0;
         }
         catch (Exception ex)
         {
-            error = $"加载游戏失败：{ex.Message}";
+            // 统计只是附加信息，加载失败不影响开局
+            Toast.Warning($"游玩统计加载失败：{ex.Message}");
         }
     }
 
@@ -152,23 +178,26 @@ else
 
         try
         {
-            var updated = (await GameService.RecordPlayAsync(new RecordGamePlayDto
+            var stats = (await GameService.RecordPlayAsync(new RecordGamePlayDto
             {
-                GameId = current.Id,
+                GameCode = current.Code,
+                GameName = current.Name,
                 Score = outcome.Score,
+                NormalizedScore = outcome.NormalizedScore,
                 PlayerName = playerName,
                 Result = outcome.Result,
+                Difficulty = selectedDifficulty,
                 Detail = outcome.Detail,
                 DurationSeconds = outcome.DurationSeconds
             })).Data;
 
-            if (updated is not null)
+            if (stats is not null)
             {
-                game = updated;
-                current = updated;
+                playCount = stats.PlayCount;
+                bestScore = stats.BestScore;
             }
 
-            if (outcome.Score > 0 && outcome.Score >= current.BestScore)
+            if (outcome.Score > 0 && outcome.Score >= bestScore)
                 Toast.Success($"{GameResults.GetDisplayName(outcome.Result)}！本局 {outcome.Score} 分，刷新最高分");
             else
                 Toast.Success($"{GameResults.GetDisplayName(outcome.Result)}，本局 {outcome.Score} 分，已记录");

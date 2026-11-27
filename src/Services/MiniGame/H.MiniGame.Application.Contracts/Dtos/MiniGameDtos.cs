@@ -2,78 +2,18 @@ using H.Abp.Application.Contracts;
 
 namespace H.MiniGame.Application.Contracts;
 
-/// <summary>游戏条目</summary>
-public class GameDto : AuditedEntityDto<Guid>
-{
-    /// <summary>唯一编码（种子数据用，新增时可留空由服务端生成）</summary>
-    public string Code { get; set; } = string.Empty;
-
-    public string Name { get; set; } = string.Empty;
-
-    public string Icon { get; set; } = "🎮";
-
-    public string Category { get; set; } = "休闲";
-
-    /// <summary>渲染器标识，对应元数据 game-schemas.json 中的 renderer</summary>
-    public string Renderer { get; set; } = string.Empty;
-
-    /// <summary>渲染器显示名（服务端按元数据解析）</summary>
-    public string RendererName { get; set; } = string.Empty;
-
-    /// <summary>玩法说明（服务端按元数据解析）</summary>
-    public string? HowToPlay { get; set; }
-
-    /// <summary>本条目的参数覆盖值（JSON 字典），与元数据默认值合并后传给游戏组件</summary>
-    public string? ConfigJson { get; set; }
-
-    public string? Description { get; set; }
-
-    public string Difficulty { get; set; } = "简单";
-
-    public int SortOrder { get; set; }
-
-    public bool IsEnabled { get; set; } = true;
-
-    public int PlayCount { get; set; }
-
-    public int BestScore { get; set; }
-}
-
-/// <summary>新增 / 编辑游戏条目</summary>
-public class CreateUpdateGameDto
-{
-    public string? Code { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public string Icon { get; set; } = "🎮";
-    public string Category { get; set; } = "休闲";
-
-    /// <summary>渲染器标识（必须来自玩法元数据）</summary>
-    public string Renderer { get; set; } = string.Empty;
-
-    public string? Description { get; set; }
-    public string Difficulty { get; set; } = "简单";
-    public int SortOrder { get; set; } = 100;
-    public bool IsEnabled { get; set; } = true;
-
-    /// <summary>玩法参数覆盖值，JSON 字典字符串</summary>
-    public string? ConfigJson { get; set; }
-}
-
-/// <summary>游戏列表查询参数</summary>
-public class GameQueryDto : PagedResultRequestDto
-{
-    public string? Filter { get; set; }
-    public string? Category { get; set; }
-    public string? Renderer { get; set; }
-    public bool? IsEnabled { get; set; }
-}
-
-/// <summary>一局结束后上报成绩（同时写入游玩记录表）</summary>
+/// <summary>一局结束后上报成绩（写入游玩记录表）</summary>
 public class RecordGamePlayDto
 {
-    public Guid GameId { get; set; }
+    /// <summary>游戏编码，对应客户端 GameCatalog 里的 Code</summary>
+    public string GameCode { get; set; } = string.Empty;
+
+    public string GameName { get; set; } = string.Empty;
 
     public int Score { get; set; }
+
+    /// <summary>归一化 0–1000 综合分，排行榜按它聚合</summary>
+    public int NormalizedScore { get; set; }
 
     /// <summary>留空时使用当前登录用户，仍为空则记为「匿名玩家」</summary>
     public string? PlayerName { get; set; }
@@ -81,53 +21,26 @@ public class RecordGamePlayDto
     /// <summary>win / lose / draw / complete</summary>
     public string? Result { get; set; }
 
+    /// <summary>简单 / 中等 / 挑战</summary>
+    public string? Difficulty { get; set; }
+
     public string? Detail { get; set; }
 
     public int DurationSeconds { get; set; }
-}
-
-/// <summary>玩法元数据集合（管理页动态表单与元数据面板的数据源）</summary>
-public class GameSchemaSetDto
-{
-    public GameSchema[] Schemas { get; set; } = [];
-
-    /// <summary>embedded（内嵌资源）或 file（部署目录热覆盖）</summary>
-    public string Source { get; set; } = "embedded";
-
-    public string? SourcePath { get; set; }
-}
-
-/// <summary>从元数据同步内置玩法</summary>
-public class SyncSchemasDto
-{
-    /// <summary>是否用元数据覆盖已存在条目的展示信息（不会覆盖玩法参数、启停与排序）</summary>
-    public bool RefreshExisting { get; set; }
-
-    /// <summary>只同步指定编码，留空则同步全部</summary>
-    public string[]? Codes { get; set; }
-}
-
-public class SyncSchemasResultDto
-{
-    public int Created { get; set; }
-    public int Updated { get; set; }
-    public int SchemaCount { get; set; }
-    public string Source { get; set; } = "embedded";
 }
 
 /// <summary>一条游玩记录</summary>
 public class PlayRecordDto
 {
     public Guid Id { get; set; }
-    public Guid GameId { get; set; }
     public string GameCode { get; set; } = string.Empty;
     public string GameName { get; set; } = string.Empty;
-    public string Renderer { get; set; } = string.Empty;
-    public string RendererName { get; set; } = string.Empty;
     public string PlayerName { get; set; } = string.Empty;
     public int Score { get; set; }
+    public int NormalizedScore { get; set; }
     public string Result { get; set; } = GameResults.Complete;
     public string ResultName { get; set; } = "完成";
+    public string Difficulty { get; set; } = GameDifficulty.Normal;
     public int DurationSeconds { get; set; }
     public string? Detail { get; set; }
     public DateTime CreationTime { get; set; }
@@ -136,17 +49,23 @@ public class PlayRecordDto
 /// <summary>游玩记录查询参数</summary>
 public class PlayRecordQueryDto : PagedResultRequestDto
 {
-    public Guid? GameId { get; set; }
+    public string? GameCode { get; set; }
     public string? PlayerName { get; set; }
-    public string? Renderer { get; set; }
     public string? Result { get; set; }
+
+    /// <summary>简单 / 中等 / 挑战，留空为全部</summary>
+    public string? Difficulty { get; set; }
+
     public string? Filter { get; set; }
 }
 
 /// <summary>排行榜查询参数</summary>
 public class LeaderboardQueryDto
 {
-    public Guid? GameId { get; set; }
+    public string? GameCode { get; set; }
+
+    /// <summary>难度分维：留空为全部难度混合，指定则只统计该难度成绩</summary>
+    public string? Difficulty { get; set; }
 
     /// <summary>0 表示全部时间，7 / 30 表示近 N 天</summary>
     public int Days { get; set; }
@@ -154,15 +73,32 @@ public class LeaderboardQueryDto
     public int Top { get; set; } = 20;
 }
 
-/// <summary>排行榜一行（按玩家聚合）</summary>
+/// <summary>排行榜一行（按玩家聚合，分数均为归一化 0–1000 综合分）</summary>
 public class LeaderboardItemDto
 {
     public int Rank { get; set; }
     public string PlayerName { get; set; } = string.Empty;
     public int Games { get; set; }
     public int Wins { get; set; }
+
+    /// <summary>最佳综合分（0–1000）</summary>
     public int BestScore { get; set; }
+
+    /// <summary>综合分累计</summary>
     public long TotalScore { get; set; }
+
+    /// <summary>综合分场均</summary>
     public int AvgScore { get; set; }
     public DateTime LastPlayedAt { get; set; }
+}
+
+/// <summary>按游戏聚合的游玩统计（大厅卡片 / 游玩页头部）</summary>
+public class GameStatsDto
+{
+    public string GameCode { get; set; } = string.Empty;
+    public int PlayCount { get; set; }
+    public int BestScore { get; set; }
+
+    /// <summary>该游戏的最佳归一化综合分，用于大厅关卡 / 星级进度</summary>
+    public int NormalizedBest { get; set; }
 }

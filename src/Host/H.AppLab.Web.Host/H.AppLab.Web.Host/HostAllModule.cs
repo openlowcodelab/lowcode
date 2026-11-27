@@ -77,7 +77,7 @@ namespace H.AppLab.Web.Host;
     typeof(BackgroundTaskApplicationModule),
     // File（文件管理）
     typeof(FileApplicationModule),
-    // MiniGame（小游戏：游戏管理 + 游戏大厅）
+    // MiniGame
     typeof(MiniGameApplicationModule)
 )]
 public class HostAllModule : AbpModule

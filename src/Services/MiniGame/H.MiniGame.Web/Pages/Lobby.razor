@@ -11,139 +11,138 @@
         <span class="mg-hero-icon">🎮</span>
         <div>
             <div class="mg-hero-title">小游戏大厅</div>
-            <div class="mg-hero-sub">挑一个游戏，点开就能玩。玩法与参数由元数据声明，想改名、调难度、上下架去「游戏管理」。</div>
+            <div class="mg-hero-sub">挑一个游戏，点开就能玩。每款游戏都有三档难度，成绩会自动计入排行榜。</div>
         </div>
-        <span class="mg-hero-count">已上架 @games.Count 款</span>
+        <span class="mg-hero-count">共 @GameCatalog.All.Length 款</span>
     </div>
 
     <div class="h-toolbar">
         <input type="text" class="h-input" style="width:220px;" placeholder="搜索游戏名称"
-               @bind="keyword" @bind:event="oninput" @onkeyup="OnSearchKeyUp" />
-        <button class="h-btn" @onclick="LoadAsync">刷新</button>
+               @bind="keyword" @bind:event="oninput" />
+        <button class="h-btn" @onclick="LoadStatsAsync">刷新</button>
         <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">🏆 排行榜</button>
-        <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game/manage"))">游戏管理</button>
     </div>
 
-    @if (!string.IsNullOrEmpty(error))
-    {
-        <div class="h-alert h-alert-error" style="margin-top:12px;line-height:1.8;">
-            @error
-            <div style="margin-top:6px;font-size:12px;opacity:.85;">
-                首次使用请先建库：<code>dotnet run --project src/Tools/H.MiniGame.DbMigrator</code>
+    <div class="mg-filters">
+        <div class="mg-filter-row">
+            <span class="mg-filter-label">分类</span>
+            <div class="mg-filter-chips">
+                <button class="h-btn h-btn-sm @(category == null ? "h-btn-primary" : "")" @onclick="@(() => category = null)">全部</button>
+                @foreach (var c in Categories)
+                {
+                    <button class="h-btn h-btn-sm @(category == c ? "h-btn-primary" : "")" @onclick="@(() => category = c)">@c</button>
+                }
             </div>
         </div>
-    }
-    else if (loading)
+        <div class="mg-filter-row">
+            <span class="mg-filter-label">难度</span>
+            <div class="mg-filter-chips">
+                <button class="h-btn h-btn-sm @(difficulty == null ? "h-btn-primary" : "")" @onclick="@(() => difficulty = null)">全部</button>
+                @foreach (var d in GameDifficulty.All)
+                {
+                    <button class="h-btn h-btn-sm @(difficulty == d ? "h-btn-primary" : "")" @onclick="@(() => difficulty = d)">@d</button>
+                }
+            </div>
+            <span class="mg-filter-count">共 @FilteredGames.Length 款</span>
+        </div>
+    </div>
+
+    @if (FilteredGames.Length == 0)
     {
-        <div style="padding:32px;text-align:center;color:var(--h-text-3,#86909c);">加载中…</div>
+        <div style="padding:40px;text-align:center;color:var(--h-text-3,#86909c);">没有匹配的游戏，换个关键词试试。</div>
     }
     else
     {
-        <div class="h-space" style="flex-wrap:wrap;gap:6px;margin:14px 0;">
-            <button class="h-btn @(category == null ? "h-btn-primary" : "")" @onclick="@(() => category = null)">全部</button>
-            @foreach (var c in Categories)
+        <div class="mg-grid">
+            @foreach (var game in FilteredGames)
             {
-                <button class="h-btn @(category == c ? "h-btn-primary" : "")" @onclick="@(() => category = c)">@c</button>
-            }
-        </div>
-
-        @if (FilteredGames.Length == 0)
-        {
-            <div style="padding:40px;text-align:center;color:var(--h-text-3,#86909c);">
-                @(games.Count == 0 ? "暂无已上架的游戏，请到「游戏管理」启用或同步元数据。" : "没有匹配的游戏，换个关键词试试。")
-            </div>
-        }
-        else
-        {
-            <div class="mg-grid">
-                @foreach (var game in FilteredGames)
-                {
-                    <div class="mg-card" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Id}"))"
-                         role="button" tabindex="0"
-                         @onkeydown="@(e => OnCardKey(e, game.Id))">
-                        <div class="mg-card-head">
-                            <span class="mg-card-icon">@game.Icon</span>
-                            <div>
-                                <div class="mg-card-title">@game.Name</div>
-                                <div class="mg-card-tags">
-                                    <span class="mg-tag mg-tag-blue">@game.Category</span>
-                                    <span class="mg-tag mg-tag-purple">@game.RendererName</span>
-                                    <span class="mg-tag @DifficultyClass(game.Difficulty)">@game.Difficulty</span>
-                                </div>
+                <div class="mg-card" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))"
+                     role="button" tabindex="0"
+                     @onkeydown="@(e => OnCardKey(e, game.Code))">
+                    <div class="mg-card-head">
+                        <span class="mg-card-icon">@game.Icon</span>
+                        <div>
+                            <div class="mg-card-title">@game.Name</div>
+                            <div class="mg-card-tags">
+                                <span class="mg-tag mg-tag-blue">@game.Category</span>
+                                <span class="mg-tag @DifficultyClass(game.Difficulty)">@game.Difficulty</span>
                             </div>
                         </div>
-                        <div class="mg-card-desc">@DescriptionOf(game)</div>
-                        <div class="mg-card-foot">
-                            <span class="mg-card-stat">玩过 @game.PlayCount 次 · 最高 @game.BestScore 分</span>
-                            <button class="h-btn h-btn-sm h-btn-primary" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Id}"))"
-                                    @onclick:stopPropagation="true">开始玩</button>
-                        </div>
                     </div>
-                }
-            </div>
-        }
+                    <div class="mg-card-desc">@game.Description</div>
+                    <div class="mg-card-meta">
+                        <span class="mg-brief">@game.Brief(game.Difficulty)</span>
+                        <span class="mg-level mg-level-@GameDifficulty.Level(game.Difficulty)" title="难度：@game.Difficulty">
+                            <i></i><i></i><i></i>
+                        </span>
+                    </div>
+                    <div class="mg-card-foot">
+                        <span class="mg-card-foot-left">
+                            <span class="mg-card-lv" title="关卡 @LevelOf(game.Code)/5（按最佳综合分）">Lv.@LevelOf(game.Code)</span>
+                            <span class="mg-stars" role="img" aria-label="关卡 @LevelOf(game.Code) 星，共 5 星">
+                                @for (var s = 1; s <= 5; s++)
+                                {
+                                    <i class="@(s <= LevelOf(game.Code) ? "on" : "")"></i>
+                                }
+                            </span>
+                            <span class="mg-card-stat">最高 @BestScoreOf(game.Code) 分 · 玩过 @PlayCountOf(game.Code) 次</span>
+                        </span>
+                        <button class="h-btn h-btn-sm h-btn-primary" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))"
+                                @onclick:stopPropagation="true">开始玩</button>
+                    </div>
+                </div>
+            }
+        </div>
     }
 </HCard>
 
 @code {
-    private List<GameDto> games = [];
-    private bool loading = true;
-    private string? error;
+    private Dictionary<string, GameStatsDto> stats = new(StringComparer.OrdinalIgnoreCase);
     private string keyword = string.Empty;
     private string? category;
+    private string? difficulty;
 
-    private IEnumerable<string> Categories => games
+    private IEnumerable<string> Categories => GameCatalog.All
         .Select(x => x.Category)
-        .Where(x => !string.IsNullOrWhiteSpace(x))
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
 
-    private GameDto[] FilteredGames => games
+    private GameCatalog.Entry[] FilteredGames => GameCatalog.All
         .Where(x => category == null || string.Equals(x.Category, category, StringComparison.OrdinalIgnoreCase))
+        .Where(x => difficulty == null || x.Difficulty == difficulty)
         .Where(x => string.IsNullOrWhiteSpace(keyword)
                  || x.Name.Contains(keyword.Trim(), StringComparison.OrdinalIgnoreCase))
         .ToArray();
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private int PlayCountOf(string code) => stats.TryGetValue(code, out var s) ? s.PlayCount : 0;
+    private int BestScoreOf(string code) => stats.TryGetValue(code, out var s) ? s.BestScore : 0;
+    private int LevelOf(string code) => GameScore.ToLevel(stats.TryGetValue(code, out var s) ? s.NormalizedBest : 0);
 
-    private async Task LoadAsync()
+    protected override Task OnInitializedAsync() => LoadStatsAsync();
+
+    private async Task LoadStatsAsync()
     {
-        loading = true;
-        error = null;
         try
         {
-            games = ((await GameService.GetEnabledAsync()).Data ?? []).ToList();
+            var list = (await GameService.GetGameStatsAsync()).Data ?? [];
+            stats = list.ToDictionary(x => x.GameCode, StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex)
         {
-            error = $"加载游戏列表失败：{ex.Message}";
-            Toast.Error(error);
-        }
-        finally
-        {
-            loading = false;
+            // 游戏目录是硬编码的，成绩服务不可用也照常展示可玩的游戏
+            Toast.Warning($"游玩统计加载失败：{ex.Message}");
         }
     }
 
-    private static string DescriptionOf(GameDto game) =>
-        !string.IsNullOrWhiteSpace(game.Description) ? game.Description!
-        : GameSchemaCatalog.Find(game.Renderer)?.Description ?? game.RendererName;
-
-    private void OnSearchKeyUp(KeyboardEventArgs args)
+    private void OnCardKey(KeyboardEventArgs args, string code)
     {
-        // 输入即过滤，回车只用来收起软键盘，不额外触发请求
-        if (args.Key == "Enter") _ = InvokeAsync(StateHasChanged);
+        if (args.Key is "Enter" or " ") Nav.NavigateTo($"/mini-game/play/{code}");
     }
 
-    private void OnCardKey(KeyboardEventArgs args, Guid id)
+    private static string DifficultyClass(string difficulty) => GameDifficulty.Normalize(difficulty) switch
     {
-        if (args.Key is "Enter" or " ") Nav.NavigateTo($"/mini-game/play/{id}");
-    }
-
-    private static string DifficultyClass(string difficulty) => difficulty switch
-    {
-        "简单" => "mg-tag-green",
-        "挑战" => "mg-tag-orange",
-        _ => ""
+        GameDifficulty.Easy => "mg-tag-green",
+        GameDifficulty.Hard => "mg-tag-orange",
+        _ => "mg-tag-blue"
     };
 }

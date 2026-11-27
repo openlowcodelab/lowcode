@@ -1,85 +1,162 @@
 @namespace H.MiniGame.Web.Components
 @inherits GameComponentBase
-@implements IDisposable
 
 <div class="mg-stage">
     <div class="mg-stage-main">
-        <div class="mg-stats">
-            <div class="mg-stat"><span class="mg-stat-value">@attempts</span><span class="mg-stat-label">已猜次数</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@(finished ? score : 0)</span><span class="mg-stat-label">本局得分</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@min~@max</span><span class="mg-stat-label">数字范围</span></div>
-        </div>
-
-        @if (!finished)
-        {
-            <div class="h-space" style="gap:8px;">
-                <input type="number" class="h-input" style="width:140px;font-size:16px;" min="@min" max="@max"
-                       placeholder="输入 @min~@max" @bind="typing" @bind:event="oninput"
-                       @onkeyup="OnKeyUp" disabled="@finished" />
-                <button class="h-btn h-btn-primary" @onclick="Guess" disabled="@string.IsNullOrWhiteSpace(typing)">猜一下</button>
+        <div class="mg-guess-panel">
+            <div class="mg-guess-range" role="img" aria-label="候选区间 @lo 到 @hi，共 @Candidates 个数">
+                <div class="mg-range-track">
+                    <div class="mg-range-window" style="left:@LeftPct%;width:@WidthPct%;"></div>
+                </div>
+                <div class="mg-range-scale">
+                    <span>@min</span>
+                    <span class="mg-range-cur">候选 @lo~@hi（@Candidates 个）</span>
+                    <span>@max</span>
+                </div>
             </div>
-        }
-        else
-        {
-            <div class="mg-notice mg-notice-win">
-                🎉 猜中了！答案就是 @target，一共用了 @attempts 次，本局得分 @score。
-            </div>
-        }
 
-        <div class="mg-guess-history">
-            @foreach (var entry in history)
+            @if (!finished && !roundOver)
             {
-                <div class="mg-guess-row">
-                    <span class="mg-guess-num">@entry.Value</span>
-                    <span>@entry.Hint</span>
+                <div class="mg-guess-input">
+                    <input type="number" class="h-input" min="@lo" max="@hi"
+                           placeholder="输入 @lo~@hi" @bind="typing" @bind:event="oninput"
+                           @onkeyup="OnKeyUp" aria-label="猜测的数字" />
+                    <button class="h-btn h-btn-primary" @onclick="Guess" disabled="@string.IsNullOrWhiteSpace(typing)">猜一下</button>
+                </div>
+                @if (!string.IsNullOrEmpty(inputError))
+                {
+                    <div class="mg-notice mg-notice-info" style="margin-top:10px;">@inputError</div>
+                }
+            }
+            else if (roundOver && !finished)
+            {
+                <div class="mg-notice mg-notice-win">
+                    ✅ 猜中 @target！本轮 @roundScore 分（用了 @attempts / @maxAttempts 次）。
+                </div>
+                <button class="h-btn h-btn-primary" @onclick="NextTarget">
+                    @(roundIndex + 1 >= targets ? "查看总成绩" : $"下一个 · 第 @(roundIndex + 2) / @targets 个")
+                </button>
+            }
+            else
+            {
+                <div class="mg-notice @(finalWon ? "mg-notice-win" : "mg-notice-lose")">
+                    @(finalWon
+                        ? $"🎉 {targets} 个目标全部命中！总分 {totalScore} 分。"
+                        : $"💥 第 {roundIndex + 1} 个 @maxAttempts 次内没猜中，答案是 {target}。已得总分 {totalScore}。")
                 </div>
             }
-            @if (history.Count == 0 && !finished)
-            {
-                <div style="font-size:13px;color:var(--h-text-3,#86909c);padding:8px 0;">
-                    我已经想好一个数了，试试看？
-                </div>
-            }
+
+            <div class="mg-guess-history">
+                @foreach (var entry in history)
+                {
+                    <div class="mg-guess-row">
+                        <span class="mg-guess-num">@entry.Value</span>
+                        <span>@entry.Hint</span>
+                    </div>
+                }
+                @if (history.Count == 0 && !finished && !roundOver)
+                {
+                    <div style="font-size:13px;color:var(--h-text-3,#86909c);padding:8px 0;">
+                        我已想好 @targets 个数，逐个猜中它们，区间会随提示收窄。
+                    </div>
+                }
+            </div>
         </div>
     </div>
 
     <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@Math.Min(roundIndex + 1, targets)/@targets</span><span class="mg-stat-label">目标</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@attempts/@maxAttempts</span><span class="mg-stat-label">本目标次数</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@totalScore</span><span class="mg-stat-label">总分</span></div>
+        </div>
         <div class="mg-controls">
             <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
         </div>
         <div class="mg-play-hint">
-            每次猜测都会告诉你「大了」还是「小了」。用的次数越少，得分越高（满分 @maxScore）。
+            键位：输入后回车。每次提示大了 / 小了，候选区间实时收窄；每目标约 @maxAttempts 次（按 log₂ 范围给足），猜中越快分越高。
         </div>
     </div>
 </div>
 
 @code {
+    public sealed record GamePreset(int Min, int Max, int Targets);
+
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(1, 30, 1),
+        GameDifficulty.Hard => new(1, 500, 5),
+        _ => new(1, 100, 3)
+    };
+
+    private const int RoundMaxScore = 100;
+
     private readonly List<(int Value, string Hint)> history = [];
     private readonly Random random = new();
     private int min = 1;
     private int max = 100;
-    private int maxScore = 100;
-    private int target;
-    private int attempts;
-    private int score;
+    private int targets = 3;
+    private int roundIndex;
+    private int lo, hi, target, attempts, maxAttempts, roundScore, totalScore, optimal;
     private bool finished;
+    private bool finalWon;
+    private bool roundOver;
     private string typing = string.Empty;
+    private string? inputError;
+
+    // 理论最优次数 = ceil(log₂(范围))，再给 2 次缓冲；满分参照 = 目标数 × 单轮满分
+    private int Par => targets * RoundMaxScore;
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
+
+    private double Span => Math.Max(1, max - min);
+    private int Candidates => Math.Max(0, hi - lo + 1);
+    private double LeftPct => Math.Clamp((lo - min) * 100.0 / Span, 0, 100);
+    private double WidthPct => Math.Clamp(Candidates * 100.0 / Span, 0, 100);
 
     protected override void OnInitialized() => Restart();
 
     private void Restart()
     {
-        min = Cfg.GetInt("min", 1, 0, 9999);
-        max = Cfg.GetInt("max", 100, 2, 9999);
-        if (max <= min) max = min + 1;
-        maxScore = Cfg.GetInt("maxScore", 100, 10, 1000);
-        target = random.Next(min, max + 1);
+        var preset = Preset(Level);
+        min = preset.Min;
+        max = preset.Max;
+        targets = preset.Targets;
         MarkStart();
-        attempts = 0;
-        score = 0;
+        roundIndex = 0;
+        totalScore = 0;
         finished = false;
+        finalWon = false;
+        NewTarget();
+    }
+
+    private void NewTarget()
+    {
+        var range = max - min + 1;
+        optimal = (int)Math.Ceiling(Math.Log2(range));
+        maxAttempts = optimal + 2;
+        lo = min;
+        hi = max;
+        target = random.Next(min, max + 1);
+        attempts = 0;
+        roundScore = 0;
+        roundOver = false;
         typing = string.Empty;
+        inputError = null;
         history.Clear();
+    }
+
+    private async Task NextTarget()
+    {
+        roundIndex++;
+        if (roundIndex >= targets)
+        {
+            finished = true;
+            finalWon = true;
+            await ReportAsync(totalScore, GameResults.Win, $"{targets} 个目标全部命中");
+            return;
+        }
+        NewTarget();
     }
 
     private async Task OnKeyUp(KeyboardEventArgs args)
@@ -89,23 +166,40 @@
 
     private async Task Guess()
     {
-        if (finished || !int.TryParse(typing.Trim(), out var value)) return;
-        if (value < min || value > max) return;
+        if (finished || roundOver) return;
+        if (!int.TryParse(typing.Trim(), out var value))
+        {
+            inputError = $"请输入 {lo}~{hi} 之间的整数";
+            return;
+        }
+        if (value < lo || value > hi)
+        {
+            inputError = $"{value} 不在候选区间，请输入 {lo}~{hi} 之间的整数";
+            return;
+        }
 
+        inputError = null;
         attempts++;
         typing = string.Empty;
 
         if (value == target)
         {
-            score = Math.Max(10, maxScore - (attempts - 1) * 10);
-            history.Add((value, "✅ 猜中了！"));
-            finished = true;
-            await ReportAsync(score, GameResults.Win, $"用了 {attempts} 次猜中");
+            roundScore = Math.Max(10, RoundMaxScore - Math.Max(0, attempts - optimal) * 10);
+            totalScore += roundScore;
+            history.Insert(0, (value, "✅ 猜中了！"));
+            roundOver = true;
             return;
         }
 
+        if (value > target) hi = value - 1;
+        else lo = value + 1;
         history.Insert(0, (value, value > target ? "📈 大了，往小一点猜" : "📉 小了，往大一点猜"));
-    }
 
-    public void Dispose() => history.Clear();
+        if (attempts >= maxAttempts)
+        {
+            finished = true;
+            finalWon = false;
+            await ReportAsync(totalScore, GameResults.Lose, $"第 {roundIndex + 1}/{targets} 个 @maxAttempts 次未中，答案 {target}");
+        }
+    }
 }

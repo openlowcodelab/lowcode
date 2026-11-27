@@ -1,30 +1,35 @@
 @namespace H.MiniGame.Web.Components
 @using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
 @inherits GameComponentBase
 @implements IDisposable
 
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
-     @onkeydown="HandleKey" @onkeydown:preventDefault="true">
+     @onkeydown="HandleKey" @onkeydown:preventDefault="true" @onclick="@(() => RefocusAsync(focusTarget))"
+     @onpointerdown="OnPointerDown" @onpointerup="OnPointerUp">
     <div class="mg-stage">
         <div class="mg-stage-main">
-            <div class="mg-board" style="grid-template-columns:repeat(@Size, @(CellPx)px);">
+            <div class="mg-board" style="--mg-cell:min(@(CellPx)px, calc((100dvh - 160px) / @Size));grid-template-columns:repeat(@Size, calc(var(--mg-cell) * var(--mg-scale)));touch-action:none;">
                 @for (var y = 0; y < Size; y++)
                 {
                     for (var x = 0; x < Size; x++)
                     {
-                        <div class="mg-cell mg-snake-cell @CellClass(x, y)"
-                             style="width:@(CellPx)px;height:@(CellPx)px;"></div>
+                        <div class="mg-cell mg-snake-cell @CellClass(x, y)"></div>
                     }
                 }
             </div>
 
             @if (finished)
             {
-                <div class="mg-notice mg-notice-lose">💥 游戏结束，本局得分 @score。点「重新开始」再来一局。</div>
+                <div class="mg-notice mg-notice-lose">💥 游戏结束，本局得分 @score，长度 @snake.Count。点「重新开始」再来一局。</div>
             }
             else if (!started)
             {
-                <div class="mg-notice mg-notice-info">点「开始游戏」或按任意方向键即可开局。</div>
+                <div class="mg-notice mg-notice-info">点「开始游戏」，或按任意方向键 / 滑动屏幕直接出发。</div>
+            }
+            else if (waiting)
+            {
+                <div class="mg-notice mg-notice-info">准备好了，按任意方向键或滑动出发（空格键直接向右）。</div>
             }
             else if (paused)
             {
@@ -36,6 +41,7 @@
             <div class="mg-stats">
                 <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
                 <div class="mg-stat"><span class="mg-stat-value">@snake.Count</span><span class="mg-stat-label">长度</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@(1 + foodEaten / 5)</span><span class="mg-stat-label">关卡</span></div>
             </div>
             <div class="mg-controls">
                 @if (!started)
@@ -50,22 +56,37 @@
             </div>
             <div class="mg-dpad">
                 <span class="mg-dpad-empty"></span>
-                <button title="上" @onclick="@(() => ChangeDirection(Direction.Up))">↑</button>
+                <button title="上" @onclick="@(() => ChangeDirection(Direction.Up))">▲</button>
                 <span class="mg-dpad-empty"></span>
-                <button title="左" @onclick="@(() => ChangeDirection(Direction.Left))">←</button>
-                <button title="下" @onclick="@(() => ChangeDirection(Direction.Down))">↓</button>
-                <button title="右" @onclick="@(() => ChangeDirection(Direction.Right))">→</button>
+                <button title="左" @onclick="@(() => ChangeDirection(Direction.Left))">◀</button>
+                <button title="下" @onclick="@(() => ChangeDirection(Direction.Down))">▼</button>
+                <button title="右" @onclick="@(() => ChangeDirection(Direction.Right))">▶</button>
             </div>
-            <div class="mg-play-hint">方向键或 WASD 控制方向，空格键暂停 / 继续。别撞墙，也别咬到自己。</div>
+            <div class="mg-play-hint">键位：方向键 / WASD 转向，空格暂停，R 重开；也支持棋盘滑动转向。当前 @Size×@Size、@currentTick ms / 步（越吃越快）。</div>
         </div>
     </div>
 </div>
 
 @code {
-    private int Size => Cfg.GetInt("boardSize", 20, 10, 30);
-    private int CellPx => Size <= 20 ? 16 : Size <= 25 ? 13 : 11;
-    private int TickMilliseconds => Cfg.GetInt("tickMs", 160, 60, 600);
-    private int FoodScore => Cfg.GetInt("foodScore", 10, 1, 100);
+    public sealed record GamePreset(int Size, int TickMs, int FoodScore, int Par);
+
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(16, 240, 10, 250),
+        GameDifficulty.Hard => new(24, 100, 15, 1000),
+        _ => new(20, 160, 10, 500)
+    };
+
+    private int Size => Preset(Level).Size;
+    private int CellPx => Size <= 20 ? 22 : Size <= 25 ? 18 : 14;
+    private int TickMilliseconds => Preset(Level).TickMs;
+    private int FoodScore => Preset(Level).FoodScore;
+    private int Par => Preset(Level).Par;
+
+    // 每吃一个食物提速 3ms，最快 60ms，形成随长度递增的渐进压力
+    private int ComputeTick() => Math.Max(60, TickMilliseconds - foodEaten * 3);
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
 
     private enum Direction { Up, Down, Left, Right }
     private readonly record struct Point(int X, int Y);
@@ -75,60 +96,76 @@
     private HashSet<Point> snakeSet = [];
     private Point food;
     private Direction current = Direction.Right;
-    private Direction pending = Direction.Right;
+    private readonly Queue<Direction> inputQueue = new();   // 缓冲最多两步，快速连续转向不丢帧
     private ElementReference focusTarget;
     private System.Threading.Timer? timer;
     private int ticking;
+    private bool disposed;
     private int score;
+    private int foodEaten;
+    private int currentTick = 160;
     private bool started;
+    private bool waiting;
     private bool paused;
     private bool finished;
+    private double pointerX, pointerY;
 
     protected override void OnInitialized() => Restart();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try { await focusTarget.FocusAsync(); }
-            catch (Exception) { /* 预渲染阶段没有 DOM，忽略 */ }
-        }
+        if (firstRender) await RefocusAsync(focusTarget);
     }
 
     private void Restart()
     {
         StopTimer();
         var center = Size / 2;
-        snake = [new Point(center, center), new Point(center - 1, center), new Point(center - 2, center)];
+        // 靠左开局，留出足够的反应距离，避免刚点开始就撞到右墙
+        var startX = Math.Max(3, Size / 5);
+        snake = [new Point(startX, center), new Point(startX - 1, center), new Point(startX - 2, center)];
         snakeSet = snake.ToHashSet();
         MarkStart();
         current = Direction.Right;
-        pending = Direction.Right;
+        inputQueue.Clear();
+        foodEaten = 0;
+        currentTick = ComputeTick();
         score = 0;
         started = false;
+        waiting = false;
         paused = false;
         finished = false;
-        SpawnFood();
+        SpawnFood(first: true);
     }
 
     private void Start()
     {
         if (finished) Restart();
+        if (started) return;
         started = true;
+        waiting = true;   // 等玩家第一次给方向，不立刻往前冲
         paused = false;
+    }
+
+    private void Launch()
+    {
+        if (!waiting) return;
+        waiting = false;
         StartTimer();
     }
 
     private void TogglePause()
     {
         if (finished || !started) return;
+        if (waiting) { Launch(); return; }
         paused = !paused;
+        if (paused) StopTimer(); else StartTimer();
     }
 
     private void StartTimer()
     {
         StopTimer();
-        timer = new System.Threading.Timer(OnTimerTick, null, TickMilliseconds, TickMilliseconds);
+        timer = new System.Threading.Timer(OnTimerTick, null, currentTick, currentTick);
     }
 
     private void StopTimer()
@@ -140,20 +177,25 @@
     private void OnTimerTick(object? state)
     {
         // 上一次 tick 还没渲染完就跳过，避免 WASM 单线程下回调堆积
-        if (Interlocked.Exchange(ref ticking, 1) == 1) return;
+        if (disposed || Interlocked.Exchange(ref ticking, 1) == 1) return;
 
         _ = InvokeAsync(async () =>
         {
-            try { await StepAsync(); }
+            try
+            {
+                await StepAsync();
+                // Timer 回调不是 Blazor 事件，组件不会自动重渲染；不显式刷新画面会一直停在开局状态
+                if (!disposed) StateHasChanged();
+            }
             finally { Interlocked.Exchange(ref ticking, 0); }
         });
     }
 
     private async Task StepAsync()
     {
-        if (!started || paused || finished) return;
+        if (!started || paused || waiting || finished) return;
 
-        current = pending;
+        if (inputQueue.Count > 0) current = inputQueue.Dequeue();
         var head = snake[0];
         var next = current switch
         {
@@ -179,8 +221,15 @@
 
         if (ate)
         {
-            // 吃到食物：尾巴不动，蛇身增长一节
             score += FoodScore;
+            foodEaten++;
+            // 渐进加速：进入更快节奏后重设计时器
+            var nextTick = ComputeTick();
+            if (nextTick != currentTick)
+            {
+                currentTick = nextTick;
+                if (!paused && !finished) StartTimer();
+            }
             SpawnFood();
         }
         else
@@ -194,11 +243,30 @@
     {
         finished = true;
         StopTimer();
-        await ReportAsync(score, GameResults.Lose, $"蛇长 {snake.Count}");
+        await ReportAsync(score, GameResults.Lose, $"蛇长 {snake.Count} · 关卡 {1 + foodEaten / 5}");
     }
 
-    private void SpawnFood()
+    private void SpawnFood(bool first = false)
     {
+        if (first)
+        {
+            // 首个食物放在蛇头前进方向的前方几格，稍作侧向偏移，新手一上来就有目标可追
+            var head = snake[0];
+            var (dx, dy) = current switch
+            {
+                Direction.Up => (0, -1),
+                Direction.Down => (0, 1),
+                Direction.Left => (-1, 0),
+                _ => (1, 0)
+            };
+            var steps = Math.Clamp(Size / 3, 3, 6);
+            var fx = Math.Clamp(head.X + dx * steps + (dy != 0 ? random.Next(-2, 3) : 0), 0, Size - 1);
+            var fy = Math.Clamp(head.Y + dy * steps + (dx != 0 ? random.Next(-2, 3) : 0), 0, Size - 1);
+            food = new Point(fx, fy);
+            if (snakeSet.Contains(food)) SpawnFood();
+            return;
+        }
+
         var empty = new List<Point>();
         for (var y = 0; y < Size; y++)
             for (var x = 0; x < Size; x++)
@@ -210,22 +278,89 @@
         food = empty.Count > 0 ? empty[random.Next(empty.Count)] : new Point(-1, -1);
     }
 
+    private static bool IsOpposite(Direction a, Direction b) =>
+        (a, b) switch
+        {
+            (Direction.Up, Direction.Down) or (Direction.Down, Direction.Up) => true,
+            (Direction.Left, Direction.Right) or (Direction.Right, Direction.Left) => true,
+            _ => false
+        };
+
     private void ChangeDirection(Direction direction)
     {
         if (finished) return;
-        // 不能直接掉头，否则下一帧必然咬到自己
-        var opposite = (current, direction) switch
-        {
-            (Direction.Up, Direction.Down) => true,
-            (Direction.Down, Direction.Up) => true,
-            (Direction.Left, Direction.Right) => true,
-            (Direction.Right, Direction.Left) => true,
-            _ => false
-        };
-        if (opposite) return;
-
-        pending = direction;
         if (!started) Start();
+
+        // 出发阶段允许任意初始朝向（含掉头），重排蛇身后起跑
+        if (waiting)
+        {
+            if (IsOpposite(current, direction)) OrientForStart(direction);
+            inputQueue.Clear();
+            inputQueue.Enqueue(direction);
+            Launch();
+            return;
+        }
+
+        // 运行中：与下一个将生效的方向相反即丢弃，避免瞬间掉头自杀；同向也忽略
+        var last = inputQueue.Count > 0 ? inputQueue.Peek() : current;
+        if (IsOpposite(last, direction) || last == direction) return;
+        if (inputQueue.Count >= 2) return;   // 缓冲上限两步
+        inputQueue.Enqueue(direction);
+    }
+
+    /// <summary>等待出发时改变初始朝向：把蛇身重新摆到前进方向的反侧</summary>
+    private void OrientForStart(Direction direction)
+    {
+        var (bx, by) = direction switch
+        {
+            Direction.Up => (0, 1),
+            Direction.Down => (0, -1),
+            Direction.Left => (1, 0),
+            _ => (-1, 0)
+        };
+
+        var head = snake[0];
+        var body = new[]
+        {
+            head,
+            new Point(head.X + bx, head.Y + by),
+            new Point(head.X + bx * 2, head.Y + by * 2)
+        };
+        if (body.Any(p => p.X < 0 || p.X >= Size || p.Y < 0 || p.Y >= Size))
+        {
+            var c = Size / 2;
+            head = new Point(c, c);
+            body =
+            [
+                head,
+                new Point(c + bx, c + by),
+                new Point(c + bx * 2, c + by * 2)
+            ];
+        }
+
+        snake = body.ToList();
+        snakeSet = snake.ToHashSet();
+        current = direction;
+        inputQueue.Clear();
+        SpawnFood(first: true);
+    }
+
+    private void OnPointerDown(PointerEventArgs args)
+    {
+        pointerX = args.ClientX;
+        pointerY = args.ClientY;
+    }
+
+    private void OnPointerUp(PointerEventArgs args)
+    {
+        var dx = args.ClientX - pointerX;
+        var dy = args.ClientY - pointerY;
+        // 位移太短视为点按（交给 refocus），不构成一次滑动
+        if (Math.Abs(dx) < 24 && Math.Abs(dy) < 24) return;
+        var dir = Math.Abs(dx) > Math.Abs(dy)
+            ? (dx > 0 ? Direction.Right : Direction.Left)
+            : (dy > 0 ? Direction.Down : Direction.Up);
+        ChangeDirection(dir);
     }
 
     private void HandleKey(KeyboardEventArgs args)
@@ -251,6 +386,7 @@
 
     public void Dispose()
     {
+        disposed = true;
         StopTimer();
         GC.SuppressFinalize(this);
     }

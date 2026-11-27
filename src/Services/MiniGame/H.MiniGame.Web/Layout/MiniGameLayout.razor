@@ -1,13 +1,50 @@
 @namespace H.MiniGame.Web
-
 @inherits LayoutComponentBase
+@inject IJSRuntime JS
 
 <DefaultLayoutComponent
     AppName="小游戏"
     AuthMode="AuthenticationMode.Optional"
     MenuItems="@MenuItems">
-    @Body
+    <CascadingValue Value="this">
+        <div class="mg-app @(reduceMotion ? "mg-reduce" : "")">
+            @Body
+        </div>
+    </CascadingValue>
 </DefaultLayoutComponent>
+
+@code {
+    private bool reduceMotion;
+
+    /// <summary>供游玩页左栏的设置项读取 / 切换，动效开关只在游戏中有意义</summary>
+    public bool ReduceMotion => reduceMotion;
+
+    public async Task SetReduceMotionAsync(bool value)
+    {
+        reduceMotion = value;
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "miniGameReduceMotion", value ? "1" : "0");
+        }
+        catch (Exception) { /* 忽略 */ }
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", "miniGameReduceMotion");
+            if (saved == "1")
+            {
+                reduceMotion = true;
+                StateHasChanged();
+            }
+        }
+        catch (Exception) { /* 预渲染 / 隐私模式无 JS，忽略 */ }
+    }
+}
 
 <style>
     /* ---------- 大厅 ---------- */
@@ -38,19 +75,26 @@
 
     .mg-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
-        gap: 16px;
+        grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+        gap: 14px;
     }
+
+    .mg-filters { margin: 14px 0 16px; display: flex; flex-direction: column; gap: 8px; }
+    .mg-filter-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .mg-filter-label { flex: 0 0 32px; font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .mg-filter-count { margin-left: auto; font-size: 12px; color: var(--h-text-3, #86909c); }
 
     .mg-card {
         border: 1px solid var(--h-border-2, #e5e6eb);
         border-radius: 12px;
         background: #fff;
-        padding: 18px;
+        padding: 16px 18px 14px;
         cursor: pointer;
         display: flex;
         flex-direction: column;
-        min-height: 188px;
+        min-height: 200px;
+        box-sizing: border-box;
         transition: transform .15s, box-shadow .15s, border-color .15s;
     }
 
@@ -65,15 +109,32 @@
     .mg-card-title { font-size: 16px; font-weight: 600; color: #1d2129; }
     .mg-card-tags { margin-top: 7px; display: flex; gap: 6px; flex-wrap: wrap; }
     .mg-card-desc {
-        margin-top: 12px;
+        margin-top: 10px;
         font-size: 13px;
         line-height: 1.7;
         color: var(--h-text-3, #86909c);
         flex: 1;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        overflow: hidden;
     }
+    .mg-card-meta {
+        display: flex; align-items: center; gap: 10px; margin-top: 10px;
+        padding: 8px 10px; border-radius: 6px; background: var(--h-fill-1, #f7f8fa);
+    }
+    .mg-brief {
+        flex: 1; min-width: 0; font-size: 12px; color: var(--h-text-2, #4e5969);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .mg-level { display: inline-flex; gap: 3px; flex: 0 0 auto; align-items: flex-end; }
+    .mg-level i { display: block; width: 6px; height: 14px; border-radius: 2px; background: #e5e6eb; }
+    .mg-level i:nth-child(2) { height: 11px; }
+    .mg-level i:nth-child(3) { height: 8px; }
+    .mg-level-1 i:nth-child(-n+1) { background: #00a870; }
+    .mg-level-2 i:nth-child(-n+2) { background: #165dff; }
+    .mg-level-3 i:nth-child(-n+3) { background: #ff7d00; }
     .mg-card-foot {
-        margin-top: 14px;
-        padding-top: 12px;
+        margin-top: 10px;
+        padding-top: 10px;
         border-top: 1px solid var(--h-border-light, #f2f3f5);
         display: flex;
         align-items: center;
@@ -81,6 +142,14 @@
         gap: 8px;
     }
     .mg-card-stat { font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-card-foot-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+    .mg-card-lv {
+        font-size: 11px; font-weight: 700; color: #fff; background: var(--h-primary, #165dff);
+        padding: 1px 7px; border-radius: 10px; flex: 0 0 auto;
+    }
+    .mg-stars { display: inline-flex; gap: 2px; flex: 0 0 auto; }
+    .mg-stars i { width: 9px; height: 9px; border-radius: 50%; background: #e5e6eb; display: block; }
+    .mg-stars i.on { background: #ffb400; }
     .mg-tag {
         display: inline-block;
         font-size: 12px;
@@ -95,49 +164,115 @@
     .mg-tag-orange { background: #fff3e8; color: #d25f00; }
     .mg-tag-purple { background: #f3e8ff; color: #722ed1; }
 
-    /* ---------- 游玩页 ---------- */
-    .mg-play-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    /* ---------- 游玩页：左栏介绍/设置，右栏游戏区，整体铺满剩余高度 ---------- */
+    .mg-app:has(.mg-play) { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; }
+    .mg-play { flex: 1; min-height: 0; display: flex; gap: 12px; align-items: stretch; }
+    .mg-play-left {
+        flex: 0 0 300px; min-height: 0; box-sizing: border-box; overflow-y: auto;
+        display: flex; flex-direction: column; gap: 12px;
+        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 12px; padding: 16px;
+    }
+    .mg-play-right {
+        flex: 1; min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto;
+        display: flex; flex-direction: column;
+        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 12px; padding: 12px;
+    }
+    .mg-play-head { display: flex; align-items: center; gap: 12px; }
+    .mg-play-icon {
+        flex: 0 0 44px; width: 44px; height: 44px; font-size: 28px; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+        background: var(--h-fill-1, #f7f8fa); border-radius: 10px;
+    }
+    .mg-play-head-main { min-width: 0; }
+    .mg-play-head-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .mg-play-title { font-size: 18px; font-weight: 600; color: #1d2129; }
+    .mg-play-tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .mg-play-sub { font-size: 12px; line-height: 1.6; color: var(--h-text-3, #86909c); }
+    .mg-play-stats {
+        display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+        font-size: 12px; color: var(--h-text-3, #86909c);
+    }
+    .mg-play-stats strong { color: var(--h-primary, #165dff); font-size: 14px; }
     .mg-play-hint {
-        margin-top: 10px;
+        margin-top: 0;
         font-size: 13px;
-        line-height: 1.7;
+        line-height: 1.6;
         color: var(--h-text-2, #4e5969);
         background: var(--h-fill-1, #f7f8fa);
         border-left: 3px solid var(--h-primary, #165dff);
         border-radius: 0 6px 6px 0;
         padding: 8px 12px;
     }
+    .mg-play-settings {
+        display: flex; flex-direction: column; gap: 10px;
+        background: var(--h-fill-1, #f7f8fa); border-radius: 8px; padding: 12px;
+    }
+    .mg-setting-row { display: flex; align-items: center; gap: 8px; }
+    .mg-setting-row label { flex: 0 0 56px; font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-setting-row input.h-input { flex: 1; min-width: 0; }
+    .mg-play-nav { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+    .mg-stage-wrap { margin-top: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    /* 有富余高度时垂直居中；内容超高时 auto margin 归零，交给右栏滚动 */
+    .mg-stage-wrap > div { margin-block: auto; }
 
+    /* 棋盘 + 操作区作为一个整体居中，侧栏收成一张信息卡，不再撑满剩余宽度 */
     .mg-stage {
         display: flex;
         gap: 20px;
-        flex-wrap: wrap;
-        align-items: flex-start;
-        margin-top: 14px;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        justify-content: center;
+        margin-top: 0;
     }
-    .mg-stage-main { flex: 0 0 auto; }
-    .mg-stage-side { flex: 1 1 220px; min-width: 200px; }
+    .mg-stage-main { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; }
+    .mg-stage-side {
+        flex: 0 0 240px; min-width: 0; box-sizing: border-box; overflow-y: auto;
+        background: var(--h-fill-1, #f7f8fa);
+        border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 10px;
+        padding: 14px 16px 16px;
+    }
 
-    .mg-focus { outline: none; }
-    .mg-focus:focus-visible { box-shadow: 0 0 0 3px rgba(22,93,255,.18); border-radius: 8px; }
+    /* 点击游戏区任意位置都能把键盘焦点找回来（含点方向按钮） */
+    .mg-focus { outline: none; width: 100%; }
+    .mg-focus:focus-visible { box-shadow: 0 0 0 3px rgba(22,93,255,.12); border-radius: 8px; }
+    /* 方向键交给游戏时锁住页面滚动，避免整页跟着上下跑 */
+    body:has(.mg-focus:focus) { overflow: hidden; }
 
-    .mg-stats { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 12px; }
-    .mg-stat { display: flex; flex-direction: column; gap: 2px; }
-    .mg-stat-value { font-size: 24px; font-weight: 600; color: var(--h-primary, #165dff); line-height: 1.2; }
-    .mg-stat-label { font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .mg-stat {
+        flex: 1 1 64px; min-width: 64px; box-sizing: border-box;
+        display: flex; flex-direction: column; gap: 2px;
+        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 8px; padding: 8px 10px;
+    }
+    .mg-stat-value { font-size: 20px; font-weight: 600; color: var(--h-primary, #165dff); line-height: 1.2; }
+    .mg-stat-label { font-size: 11px; color: var(--h-text-3, #86909c); }
 
-    .mg-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .mg-dpad { display: grid; grid-template-columns: repeat(3, 40px); gap: 4px; margin-top: 12px; }
+    .mg-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .mg-dpad { display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; margin: 0 auto 12px; justify-content: center; }
+    /* 侧栏里只放键位速查，避免和顶部的玩法说明重复 */
+    .mg-stage-side .mg-play-hint {
+        margin: 0; padding: 9px 11px; background: #fff;
+        border: 1px solid var(--h-border-2, #e5e6eb);
+        border-left: 3px solid #c9d2e3; border-radius: 0 6px 6px 0;
+        font-size: 12px; line-height: 1.7; color: var(--h-text-2, #4e5969);
+    }
     .mg-dpad button {
-        height: 36px; border: 1px solid var(--h-border-2, #e5e6eb);
+        height: 38px; border: 1px solid var(--h-border-2, #e5e6eb);
         border-radius: 6px; background: #fff; cursor: pointer;
-        font-size: 16px; font-family: inherit; color: var(--h-text-2, #4e5969);
+        font-size: 15px; font-family: inherit; color: var(--h-text-2, #4e5969);
+        display: flex; align-items: center; justify-content: center; padding: 0;
     }
-    .mg-dpad button:hover { border-color: var(--h-primary, #165dff); color: var(--h-primary, #165dff); }
+    .mg-dpad button:hover { border-color: var(--h-primary, #165dff); color: var(--h-primary, #165dff); background: #f7faff; }
     .mg-dpad .mg-dpad-empty { visibility: hidden; }
 
+    /* --mg-cell 统一控制「网格列宽」和「格子尺寸」，窄屏只改变量，不会再错位 */
     .mg-board {
+        --mg-cell: 16px;
+        --mg-scale: 1;
         display: grid;
         gap: 2px;
         background: #d8dee9;
@@ -146,10 +281,13 @@
         padding: 2px;
         width: max-content;
         user-select: none;
+        margin-inline: auto;
     }
     .mg-cell {
         display: flex; align-items: center; justify-content: center;
         background: #f7f8fa; border-radius: 3px; font-size: 12px;
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
     }
     .mg-notice {
         margin-top: 12px; padding: 10px 14px; border-radius: 6px;
@@ -160,17 +298,23 @@
     .mg-notice-info { background: #e8f3ff; border: 1px solid #bedaff; color: #165dff; }
 
     /* 贪吃蛇 */
-    .mg-snake-cell { width: 16px; height: 16px; }
+    .mg-snake-cell {
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+    }
     .mg-snake-body { background: #4080ff; border-radius: 3px; }
     .mg-snake-head { background: #165dff; border-radius: 4px; }
     .mg-snake-food { background: #ff7d00; border-radius: 50%; font-size: 11px; }
 
     /* 2048 */
     .mg-tile {
-        width: 68px; height: 68px; border-radius: 6px;
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border-radius: 6px;
         font-size: 22px; font-weight: 700; color: #4e5969;
         display: flex; align-items: center; justify-content: center;
         background: #eee; transition: background .1s;
+        box-sizing: border-box;
     }
     .mg-v0 { background: #cdcce4; color: #cdcce4; }
     .mg-v2 { background: #eee4da; color: #776e65; }
@@ -188,10 +332,13 @@
 
     /* 记忆翻牌 */
     .mg-flip {
-        width: 66px; height: 66px; border: 0; border-radius: 8px;
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border: 1px solid transparent; border-radius: 8px;
         font-size: 28px; cursor: pointer; font-family: inherit;
         background: linear-gradient(135deg, #4080ff, #722ed1);
         color: #fff; transition: transform .15s, background .15s;
+        box-sizing: border-box;
     }
     .mg-flip:hover:not(:disabled) { transform: scale(1.04); }
     .mg-flip-open { background: #fff; border: 1px solid var(--h-border-2, #e5e6eb); }
@@ -200,48 +347,79 @@
 
     /* 井字棋 */
     .mg-ttt-cell {
-        width: 82px; height: 82px; border: 1px solid var(--h-border-2, #e5e6eb);
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border: 1px solid var(--h-border-2, #e5e6eb);
         border-radius: 8px; background: #fff; font-size: 38px; line-height: 1;
         cursor: pointer; font-family: inherit; color: #1d2129;
+        box-sizing: border-box;
     }
     .mg-ttt-cell:hover:not(:disabled) { background: #f2f7ff; border-color: var(--h-primary, #165dff); }
     .mg-ttt-cell:disabled { cursor: default; }
     .mg-ttt-x { color: #165dff; }
     .mg-ttt-o { color: #f53f3f; }
+    .mg-ttt-cell.mg-ttt-win {
+        background: #fff4e0; border-color: #ff9a3c;
+        box-shadow: 0 0 0 3px #ffcf8f inset;
+    }
+    .mg-series {
+        font-size: 13px; font-weight: 600; color: #1d2129;
+        background: var(--h-fill-1, #f7f8fa); border-radius: 6px;
+        padding: 7px 10px; margin-bottom: 12px;
+    }
+    .mg-firstmove { display: inline-flex; border: 1px solid var(--h-border-2, #e5e6eb); border-radius: 6px; overflow: hidden; }
+    .mg-firstmove .h-btn { border: 0; border-radius: 0; }
 
-    /* 猜数字 */
-    .mg-guess-history { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+    /* 猜数字：没有棋盘，用固定宽度的输入卡撑起主区，与棋盘类玩法保持同样的左右比重 */
+    .mg-guess-panel {
+        width: 340px; max-width: 100%; box-sizing: border-box;
+        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 10px; padding: 16px;
+    }
+    .mg-guess-input { display: flex; gap: 8px; align-items: center; }
+    .mg-guess-input input { flex: 1; min-width: 0; font-size: 16px; }
+    .mg-guess-history {
+        margin-top: 12px; display: flex; flex-direction: column; gap: 6px;
+        max-height: 260px; overflow-y: auto;
+    }
     .mg-guess-row {
         display: flex; align-items: center; gap: 10px; font-size: 13px;
         padding: 7px 12px; border-radius: 6px; background: var(--h-fill-1, #f7f8fa);
         color: var(--h-text-2, #4e5969);
     }
     .mg-guess-num { font-weight: 600; color: #1d2129; min-width: 42px; }
-
-    /* ---------- 元数据 / 表单 / 排行榜 ---------- */
-    .mg-form-tip { font-size: 12px; color: var(--h-text-3, #86909c); margin-top: 4px; line-height: 1.6; }
-    .mg-config-summary {
+    .mg-guess-range { margin-bottom: 14px; }
+    .mg-range-track {
+        position: relative; height: 14px; border-radius: 7px;
+        background: var(--h-fill-2, #f2f3f5); overflow: hidden;
+    }
+    .mg-range-window {
+        position: absolute; top: 0; bottom: 0;
+        background: linear-gradient(90deg, #bedaff, #9ec5ff);
+        border-left: 2px solid var(--h-primary, #165dff);
+        border-right: 2px solid var(--h-primary, #165dff);
+        transition: left .25s ease, width .25s ease;
+    }
+    .mg-range-scale {
+        display: flex; justify-content: space-between; margin-top: 4px;
         font-size: 12px; color: var(--h-text-3, #86909c);
-        display: inline-block; max-width: 190px; overflow: hidden;
-        text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
     }
-    .mg-meta-section {
-        margin-top: 14px; border-top: 1px dashed var(--h-border-2, #e5e6eb); padding-top: 12px;
+    .mg-range-cur { color: var(--h-primary, #165dff); font-weight: 600; }
+
+    /* ---------- 排行榜 ---------- */
+    .mg-difficulty-switch {
+        display: inline-flex; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 6px; overflow: hidden; background: #fff;
     }
-    .mg-meta-title { font-size: 14px; font-weight: 600; margin-bottom: 10px; color: #1d2129; }
-    .mg-meta-title span { font-size: 12px; font-weight: 400; color: var(--h-text-3, #86909c); margin-left: 8px; }
-    .mg-meta-source {
-        font-size: 13px; color: var(--h-text-2, #4e5969);
-        background: var(--h-fill-1, #f7f8fa); padding: 8px 12px; border-radius: 6px;
+    .mg-diff-btn {
+        border: 0; border-right: 1px solid var(--h-border-2, #e5e6eb);
+        background: #fff; color: var(--h-text-2, #4e5969);
+        font-family: inherit; font-size: 12px; padding: 5px 13px; cursor: pointer;
+        transition: background .15s, color .15s;
     }
-    .mg-meta-source span { margin-left: 10px; font-family: monospace; color: var(--h-text-3, #86909c); }
-    .mg-meta-json { width: 100%; font-family: monospace; font-size: 12px; line-height: 1.5; }
-    .mg-meta-check { display: flex; align-items: center; gap: 6px; }
-    .mg-player-bar {
-        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-        margin-top: 12px; padding: 10px 14px; border-radius: 8px;
-        background: var(--h-fill-1, #f7f8fa); font-size: 13px; color: var(--h-text-2, #4e5969);
-    }
+    .mg-diff-btn:last-child { border-right: 0; }
+    .mg-diff-btn:hover { background: #f2f7ff; color: var(--h-primary, #165dff); }
+    .mg-diff-btn.active { background: var(--h-primary, #165dff); color: #fff; }
     .mg-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--h-border-2, #e5e6eb); padding-bottom: 12px; }
     .mg-rank {
         display: inline-flex; align-items: center; justify-content: center;
@@ -259,10 +437,12 @@
 
     /* ---------- 扫雷 ---------- */
     .mg-ms-cell {
-        width: 28px; height: 28px; border: 1px solid #c9d2e3; border-radius: 4px;
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border: 1px solid #c9d2e3; border-radius: 4px;
         background: linear-gradient(145deg, #f0f4ff, #dbe4fb);
         color: #1d2129; font-size: 15px; font-weight: 700; font-family: inherit;
-        cursor: pointer; padding: 0; line-height: 1;
+        cursor: pointer; padding: 0; line-height: 1; box-sizing: border-box;
     }
     .mg-ms-cell:hover { border-color: var(--h-primary, #165dff); }
     .mg-ms-open { background: #fff; border-color: #e5e6eb; cursor: default; }
@@ -279,8 +459,13 @@
 
     /* ---------- 俄罗斯方块 ---------- */
     .mg-tt-board { background: #2b3245; border-color: #2b3245; }
-    .mg-tt-cell { width: 22px; height: 22px; border-radius: 3px; }
+    .mg-tt-cell {
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border-radius: 3px;
+    }
     .mg-tt-empty { background: #343d54; }
+    .mg-tt-ghost { background: transparent; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .38); }
     .mg-tt-p1 { background: #37c2d0; }
     .mg-tt-p2 { background: #f7c948; }
     .mg-tt-p3 { background: #b14cff; }
@@ -289,15 +474,72 @@
     .mg-tt-p6 { background: #4a7dff; }
     .mg-tt-p7 { background: #ff9f43; }
     .mg-tt-preview-label { font-size: 12px; color: var(--h-text-3, #86909c); margin-top: 14px; }
-    .mg-tt-next { display: grid; gap: 1px; width: max-content; margin-top: 4px; }
-    .mg-tt-next-cell { width: 16px; height: 16px; border-radius: 2px; background: #343d54; }
+    .mg-tt-next-cell { width: 12px; height: 12px; border-radius: 2px; background: #343d54; }
+    .mg-tt-pieces { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+    .mg-tt-piece { display: flex; flex-direction: column; gap: 4px; }
+    .mg-tt-mini { display: grid; gap: 1px; width: max-content; }
+    .mg-tt-mini-row { display: flex; gap: 6px; }
+
+    /* ---------- 动效（尊重系统 / 应用内减弱动效）---------- */
+    .mg-motion-toggle {
+        display: flex; align-items: center; gap: 6px;
+        font-size: 12px; color: var(--h-text-3, #86909c); cursor: pointer; user-select: none;
+    }
+    @@keyframes mg-pop { 0% { transform: scale(.55); opacity: .3; } 60% { transform: scale(1.1); } 100% { transform: scale(1); opacity: 1; } }
+    @@keyframes mg-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }
+    @@keyframes mg-flash { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.55); } }
+    @@keyframes mg-fadein { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+    .mg-snake-food { animation: mg-pulse 1.1s ease-in-out infinite; }
+    .mg-tile-new { animation: mg-pop .18s ease-out; }
+    .mg-flip-peek { animation: mg-pop .3s ease-out; }
+    .mg-flip-matched { animation: mg-pop .32s ease-out; }
+    .mg-ms-open { animation: mg-fadein .18s ease-out; }
+    .mg-ttt-win { animation: mg-flash .8s ease-in-out infinite; }
+
+    .mg-app.mg-reduce .mg-snake-food, .mg-app.mg-reduce .mg-tile-new, .mg-app.mg-reduce .mg-flip-peek,
+    .mg-app.mg-reduce .mg-flip-matched, .mg-app.mg-reduce .mg-ms-open, .mg-app.mg-reduce .mg-ttt-win {
+        animation: none !important;
+    }
+    @@media (prefers-reduced-motion: reduce) {
+        .mg-snake-food, .mg-tile-new, .mg-flip-peek, .mg-flip-matched, .mg-ms-open, .mg-ttt-win {
+            animation: none !important;
+        }
+    }
 
     @@media (max-width: 720px) {
-        .mg-tile { width: 58px; height: 58px; font-size: 19px; }
-        .mg-flip { width: 56px; height: 56px; font-size: 24px; }
-        .mg-ttt-cell { width: 68px; height: 68px; }
-        .mg-ms-cell { width: 24px; height: 24px; }
-        .mg-tt-cell { width: 18px; height: 18px; }
+        /* 只缩放变量，网格列宽与格子尺寸同步变化，不会错位 */
+        .mg-board { --mg-scale: .82; }
+        .mg-tile { font-size: 18px; }
+        .mg-flip { font-size: 24px; }
+        .mg-ttt-cell { font-size: 32px; }
+        .mg-ms-cell { font-size: 13px; }
+        .mg-stage { gap: 16px; flex-wrap: wrap; }
+        .mg-stage-side { flex: 1 1 100%; max-width: 100%; }
+        /* 极窄容器下棋盘靠左并允许在 main 内横向滑动，避免居中把左半边裁掉 */
+        .mg-board { margin-inline: 0; }
+        .mg-dpad { grid-template-columns: repeat(3, 44px); }
+        .mg-play { flex-direction: column; }
+        .mg-play-left { flex: 0 0 auto; overflow: visible; }
+        .mg-play-right { flex: 0 0 auto; overflow: visible; }
+        .mg-play-nav { margin-top: 0; }
+        .mg-filter-count { margin-left: 0; }
+        .mg-filter-row { gap: 6px; }
+        .mg-guess-panel { width: 100%; }
+        .mg-stage-side { padding: 12px; }
+
+        /* 宿主默认侧栏固定 220px，窄屏会把内容区挤到 170px、棋盘被裁。
+           本样式只在小游戏页面存在，把菜单改成横向条，内容区即可拿满宽度。 */
+        .menu-container { flex-direction: column; }
+        .menu-sidebar {
+            width: 100%; flex-shrink: 0; overflow: visible; padding: 0;
+            border-right: 0; border-bottom: 1px solid #e5e6eb;
+        }
+        .menu-list { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+        .menu-item { flex: 0 0 auto; padding: 10px 14px; border-right: 0; }
+        .menu-item.active { border-right: 0; border-bottom: 2px solid #165dff; }
+        .menu-text { flex: 0 0 auto; white-space: nowrap; }
+        .content-container { padding: 12px; }
     }
 </style>
 
@@ -305,7 +547,6 @@
     private static List<AppMenuItem> MenuItems => new()
     {
         new AppMenuItem { Name = "游戏大厅", Url = "/mini-game", Icon = "🎮" },
-        new AppMenuItem { Name = "排行榜 / 记录", Url = "/mini-game/records", Icon = "🏆" },
-        new AppMenuItem { Name = "游戏管理", Url = "/mini-game/manage", Icon = "⚙️" }
+        new AppMenuItem { Name = "排行榜 / 记录", Url = "/mini-game/records", Icon = "🏆" }
     };
 }

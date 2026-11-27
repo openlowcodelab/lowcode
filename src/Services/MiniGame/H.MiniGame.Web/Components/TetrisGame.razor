@@ -4,10 +4,10 @@
 @implements IDisposable
 
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
-     @onkeydown="HandleKey" @onkeydown:preventDefault="true">
+     @onkeydown="HandleKey" @onkeydown:preventDefault="true" @onclick="@(() => RefocusAsync(focusTarget))">
     <div class="mg-stage">
         <div class="mg-stage-main">
-            <div class="mg-board mg-tt-board" style="grid-template-columns:repeat(@cols, 22px);gap:1px;">
+            <div class="mg-board mg-tt-board" style="--mg-cell:min(30px, calc((100dvh - 160px) / @rows));grid-template-columns:repeat(@cols, calc(var(--mg-cell) * var(--mg-scale)));gap:1px;">
                 @for (var r = 0; r < rows; r++)
                 {
                     for (var c = 0; c < cols; c++)
@@ -29,6 +29,10 @@
             {
                 <div class="mg-notice mg-notice-info">已暂停，按 P 继续。</div>
             }
+            @if (started && !finished && !string.IsNullOrEmpty(banner))
+            {
+                <div class="mg-notice mg-notice-info">@banner</div>
+            }
         </div>
 
         <div class="mg-stage-side">
@@ -38,15 +42,36 @@
                 <div class="mg-stat"><span class="mg-stat-value">@level</span><span class="mg-stat-label">等级</span></div>
             </div>
 
-            <div class="mg-tt-preview-label">下一个</div>
-            <div class="mg-tt-next" style="grid-template-columns:repeat(4, 16px);gap:1px;">
-                @for (var r = 0; r < 4; r++)
-                {
-                    for (var c = 0; c < 4; c++)
-                    {
-                        <div class="mg-tt-next-cell @NextCellClass(r, c)"></div>
-                    }
-                }
+            <div class="mg-tt-pieces">
+                <div class="mg-tt-piece">
+                    <span class="mg-tt-preview-label">暂存</span>
+                    <div class="mg-tt-mini" style="grid-template-columns:repeat(4, 12px);gap:1px;">
+                        @for (var r = 0; r < 4; r++)
+                        {
+                            for (var c = 0; c < 4; c++)
+                            {
+                                <div class="mg-tt-next-cell @MiniCellClass(holdId, r, c)"></div>
+                            }
+                        }
+                    </div>
+                </div>
+                <div class="mg-tt-piece">
+                    <span class="mg-tt-preview-label">下一个</span>
+                    <div class="mg-tt-mini-row">
+                        @foreach (var pid in NextPreview)
+                        {
+                            <div class="mg-tt-mini" style="grid-template-columns:repeat(4, 12px);gap:1px;">
+                                @for (var r = 0; r < 4; r++)
+                                {
+                                    for (var c = 0; c < 4; c++)
+                                    {
+                                        <div class="mg-tt-next-cell @MiniCellClass(pid, r, c)"></div>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
             </div>
 
             <div class="mg-controls">
@@ -59,24 +84,38 @@
                     <button class="h-btn" @onclick="TogglePause">@(paused ? "继续" : "暂停")</button>
                     <button class="h-btn" @onclick="HardDropAsync">直接落底</button>
                 }
+                <button class="h-btn" disabled="@(!started || finished || !canHold)" @onclick="HoldPiece">暂存</button>
                 <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
             </div>
 
             <div class="mg-dpad">
                 <span class="mg-dpad-empty"></span>
-                <button title="旋转" @onclick="Rotate">↑</button>
+                <button title="旋转" @onclick="Rotate">⟳</button>
                 <span class="mg-dpad-empty"></span>
-                <button title="左移" @onclick="@(() => Move(-1, 0))">←</button>
-                <button title="下移" @onclick="SoftDropAsync">↓</button>
-                <button title="右移" @onclick="@(() => Move(1, 0))">→</button>
+                <button title="左移" @onclick="@(() => Move(-1, 0))">◀</button>
+                <button title="下移" @onclick="SoftDropAsync">▼</button>
+                <button title="右移" @onclick="@(() => Move(1, 0))">▶</button>
             </div>
 
-            <div class="mg-play-hint">← → 平移，↑ 旋转，↓ 加速，空格直接落底，P 暂停。每消一行按元数据配置的分值计分。</div>
+            <div class="mg-play-hint">键位：◀ ▶ 平移、⟳ 旋转(带踢墙)、▼ 加速、空格落底、C 暂存、P 暂停、R 重开。有幽灵落点提示，当前 @rows×@cols、@tickMs ms / 格。</div>
         </div>
     </div>
 </div>
 
 @code {
+    public sealed record GamePreset(int Rows, int Cols, int TickMs, int LineScore, int Par);
+
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(18, 10, 700, 100, 4000),
+        GameDifficulty.Hard => new(20, 10, 320, 150, 16000),
+        _ => new(18, 10, 500, 100, 8000)
+    };
+
+    private int Par => Preset(Level).Par;
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
+
     /// <summary>7 种方块的相对坐标，旋转时绕原点做 90° 变换</summary>
     private static readonly (int X, int Y)[][] Shapes =
     [
@@ -89,6 +128,8 @@
         [(-1, 0), (0, 0), (1, 0), (1, 1)]    // L
     ];
 
+    private const int LockTicks = 4;   // 落地后允许的锁定延迟帧数，给最后横移 / 旋转微调的时间
+
     private readonly Random random = new();
     private int[,] board = new int[0, 0];
     private (int X, int Y)[] current = [];
@@ -97,38 +138,44 @@
     private int tickMs = 500;
     private int lineScore = 100;
     private int pieceId;
-    private int nextId;
     private int pieceX;
     private int pieceY;
+    private int ghostOffset;
+    private int groundedTicks;
+    private int holdId = -1;
+    private bool canHold = true;
+    private readonly List<int> bag = [];
+    private readonly Queue<int> nextQueue = [];
     private int score;
     private int lines;
     private int level = 1;
     private bool started;
     private bool paused;
     private bool finished;
-    private bool reported;
+    private string banner = string.Empty;
+    private int bannerGen;
     private ElementReference focusTarget;
     private System.Threading.Timer? timer;
     private int ticking;
+    private bool disposed;
+
+    private List<int> NextPreview => nextQueue.Take(3).ToList();
 
     protected override void OnInitialized() => Restart();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try { await focusTarget.FocusAsync(); }
-            catch (Exception) { /* 预渲染阶段没有 DOM，忽略 */ }
-        }
+        if (firstRender) await RefocusAsync(focusTarget);
     }
 
     private void Restart()
     {
         StopTimer();
-        rows = Cfg.GetInt("rows", 18, 10, 26);
-        cols = Cfg.GetInt("cols", 10, 6, 18);
-        tickMs = Cfg.GetInt("tickMs", 500, 100, 1200);
-        lineScore = Cfg.GetInt("lineScore", 100, 10, 1000);
+        var preset = Preset(Level);
+        rows = preset.Rows;
+        cols = preset.Cols;
+        tickMs = preset.TickMs;
+        lineScore = preset.LineScore;
 
         board = new int[rows, cols];
         score = 0;
@@ -137,15 +184,44 @@
         started = false;
         paused = false;
         finished = false;
-        reported = false;
-        nextId = random.Next(Shapes.Length);
+        holdId = -1;
+        canHold = true;
+        groundedTicks = 0;
+        banner = string.Empty;
+        bag.Clear();
+        nextQueue.Clear();
         Spawn();
         MarkStart();
     }
 
+    // ---- 7-bag 随机器：每 7 块洗一次，避免同块连出，手感更公平 ----
+    private void RefillBag()
+    {
+        var ids = Enumerable.Range(0, Shapes.Length).ToList();
+        for (var i = ids.Count - 1; i > 0; i--)
+        {
+            var j = random.Next(i + 1);
+            (ids[i], ids[j]) = (ids[j], ids[i]);
+        }
+        bag.AddRange(ids);
+    }
+
+    private int PullNext()
+    {
+        if (bag.Count == 0) RefillBag();
+        var id = bag[0];
+        bag.RemoveAt(0);
+        return id;
+    }
+
+    private void EnsureQueue()
+    {
+        while (nextQueue.Count < 4) nextQueue.Enqueue(PullNext());
+    }
+
     private void Start()
     {
-        if (finished) Restart();
+        if (finished || started) return;
         started = true;
         paused = false;
         MarkStart();
@@ -156,47 +232,101 @@
     {
         if (finished || !started) return;
         paused = !paused;
+        if (paused) StopTimer(); else StartTimer();
     }
 
     private void EnsureStarted()
     {
+        if (finished) return;
         if (!started) Start();
     }
 
     private void Move(int dx, int dy)
     {
+        if (finished) return;
         EnsureStarted();
-        if (paused || finished) return;
-        TryMove(dx, dy);
+        if (paused) return;
+        if (TryMove(dx, dy))
+        {
+            groundedTicks = 0;
+            RecalcGhost();
+        }
     }
 
     private void Rotate()
     {
+        if (finished) return;
         EnsureStarted();
-        if (paused || finished || pieceId == 1) return;
+        if (paused || pieceId == 1) return;   // O 块无需旋转
 
         var rotated = current.Select(p => (X: -p.Y, Y: p.X)).ToArray();
-        if (CanPlace(rotated, pieceX, pieceY)) current = rotated;
+        // 基础踢墙：原位放不下时尝试左右微调
+        foreach (var kick in new[] { 0, -1, 1, -2, 2 })
+        {
+            if (!CanPlace(rotated, pieceX + kick, pieceY)) continue;
+            current = rotated;
+            pieceX += kick;
+            groundedTicks = 0;
+            RecalcGhost();
+            return;
+        }
     }
 
     private async Task SoftDropAsync()
     {
+        if (finished) return;
         EnsureStarted();
-        if (paused || finished) return;
+        if (paused) return;
 
-        if (!TryMove(0, 1)) await LockAndSpawnAsync();
-        else score += 1;
+        if (TryMove(0, 1))
+        {
+            score += 1;
+            groundedTicks = 0;
+        }
+        else
+        {
+            groundedTicks++;
+            if (groundedTicks >= LockTicks) await LockAndSpawnAsync();
+        }
+        RecalcGhost();
     }
 
     private async Task HardDropAsync()
     {
+        if (finished) return;
         EnsureStarted();
-        if (paused || finished) return;
+        if (paused) return;
 
         var dropped = 0;
         while (TryMove(0, 1)) dropped++;
         score += dropped * 2;
         await LockAndSpawnAsync();
+    }
+
+    /// <summary>暂存当前块 / 换出已暂存的块，每次落地前只能用一次</summary>
+    private void HoldPiece()
+    {
+        if (finished || !started || paused || !canHold) return;
+        var stash = pieceId;
+
+        if (holdId == -1)
+        {
+            Spawn();
+        }
+        else
+        {
+            var swap = holdId;
+            pieceId = swap;
+            current = Shapes[swap].ToArray();
+            pieceX = cols / 2;
+            pieceY = 1;
+            groundedTicks = 0;
+            if (!CanPlace(current, pieceX, pieceY)) finished = true;
+            RecalcGhost();
+        }
+
+        holdId = stash;
+        canHold = false;
     }
 
     private async Task HandleKey(KeyboardEventArgs args)
@@ -208,6 +338,7 @@
             case "ArrowUp" or "w" or "W": Rotate(); break;
             case "ArrowDown" or "s" or "S": await SoftDropAsync(); break;
             case " ": await HardDropAsync(); break;
+            case "c" or "C": HoldPiece(); break;
             case "p" or "P": TogglePause(); break;
             case "r" or "R": Restart(); break;
         }
@@ -229,11 +360,16 @@
     private void OnTimerTick(object? state)
     {
         // 上一次 tick 还没渲染完就跳过，避免 WASM 单线程下回调堆积
-        if (Interlocked.Exchange(ref ticking, 1) == 1) return;
+        if (disposed || Interlocked.Exchange(ref ticking, 1) == 1) return;
 
         _ = InvokeAsync(async () =>
         {
-            try { await StepAsync(); }
+            try
+            {
+                await StepAsync();
+                // Timer 回调不是 Blazor 事件，必须显式刷新，否则方块只在点击/按键时才跳一下
+                if (!disposed) StateHasChanged();
+            }
             finally { Interlocked.Exchange(ref ticking, 0); }
         });
     }
@@ -241,7 +377,22 @@
     private async Task StepAsync()
     {
         if (!started || paused || finished) return;
-        if (!TryMove(0, 1)) await LockAndSpawnAsync();
+
+        if (TryMove(0, 1))
+        {
+            groundedTicks = 0;
+        }
+        else
+        {
+            // lock-delay：落地后先给几帧微调窗口，超过才真正锁定
+            groundedTicks++;
+            if (groundedTicks >= LockTicks)
+            {
+                await LockAndSpawnAsync();
+                return;
+            }
+        }
+        RecalcGhost();
     }
 
     private async Task LockAndSpawnAsync()
@@ -260,20 +411,31 @@
 
     private async Task CheckGameOverAsync()
     {
-        if (!finished || reported) return;
-        reported = true;
+        if (!finished) return;
         StopTimer();
-        await ReportAsync(score, GameResults.Complete, $"消除 {lines} 行，等级 {level}");
+        await ReportAsync(score, GameResults.Lose, $"消除 {lines} 行，等级 {level}");
     }
 
     private void Spawn()
     {
-        pieceId = nextId;
-        nextId = random.Next(Shapes.Length);
+        EnsureQueue();
+        pieceId = nextQueue.Dequeue();
+        EnsureQueue();
         current = Shapes[pieceId].ToArray();
         pieceX = cols / 2;
         pieceY = 1;
+        groundedTicks = 0;
+        canHold = true;
+        RecalcGhost();
         if (!CanPlace(current, pieceX, pieceY)) finished = true;
+    }
+
+    private void RecalcGhost()
+    {
+        if (finished) { ghostOffset = 0; return; }
+        var dy = 0;
+        while (CanPlace(current, pieceX, pieceY + dy + 1)) dy++;
+        ghostOffset = dy;
     }
 
     private bool TryMove(int dx, int dy)
@@ -321,11 +483,13 @@
 
         lines += cleared;
         score += cleared * cleared * lineScore;
+        ShowBanner(cleared == 4 ? "🔥 TETRIS！四连消除" : $"消除 {cleared} 行");
 
         var newLevel = lines / 10 + 1;
         if (newLevel != level)
         {
             level = newLevel;
+            ShowBanner($"⬆ 升级到 Lv.{level}");
             if (started && !finished && !paused) StartTimer();
         }
     }
@@ -340,23 +504,46 @@
             {
                 if (pieceY + y == r && pieceX + x == c) return $"mg-tt-p{pieceId + 1}";
             }
+
+            // 幽灵落点：当前块若不加速会停在哪
+            if (ghostOffset > 0)
+            {
+                foreach (var (x, y) in current)
+                {
+                    if (pieceY + ghostOffset + y == r && pieceX + x == c) return "mg-tt-ghost";
+                }
+            }
         }
 
         return "mg-tt-empty";
     }
 
-    private string NextCellClass(int r, int c)
+    private static string MiniCellClass(int piece, int r, int c)
     {
-        if (finished) return string.Empty;
-        foreach (var (x, y) in Shapes[nextId])
+        if (piece < 0 || piece >= Shapes.Length) return string.Empty;
+        foreach (var (x, y) in Shapes[piece])
         {
-            if (y + 1 == r && x + 1 == c) return $"mg-tt-p{nextId + 1}";
+            if (y + 1 == r && x + 1 == c) return $"mg-tt-p{piece + 1}";
         }
         return string.Empty;
     }
 
+    private void ShowBanner(string text)
+    {
+        banner = text;
+        var gen = ++bannerGen;
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(1100);
+            if (gen != bannerGen) return;
+            banner = string.Empty;
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
     public void Dispose()
     {
+        disposed = true;
         StopTimer();
         GC.SuppressFinalize(this);
     }

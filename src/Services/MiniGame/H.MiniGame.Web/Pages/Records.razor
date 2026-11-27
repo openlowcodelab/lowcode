@@ -6,7 +6,7 @@
 @inject NavigationManager Nav
 @inject HToastService Toast
 
-<HCard Title="排行榜与游玩记录" Description="每局结算都会写入游玩记录表；排行榜按玩家聚合，可切换游戏与时间范围。">
+<HCard Title="排行榜与游玩记录" Description="每局结算都会写入游玩记录表；排行榜按玩家聚合，分数为跨游戏可比的 0–1000 综合分，可按游戏 / 难度 / 时间筛选。">
     <Extra>
         <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回大厅</button>
         <button class="h-btn h-btn-sm" @onclick="LoadAsync">刷新</button>
@@ -23,9 +23,16 @@
         <div class="h-toolbar">
             <select class="h-input" style="width:200px;" @bind="rankGame">
                 <option value="">全部游戏</option>
-                @foreach (var g in games)
+                @foreach (var g in GameCatalog.All)
                 {
-                    <option value="@g.Id.ToString()">@g.Icon @g.Name</option>
+                    <option value="@g.Code">@g.Icon @g.Name</option>
+                }
+            </select>
+            <select class="h-input" style="width:130px;" @bind="rankDifficulty">
+                <option value="">全部难度</option>
+                @foreach (var d in GameDifficulty.All)
+                {
+                    <option value="@d">@d</option>
                 }
             </select>
             <select class="h-input" style="width:140px;" @bind="rankDays">
@@ -43,9 +50,9 @@
                     <th>玩家</th>
                     <th style="width:80px;">局数</th>
                     <th style="width:80px;">胜场</th>
-                    <th style="width:100px;">最高分</th>
-                    <th style="width:100px;">总积分</th>
-                    <th style="width:90px;">场均</th>
+                    <th style="width:100px;" title="0–1000 综合分">最高综合</th>
+                    <th style="width:100px;" title="综合分累计">综合累计</th>
+                    <th style="width:90px;">综合场均</th>
                     <th>最近游玩</th>
                 </tr>
             </thead>
@@ -77,9 +84,9 @@
                    @bind="recordPlayer" @bind:event="oninput" @onkeyup="OnRecordFilterKeyUp" />
             <select class="h-input" style="width:180px;" @bind="recordGame">
                 <option value="">全部游戏</option>
-                @foreach (var g in games)
+                @foreach (var g in GameCatalog.All)
                 {
-                    <option value="@g.Id.ToString()">@g.Icon @g.Name</option>
+                    <option value="@g.Code">@g.Icon @g.Name</option>
                 }
             </select>
             <select class="h-input" style="width:120px;" @bind="recordResult">
@@ -88,6 +95,13 @@
                 <option value="lose">失败</option>
                 <option value="draw">平局</option>
                 <option value="complete">完成</option>
+            </select>
+            <select class="h-input" style="width:120px;" @bind="recordDifficulty">
+                <option value="">全部难度</option>
+                @foreach (var d in GameDifficulty.All)
+                {
+                    <option value="@d">@d</option>
+                }
             </select>
             <button class="h-btn h-btn-primary" @onclick="@(() => ReloadRecordsAsync(0))">查询</button>
         </div>
@@ -98,9 +112,10 @@
                     <th style="width:140px;">时间</th>
                     <th>玩家</th>
                     <th>游戏</th>
-                    <th>玩法</th>
+                    <th style="width:80px;">难度</th>
                     <th style="width:80px;">结果</th>
                     <th style="width:90px;">得分</th>
+                    <th style="width:80px;" title="0–1000 综合分">综合</th>
                     <th style="width:80px;">用时</th>
                     <th>说明</th>
                     <th style="width:60px;">操作</th>
@@ -113,9 +128,10 @@
                         <td>@item.CreationTime.ToString("MM-dd HH:mm")</td>
                         <td><strong>@item.PlayerName</strong></td>
                         <td>@item.GameName</td>
-                        <td><span class="mg-tag mg-tag-purple">@item.RendererName</span></td>
+                        <td><span class="mg-tag @DifficultyClass(item.Difficulty)">@item.Difficulty</span></td>
                         <td><span class="mg-tag @GameResults.GetCssClass(item.Result)">@item.ResultName</span></td>
                         <td>@item.Score</td>
+                        <td><strong>@item.NormalizedScore</strong></td>
                         <td>@item.DurationSeconds s</td>
                         <td>@item.Detail</td>
                         <td><span class="row-actions"><a class="danger" @onclick="@(() => ConfirmDeleteRecord(item.Id))">删除</a></span></td>
@@ -143,33 +159,22 @@
 
     private string tab = "rank";
     private bool loading = true;
-    private List<GameDto> games = [];
     private LeaderboardItemDto[] leaderboard = [];
     private PlayRecordDto[] records = [];
     private long totalRecords;
     private int pageIndex;
 
     private string rankGame = string.Empty;
+    private string rankDifficulty = string.Empty;
     private int rankDays;
     private string recordGame = string.Empty;
     private string recordPlayer = string.Empty;
     private string recordResult = string.Empty;
+    private string recordDifficulty = string.Empty;
 
     private int TotalPages => (int)Math.Max(1, Math.Ceiling(totalRecords / (double)PageSize));
 
-    protected override async Task OnInitializedAsync()
-    {
-        try
-        {
-            games = ((await GameService.GetListAsync(new GameQueryDto { MaxResultCount = 200 })).Data?.Items ?? []).ToList();
-        }
-        catch (Exception ex)
-        {
-            Toast.Warning($"游戏列表加载失败：{ex.Message}");
-        }
-
-        await LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task SwitchTab(string value)
     {
@@ -186,7 +191,8 @@
             {
                 leaderboard = (await GameService.GetLeaderboardAsync(new LeaderboardQueryDto
                 {
-                    GameId = ParseGameId(rankGame),
+                    GameCode = string.IsNullOrWhiteSpace(rankGame) ? null : rankGame,
+                    Difficulty = string.IsNullOrWhiteSpace(rankDifficulty) ? null : rankDifficulty,
                     Days = rankDays,
                     Top = 20
                 })).Data ?? [];
@@ -228,9 +234,10 @@
     {
         var result = (await GameService.GetPlayRecordsAsync(new PlayRecordQueryDto
         {
-            GameId = ParseGameId(recordGame),
+            GameCode = string.IsNullOrWhiteSpace(recordGame) ? null : recordGame,
             PlayerName = string.IsNullOrWhiteSpace(recordPlayer) ? null : recordPlayer.Trim(),
             Result = string.IsNullOrWhiteSpace(recordResult) ? null : recordResult,
+            Difficulty = string.IsNullOrWhiteSpace(recordDifficulty) ? null : recordDifficulty,
             SkipCount = page * PageSize,
             MaxResultCount = PageSize
         })).Data;
@@ -262,8 +269,12 @@
         }
     }
 
-    private static Guid? ParseGameId(string value) =>
-        Guid.TryParse(value, out var id) ? id : null;
+    private static string DifficultyClass(string difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => "mg-tag-green",
+        GameDifficulty.Hard => "mg-tag-orange",
+        _ => "mg-tag-blue"
+    };
 
     private static string RankClass(int rank) => rank switch
     {

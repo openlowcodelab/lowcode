@@ -3,15 +3,16 @@
 
 <div class="mg-stage">
     <div class="mg-stage-main">
-        <div class="mg-board" style="grid-template-columns:repeat(4, 66px);gap:6px;">
+        <div class="mg-board" style="--mg-cell:66px;grid-template-columns:repeat(@Columns, calc(var(--mg-cell) * var(--mg-scale)));gap:6px;">
             @for (var i = 0; i < cards.Count; i++)
             {
                 var index = i;
                 var card = cards[index];
-                <button class="mg-flip @(card.IsMatched ? "mg-flip-matched" : card.IsOpen ? "mg-flip-open" : "")"
-                        disabled="@(card.IsMatched || card.IsOpen || locked || finished)"
+                <button class="mg-flip @(card.IsMatched ? "mg-flip-matched" : card.IsOpen ? "mg-flip-open" : previewing ? "mg-flip-peek" : "")"
+                        disabled="@(card.IsMatched || card.IsOpen || locked || finished || previewing)"
+                        aria-label="@((card.IsOpen || card.IsMatched || previewing) ? card.Emoji : "未翻开的牌")"
                         @onclick="@(() => Flip(index))">
-                    @(card.IsOpen || card.IsMatched ? card.Emoji : "❔")
+                    @(card.IsOpen || card.IsMatched || previewing ? card.Emoji : "❔")
                 </button>
             }
         </div>
@@ -21,6 +22,10 @@
             <div class="mg-notice mg-notice-win">
                 🎉 全部配对完成！用了 @moves 次翻牌，本局得分 @score。
             </div>
+        }
+        else if (previewing)
+        {
+            <div class="mg-notice mg-notice-info">👀 @theme 主题 · 先记住牌面位置，即将盖回…</div>
         }
     </div>
 
@@ -33,11 +38,25 @@
         <div class="mg-controls">
             <button class="h-btn h-btn-primary" @onclick="Restart">重新洗牌</button>
         </div>
-        <div class="mg-play-hint">翻开两张相同的图案即可消除。理想情况是 @pairCount 次翻牌全部配对，多翻的次数会扣分。</div>
+        <div class="mg-play-hint">@theme 主题，@pairCount 对。理想 @(pairCount * 2) 次翻牌、越快越好，多翻和拖时间都会扣分。</div>
     </div>
 </div>
 
 @code {
+    public sealed record GamePreset(int Pairs, int PeekMs, int PreviewMs, string Theme);
+
+    // 简单开局先全亮预览、挑战不预览且配对更多，形成真实的记忆难度差
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(4, 1000, 1200, "水果"),
+        GameDifficulty.Hard => new(12, 350, 0, "动物"),
+        _ => new(8, 650, 700, "表情")
+    };
+
+    private const int Par = 200;   // 理想满分，归一参照
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
+
     private sealed class Card
     {
         public string Emoji { get; init; } = string.Empty;
@@ -45,11 +64,20 @@
         public bool IsMatched { get; set; }
     }
 
-    private static readonly string[] Symbols = ["🍎", "🍋", "🍇", "🍉", "🍒", "🥑", "🍑", "🥝", "🥥", "🍍", "🍓", "🥕"];
+    private static readonly Dictionary<string, string[]> Pools = new()
+    {
+        ["水果"] = ["🍎", "🍋", "🍇", "🍉", "🍒", "🥑", "🍑", "🥝", "🥥", "🍍", "🍓", "🥕"],
+        ["表情"] = ["😀", "😎", "🥳", "😍", "🤔", "😴", "🤖", "👻", "🎃", "😡", "🥶", "😈"],
+        ["动物"] = ["🐶", "🐱", "🦊", "🐼", "🐨", "🦁", "🐯", "🐸", "🐵", "🐰", "🐷", "🐮"]
+    };
     private readonly Random random = new();
     private List<Card> cards = [];
     private int pairCount = 8;
     private int peekMs = 650;
+    private string theme = "表情";
+    private DateTime roundStart;
+    private bool previewing;
+    private int generation;
     private int? firstIndex;
     private int moves;
     private int matchedPairs;
@@ -57,33 +85,55 @@
     private bool locked;
     private bool finished;
 
+    // 配对数可配置，列数跟着变，避免 12 对时挤成一条长龙
+    private int Columns => pairCount <= 2 ? 2 : pairCount <= 6 ? 4 : 6;
+
     protected override void OnInitialized() => Restart();
 
     private void Restart()
     {
-        pairCount = Cfg.GetInt("pairs", 8, 2, Symbols.Length);
-        peekMs = Cfg.GetInt("peekMs", 650, 200, 2000);
-        var symbols = Symbols.Take(pairCount).ToArray();
+        generation++;   // 让上一局尚未结束的延时任务失效
+        var preset = Preset(Level);
+        pairCount = preset.Pairs;
+        peekMs = preset.PeekMs;
+        theme = preset.Theme;
+        var symbols = Pools[preset.Theme].Take(pairCount).ToArray();
         cards = symbols.Concat(symbols)
             .OrderBy(_ => random.Next())
             .Select(emoji => new Card { Emoji = emoji })
             .ToList();
         MarkStart();
+        roundStart = DateTime.Now;
         firstIndex = null;
         moves = 0;
         matchedPairs = 0;
         score = 0;
         locked = false;
         finished = false;
+
+        // 开局预览：简单 / 中等先亮一圈牌面再盖回，挑战档直接开翻
+        previewing = preset.PreviewMs > 0;
+        if (previewing)
+        {
+            var gen = generation;
+            _ = InvokeAsync(async () =>
+            {
+                await Task.Delay(preset.PreviewMs);
+                if (gen != generation) return;   // 期间已重开，放弃这一次盖回
+                previewing = false;
+                await InvokeAsync(StateHasChanged);
+            });
+        }
     }
 
     private async Task Flip(int index)
     {
-        if (locked || finished) return;
+        if (locked || finished || previewing) return;
         var card = cards[index];
         if (card.IsOpen || card.IsMatched) return;
 
         card.IsOpen = true;
+        moves++;
 
         if (firstIndex is null)
         {
@@ -91,7 +141,6 @@
             return;
         }
 
-        moves++;
         var first = cards[firstIndex.Value];
         firstIndex = null;
 
@@ -103,16 +152,24 @@
 
             if (matchedPairs == pairCount)
             {
-                score = Math.Max(20, 200 - Math.Max(0, moves - pairCount) * 10);
+                var seconds = Math.Max(1, (int)(DateTime.Now - roundStart).TotalSeconds);
+                var ideal = pairCount * 2;
+                // 步数效率 + 用时双重扣分：翻得准且翻得快才拿高分
+                var movePenalty = Math.Max(0, moves - ideal) * 4;
+                var timePenalty = Math.Max(0, seconds - ideal * 3);
+                score = Math.Clamp(Par - movePenalty - timePenalty, 20, Par);
                 finished = true;
-                await ReportAsync(score, GameResults.Win, $"{moves} 次翻牌");
+                await ReportAsync(score, GameResults.Win, $"{moves} 次翻牌 · 用时 {seconds} 秒");
             }
             return;
         }
 
         // 不匹配时给一点时间看清楚，再盖回去
         locked = true;
+        var currentGeneration = generation;
         await Task.Delay(peekMs);
+        if (currentGeneration != generation) return;   // 期间已重新洗牌，不再改新一局的状态
+
         first.IsOpen = false;
         card.IsOpen = false;
         locked = false;

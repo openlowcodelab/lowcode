@@ -3,13 +3,14 @@
 
 <div class="mg-stage">
     <div class="mg-stage-main">
-        <div class="mg-board" style="grid-template-columns:repeat(3, 82px);gap:4px;">
+        <div class="mg-board" style="--mg-cell:82px;grid-template-columns:repeat(3, calc(var(--mg-cell) * var(--mg-scale)));gap:4px;">
             @for (var i = 0; i < 9; i++)
             {
                 var index = i;
                 var mark = board[index];
-                <button class="mg-ttt-cell @(mark == 'O' ? "mg-ttt-x" : mark == 'X' ? "mg-ttt-o" : "")"
-                        disabled="@(finished || mark.HasValue)" @onclick="@(() => Play(index))">
+                <button class="mg-ttt-cell @(mark == 'O' ? "mg-ttt-x" : mark == 'X' ? "mg-ttt-o" : "") @CellWinClass(index)"
+                        disabled="@(finished || thinking || mark.HasValue)"
+                        aria-label="@CellAria(index, mark)" @onclick="@(() => Play(index))">
                     @(mark == 'O' ? "⭕" : mark == 'X' ? "❌" : "")
                 </button>
             }
@@ -23,25 +24,59 @@
         }
         else
         {
-            <div class="mg-notice mg-notice-info" style="margin-top:12px;">轮到你了：你是 ⭕，点一个空格落子。</div>
+            <div class="mg-notice mg-notice-info" style="margin-top:12px;">
+                @(thinking ? "电脑正在落子…" : "轮到你了：你是 ⭕，点一个空格落子。")
+            </div>
         }
     </div>
 
     <div class="mg-stage-side">
         <div class="mg-stats">
-            <div class="mg-stat"><span class="mg-stat-value">@wins</span><span class="mg-stat-label">胜</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@wins</span><span class="mg-stat-label">系列胜</span></div>
             <div class="mg-stat"><span class="mg-stat-value">@draws</span><span class="mg-stat-label">平</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@losses</span><span class="mg-stat-label">负</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@losses</span><span class="mg-stat-label">系列负</span></div>
         </div>
+        <div class="mg-series">先胜 2 局 · @SeriesText</div>
         <div class="mg-controls">
-            <button class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+            <div class="mg-firstmove" role="group" aria-label="先后手">
+                <button class="h-btn h-btn-sm @(playerFirst ? "h-btn-primary" : "")" @onclick="@(() => SetFirstMoveAsync(true))">我先手</button>
+                <button class="h-btn h-btn-sm @(!playerFirst ? "h-btn-primary" : "")" @onclick="@(() => SetFirstMoveAsync(false))">电脑先手</button>
+            </div>
+            <button class="h-btn h-btn-primary" @onclick="NextRoundAsync">再来一局</button>
+            <button class="h-btn" @onclick="NewSeriesAsync">重开系列</button>
         </div>
-        <div class="mg-play-hint">先让三个棋子连成一条直线（横、竖、斜）的一方获胜。电脑会优先堵你的必胜位。</div>
+        <div class="mg-play-hint">你是 ⭕，先连成一线者胜；先胜两局拿下系列。电脑强度：@AiName(Difficulty)（顶部可切换难度）。</div>
     </div>
 </div>
 
 @code {
-    private int WinScore => Cfg.GetInt("winScore", 100, 10, 1000);
+    private enum AiLevel { Random, Smart, Master }
+
+    private static AiLevel Ai(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => AiLevel.Random,
+        GameDifficulty.Hard => AiLevel.Master,
+        _ => AiLevel.Smart
+    };
+
+    public static string AiName(string? difficulty) => Ai(difficulty) switch
+    {
+        AiLevel.Random => "新手",
+        AiLevel.Master => "大师",
+        _ => "标准"
+    };
+
+    // 击败越强的电脑给越高的分；新手 80 / 标准 120 / 大师 160，归一参照取最高
+    private int WinScore => Ai(Difficulty) switch
+    {
+        AiLevel.Master => 160,
+        AiLevel.Smart => 120,
+        _ => 80
+    };
+
+    private const int Par = 160;
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
 
     private static readonly int[][] Lines =
     [
@@ -52,6 +87,7 @@
 
     private readonly Random random = new();
     private readonly char?[] board = new char?[9];
+    private bool thinking;
     private bool finished;
     private string result = string.Empty;
     private string resultText = string.Empty;
@@ -59,39 +95,59 @@
     private int wins;
     private int draws;
     private int losses;
+    private bool playerFirst = true;
+    private int[]? winLine;
+
+    private bool MatchOver => wins >= 2 || losses >= 2;
+
+    private string SeriesText => MatchOver
+        ? (wins >= 2 ? $"🏆 你以 2–{losses} 拿下系列！" : $"电脑 {losses}–{wins} 拿下系列")
+        : $"你 {wins} – {losses} 电脑";
 
     protected override void OnInitialized() => MarkStart();
 
     private async Task Play(int index)
     {
-        if (finished || board[index].HasValue) return;
+        // thinking 锁住整个回合，避免 AI 落子前连点导致一次下两个子
+        if (finished || thinking || board[index].HasValue) return;
 
-        board[index] = 'O';
-        if (await SettleAsync('O')) return;
-
-        var ai = PickAiMove();
-        if (ai.HasValue)
+        thinking = true;
+        try
         {
-            board[ai.Value] = 'X';
-            if (await SettleAsync('X')) return;
+            board[index] = 'O';
+            if (await SettleAsync('O')) return;
+
+            await Task.Delay(260);
+            var ai = PickAiMove();
+            if (ai.HasValue)
+            {
+                board[ai.Value] = 'X';
+                if (await SettleAsync('X')) return;
+            }
+
+            if (Array.TrueForAll(board, x => x.HasValue))
+            {
+                draws++;
+                await EndAsync(GameResults.Draw, WinScore / 2, "🤝 平局，旗鼓相当");
+            }
         }
-
-        if (Array.TrueForAll(board, x => x.HasValue))
+        finally
         {
-            draws++;
-            await EndAsync(GameResults.Draw, WinScore / 2, "🤝 平局，旗鼓相当");
+            thinking = false;
         }
     }
 
     /// <summary>检查刚刚落子的一方是否获胜；只有真正结束时才结算成绩</summary>
     private async Task<bool> SettleAsync(char player)
     {
-        if (!HasLine(player)) return false;
+        var line = FindWinLine(player);
+        if (line is null) return false;
+        winLine = line;
 
         if (player == 'O')
         {
             wins++;
-            await EndAsync(GameResults.Win, WinScore, "🎉 你赢了！三个 ⭕ 连成一线");
+            await EndAsync(GameResults.Win, WinScore, $"🎉 你赢了！击败{AiName(Difficulty)}档电脑，+{WinScore} 分");
         }
         else
         {
@@ -101,17 +157,66 @@
         return true;
     }
 
-    private bool HasLine(char player) => Lines.Any(line => line.All(i => board[i] == player));
+    private int[]? FindWinLine(char player) =>
+        Lines.FirstOrDefault(line => line.All(i => board[i] == player));
+
+    private bool HasLine(char player) => HasLine(board, player);
+
+    private static bool HasLine(char?[] state, char player) =>
+        Lines.Any(line => line.All(i => state[i] == player));
+
+    /// <summary>大师档：带 alpha-beta 剪枝的极小化极大搜索；分数带深度权重，优先更快取胜 / 更晚落败</summary>
+    private static (int Score, int? Move) Minimax(
+        char?[] state, char turn, int depth, int alpha, int beta, bool maximizing)
+    {
+        if (HasLine(state, 'X')) return (10 - depth, null);
+        if (HasLine(state, 'O')) return (depth - 10, null);
+
+        var empties = Enumerable.Range(0, state.Length).Where(i => !state[i].HasValue).ToArray();
+        if (empties.Length == 0) return (0, null);
+
+        var best = maximizing ? int.MinValue : int.MaxValue;
+        int? bestMove = null;
+
+        foreach (var i in empties)
+        {
+            state[i] = turn;
+            var score = Minimax(state, maximizing ? 'O' : 'X', depth + 1, alpha, beta, !maximizing).Score;
+            state[i] = null;
+
+            if (maximizing)
+            {
+                if (score > best) { best = score; bestMove = i; }
+                alpha = Math.Max(alpha, best);
+            }
+            else
+            {
+                if (score < best) { best = score; bestMove = i; }
+                beta = Math.Min(beta, best);
+            }
+            if (beta <= alpha) break;
+        }
+
+        return (best, bestMove);
+    }
 
     private int? PickAiMove()
     {
-        if (string.Equals(Cfg.Get("aiLevel", "smart"), "random", StringComparison.OrdinalIgnoreCase))
+        var level = Ai(Difficulty);
+        var empties = Enumerable.Range(0, board.Length).Where(i => !board[i].HasValue).ToArray();
+        if (empties.Length == 0) return null;
+
+        if (level == AiLevel.Random)
+            return empties[random.Next(empties.Length)];
+
+        if (level == AiLevel.Master)
         {
-            var empties = Enumerable.Range(0, board.Length).Where(i => !board[i].HasValue).ToArray();
-            return empties.Length > 0 ? empties[random.Next(empties.Length)] : null;
+            // 大师档走极小化极大搜索；留少量失误概率，避免「必胜不了也输不了」的死局体验
+            if (random.NextDouble() < 0.15) return empties[random.Next(empties.Length)];
+            return Minimax(board, 'X', 0, int.MinValue, int.MaxValue, true).Move;
         }
 
-        // 1. 自己能赢就赢；2. 堵住玩家的必胜位
+        // 标准档：1. 自己能赢就赢；2. 堵住玩家的必胜位
         var winning = FindImmediateMove('X');
         if (winning.HasValue) return winning;
 
@@ -150,13 +255,52 @@
         await ReportAsync(points, kind, text);
     }
 
-    private void Restart()
+    private void ResetBoard()
     {
         Array.Clear(board);
         MarkStart();
+        thinking = false;
         finished = false;
         result = string.Empty;
         resultText = string.Empty;
         score = 0;
+        winLine = null;
     }
+
+    private async Task NextRoundAsync()
+    {
+        ResetBoard();
+        if (!playerFirst) await AiOpensAsync();
+    }
+
+    private async Task NewSeriesAsync()
+    {
+        wins = draws = losses = 0;
+        await NextRoundAsync();
+    }
+
+    private async Task SetFirstMoveAsync(bool player)
+    {
+        playerFirst = player;
+        await NextRoundAsync();
+    }
+
+    /// <summary>后手模式：开局由电脑先落一子</summary>
+    private async Task AiOpensAsync()
+    {
+        var ai = PickAiMove();
+        if (ai.HasValue)
+        {
+            board[ai.Value] = 'X';
+            await SettleAsync('X');
+        }
+    }
+
+    private string CellWinClass(int index) =>
+        winLine is not null && winLine.Contains(index) ? "mg-ttt-win" : string.Empty;
+
+    private string CellAria(int index, char? mark) =>
+        $"第 {(index / 3) + 1} 行 第 {(index % 3) + 1} 列 " +
+        (mark.HasValue ? (mark == 'O' ? "你的 ⭕" : "电脑 ❌") : "空格") +
+        (winLine is not null && winLine.Contains(index) ? "，连成一线" : "");
 }
