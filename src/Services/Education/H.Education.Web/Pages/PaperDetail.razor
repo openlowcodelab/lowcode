@@ -2,6 +2,7 @@
 
 @layout EducationLayout
 @inject IExamPaperAppService PaperService
+@inject IAnswerSheetAppService AnswerService
 @inject NavigationManager Nav
 @inject HToastService Toast
 
@@ -53,8 +54,8 @@ else
                 <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/education/paper"))">返回列表</button>
                 @if (paper.Status == PaperStatusEnum.Published)
                 {
-                    <button class="h-btn h-btn-sm h-btn-primary"
-                            @onclick="@(() => Nav.NavigateTo($"/education/answer?paper={paper.Id}"))">去答题</button>
+                    <button class="h-btn h-btn-sm h-btn-primary" @onclick="StartAnswer"
+                            disabled="@starting">@(starting ? "创建中..." : "开始答题")</button>
                 }
             </div>
         </Extra>
@@ -163,8 +164,30 @@ else
     private string? loadError;
     private bool showAnswer;
     private bool showPrompt;
+    private bool starting;
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task StartAnswer()
+    {
+        if (paper is null || starting) return;
+
+        starting = true;
+        try
+        {
+            var result = await AnswerService.StartAsync(new StartAnswerInputDto { PaperId = paper.Id });
+            var sheet = result.Data!.Sheet;
+            Nav.NavigateTo($"/education/answer/{sheet.Id}");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"开始答题失败：{ex.Message}", 6000);
+        }
+        finally
+        {
+            starting = false;
+        }
+    }
 
     private async Task Retry()
     {

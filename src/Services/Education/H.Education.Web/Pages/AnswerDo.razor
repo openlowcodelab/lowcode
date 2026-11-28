@@ -17,14 +17,14 @@ else if (loadError is not null)
 {
     <HCard Title="答题失败">
         <div class="h-alert h-alert-error">@loadError</div>
-        <button class="h-btn" style="margin-top:12px;" @onclick="@(() => Nav.NavigateTo("/education/answer"))">返回答卷记录</button>
+        <button class="h-btn" style="margin-top:12px;" @onclick="@(() => Nav.NavigateTo("/education/paper?tab=records"))">返回答卷记录</button>
     </HCard>
 }
 else if (result is not null)
 {
     <HCard Title="@($"{result.PaperTitle} · 批改结果")">
         <Extra>
-            <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/education/answer"))">返回列表</button>
+            <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/education/paper?tab=records"))">返回答题记录</button>
         </Extra>
         <ChildContent>
 
@@ -232,7 +232,7 @@ else if (start is not null)
         {
             if (!Guid.TryParse(Id, out sheetId))
             {
-                loadError = "答卷地址无效，请从「答题管理」的答卷记录进入。";
+                loadError = "答卷地址无效，请从「试卷管理」的答题记录进入。";
                 return;
             }
 

@@ -367,8 +367,7 @@ namespace H.Education.DbMigrator.Migrations
 
                     b.Property<string>("Answer")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("AudioText")
                         .HasMaxLength(500)
@@ -390,8 +389,7 @@ namespace H.Education.DbMigrator.Migrations
                         .HasColumnName("CreatorId");
 
                     b.Property<string>("Hint")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("InputType")
                         .HasColumnType("int");
@@ -420,12 +418,14 @@ namespace H.Education.DbMigrator.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("StudentAnswer")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid?>("TenantId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("TenantId");
+
+                    b.Property<int?>("WritingScore")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 

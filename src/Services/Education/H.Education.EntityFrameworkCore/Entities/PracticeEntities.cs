@@ -92,6 +92,9 @@ public class PracticeItemEntity : AuditedEntity<Guid>, IMultiTenant
     /// <summary>是否答对</summary>
     public bool? IsCorrect { get; set; }
 
+    /// <summary>写作练习的百分制得分</summary>
+    public int? WritingScore { get; set; }
+
     /// <summary>关联对局</summary>
     public virtual PracticeSessionEntity? Session { get; set; }
 }

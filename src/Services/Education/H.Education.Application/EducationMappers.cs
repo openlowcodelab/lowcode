@@ -180,41 +180,4 @@ internal static class EducationMappers
         CreationTime = entity.CreationTime
     };
 
-    public static TextbookDto ToDto(this TextbookEntity entity) => Fill(new TextbookDto(), entity);
-
-    public static TextbookDetailDto ToDetailDto(this TextbookEntity entity) => Fill(new TextbookDetailDto(), entity);
-
-    private static T Fill<T>(T dto, TextbookEntity entity) where T : TextbookDto, new()
-    {
-        dto.Id = entity.Id;
-        dto.Name = entity.Name;
-        dto.Stage = (SchoolStageEnum)entity.Stage;
-        dto.Subject = (TextbookSubjectEnum)entity.Subject;
-        dto.Version = entity.Version;
-        dto.Grade = entity.Grade;
-        dto.Volume = (TextbookVolumeEnum)entity.Volume;
-        dto.Publisher = entity.Publisher;
-        dto.UnitCount = entity.UnitCount;
-        dto.UnitLabel = entity.UnitLabel;
-        dto.BookUrl = entity.BookUrl;
-        dto.CourseUrl = entity.CourseUrl;
-        dto.Source = (TextbookSourceEnum)entity.Source;
-        dto.Remark = entity.Remark;
-        dto.CreationTime = entity.CreationTime;
-        return dto;
-    }
-
-    public static TeachingResourceDto ToDto(this TeachingResourceEntity entity) => new()
-    {
-        Id = entity.Id,
-        TextbookId = entity.TextbookId,
-        Unit = entity.Unit,
-        UnitSort = entity.UnitSort,
-        Lesson = entity.Lesson,
-        Type = (TeachingResourceTypeEnum)entity.Type,
-        Title = entity.Title,
-        Url = entity.Url,
-        SourceName = entity.SourceName,
-        Remark = entity.Remark
-    };
 }

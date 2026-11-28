@@ -5,6 +5,7 @@
 
 @layout EducationLayout
 @implements IAsyncDisposable
+@using System.Text.RegularExpressions
 @inject IPracticeAppService PracticeService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -29,7 +30,7 @@ else if (stage == Stage.Config && gameInfo is not null)
             <div class="h-form-item" style="max-width:140px;">
                 <label class="h-form-label">年级</label>
                 <select class="h-input" @bind="grade">
-                    @foreach (var item in GradeOptions.All)
+                    @foreach (var item in PracticeGrades)
                     {
                         <option value="@item">@item</option>
                     }
@@ -47,29 +48,32 @@ else if (stage == Stage.Config && gameInfo is not null)
                     </select>
                 </div>
             }
-            <div class="h-form-item" style="max-width:140px;">
-                <label class="h-form-label">关卡</label>
-                <select class="h-input" @bind="level">
-                    @foreach (var item in Levels)
-                    {
-                        <option value="@item">第 @item 关</option>
-                    }
-                </select>
-            </div>
-            <div class="h-form-item" style="max-width:140px;">
-                <label class="h-form-label">题量</label>
-                <select class="h-input" @bind="count">
-                    @foreach (var item in gameInfo.CountOptions)
-                    {
-                        <option value="@item">@item 题</option>
-                    }
-                </select>
-            </div>
+            @if (!gameInfo.IsWriting)
+            {
+                <div class="h-form-item" style="max-width:140px;">
+                    <label class="h-form-label">关卡</label>
+                    <select class="h-input" @bind="level">
+                        @foreach (var item in Levels)
+                        {
+                            <option value="@item">第 @item 关</option>
+                        }
+                    </select>
+                </div>
+                <div class="h-form-item" style="max-width:140px;">
+                    <label class="h-form-label">题量</label>
+                    <select class="h-input" @bind="count">
+                        @foreach (var item in gameInfo.CountOptions)
+                        {
+                            <option value="@item">@item 题</option>
+                        }
+                    </select>
+                </div>
+            }
             @if (gameInfo.NeedsKeyword)
             {
-                <div class="h-form-item" style="max-width:220px;">
-                    <label class="h-form-label">关键字或词</label>
-                    <input type="text" class="h-input" maxlength="8" autocomplete="off"
+                <div class="h-form-item" style="@(gameInfo.IsWriting ? "max-width:520px;flex:1;min-width:260px;" : "max-width:220px;")">
+                    <label class="h-form-label">@(gameInfo.IsWriting ? "写作主题" : "关键字或词")</label>
+                    <input type="text" class="h-input" maxlength="@gameInfo.KeywordMaxLength" autocomplete="off"
                            placeholder="@gameInfo.KeywordHint" @bind="keyword" @bind:event="oninput"
                            @onkeyup="OnKeywordKeyUp" />
                 </div>
@@ -82,7 +86,7 @@ else if (stage == Stage.Config && gameInfo is not null)
                 {
                     <span class="h-btn-loading"></span>
                 }
-                开始闯关
+                @(gameInfo.IsWriting ? "开始写作" : "开始闯关")
             </button>
             <span class="edu-score-label">@ConfigHint</span>
         </div>
@@ -95,20 +99,31 @@ else if (stage == Stage.Playing && current is not null)
         <Extra>
             <div class="h-space">
                 <span class="edu-timer">用时 @FormatDuration(elapsedSeconds)</span>
-                <span class="h-tag h-tag-green">答对 @correctCount</span>
-                <span class="h-tag h-tag-blue">连对 @combo</span>
-                <button class="h-btn h-btn-sm" @onclick="Finish" disabled="@busy">结束并结算</button>
+                @if (!IsWritingSession)
+                {
+                    <span class="h-tag h-tag-green">答对 @correctCount</span>
+                    <span class="h-tag h-tag-blue">连对 @combo</span>
+                    <button class="h-btn h-btn-sm" @onclick="Finish" disabled="@busy">结束并结算</button>
+                }
+                else
+                {
+                    <button class="h-btn h-btn-sm h-btn-primary" @onclick="SubmitTyped"
+                            disabled="@(busy || string.IsNullOrWhiteSpace(typingAnswer))">提交作文</button>
+                }
             </div>
         </Extra>
         <ChildContent>
 
         <div class="h-toolbar">
-            <span class="edu-score-label">第 @(index + 1) / @questions.Count 题</span>
-            <span class="edu-timer" style="margin-left:auto;">@(current.InputType == PracticeInputTypeEnum.Choice ? "点选答案" : "输入答案")</span>
+            <span class="edu-score-label">@(IsWritingSession ? "围绕主题完成写作，提交后查看 AI 点评" : $"第 {index + 1} / {questions.Count} 题")</span>
+            <span class="edu-timer" style="margin-left:auto;">@InputHint</span>
         </div>
-        <div class="edu-quiz-progress">
-            <div class="edu-quiz-progress-bar" style="width:@((index * 100) / Math.Max(1, questions.Count))%"></div>
-        </div>
+        @if (!IsWritingSession)
+        {
+            <div class="edu-quiz-progress">
+                <div class="edu-quiz-progress-bar" style="width:@((index * 100) / Math.Max(1, questions.Count))%"></div>
+            </div>
+        }
         </ChildContent>
     </HCard>
 
@@ -140,7 +155,24 @@ else if (stage == Stage.Playing && current is not null)
 
         @if (feedback is null)
         {
-            @if (current.Options.Count > 0)
+            @if (current.InputType == PracticeInputTypeEnum.Composition)
+            {
+                <textarea class="h-input edu-writing-input" rows="14" maxlength="20000"
+                          placeholder="@(IsEnglishWriting ? "Write your composition here..." : "请在这里输入作文正文...")"
+                          @bind="typingAnswer" @bind:event="oninput" disabled="@busy"></textarea>
+                <div class="h-space" style="margin-top:10px;">
+                    <span class="edu-score-label">@WritingCountText</span>
+                    <button class="h-btn h-btn-primary" style="margin-left:auto;" @onclick="SubmitTyped"
+                            disabled="@(busy || string.IsNullOrWhiteSpace(typingAnswer))">
+                        @if (busy)
+                        {
+                            <span class="h-btn-loading"></span>
+                        }
+                        提交并查看点评
+                    </button>
+                </div>
+            }
+            else if (current.Options.Count > 0)
             {
                 <div style="margin-top:12px;">
                     @foreach (var option in current.Options)
@@ -184,21 +216,34 @@ else if (stage == Stage.Playing && current is not null)
         }
         else
         {
-            <div class="edu-feedback @(feedback.IsCorrect ? "edu-feedback-right" : "edu-feedback-wrong")">
-                @if (feedback.IsCorrect)
-                {
-                    <div>回答正确！当前连对 @feedback.Combo 题</div>
-                }
-                else
-                {
-                    <div>回答错误，正确答案：@feedback.Answer</div>
-                }
-                <div class="edu-score-label" style="margin-top:4px;">
-                    已判 @feedback.AnsweredCount / @questions.Count 题 · 已答对 @feedback.CorrectCount 题
+            @if (current.InputType == PracticeInputTypeEnum.Composition)
+            {
+                <div class="edu-feedback edu-writing-feedback">
+                    <div class="h-space">
+                        <strong>本次写作得分</strong>
+                        <span class="h-tag @(feedback.Score >= 60 ? "h-tag-green" : "h-tag-red")">@feedback.Score 分</span>
+                    </div>
+                    <div style="margin-top:8px;line-height:1.8;white-space:pre-wrap;">@feedback.Feedback</div>
                 </div>
-            </div>
+            }
+            else
+            {
+                <div class="edu-feedback @(feedback.IsCorrect ? "edu-feedback-right" : "edu-feedback-wrong")">
+                    @if (feedback.IsCorrect)
+                    {
+                        <div>回答正确！当前连对 @feedback.Combo 题</div>
+                    }
+                    else
+                    {
+                        <div>回答错误，正确答案：@feedback.Answer</div>
+                    }
+                    <div class="edu-score-label" style="margin-top:4px;">
+                        已判 @feedback.AnsweredCount / @questions.Count 题 · 已答对 @feedback.CorrectCount 题
+                    </div>
+                </div>
+            }
             <button class="h-btn h-btn-primary" @onclick="Next">
-                @(index + 1 >= questions.Count ? "看成绩" : "下一题")
+                @(IsWritingSession ? "完成" : index + 1 >= questions.Count ? "看成绩" : "下一题")
             </button>
         }
     </HCard>
@@ -214,76 +259,141 @@ else if (outcome is not null)
         </Extra>
         <ChildContent>
 
-        <div class="edu-score-panel">
-            <div class="edu-score-item">
-                <span class="edu-score-value">@outcome.Score</span>
-                <span class="edu-score-label">得分</span>
+        @if (IsWritingSession)
+        {
+            <div class="edu-score-panel">
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.Score</span>
+                    <span class="edu-score-label">写作得分</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@FormatDuration(outcome.DurationSeconds)</span>
+                    <span class="edu-score-label">用时</span>
+                </div>
             </div>
-            <div class="edu-score-item">
-                <span class="edu-score-value">@outcome.CorrectCount / @outcome.TotalCount</span>
-                <span class="edu-score-label">答对题数</span>
+            <div class="h-alert h-alert-info">
+                写作练习按百分制评分，60 分及以上视为完成本次写作目标。
             </div>
-            <div class="edu-score-item">
-                <span class="edu-score-value">@outcome.AccuracyRate.ToString("0.#")%</span>
-                <span class="edu-score-label">正确率</span>
+        }
+        else
+        {
+            <div class="edu-score-panel">
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.Score</span>
+                    <span class="edu-score-label">得分</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.CorrectCount / @outcome.TotalCount</span>
+                    <span class="edu-score-label">答对题数</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.AccuracyRate.ToString("0.#")%</span>
+                    <span class="edu-score-label">正确率</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.MaxCombo</span>
+                    <span class="edu-score-label">最长连对</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@FormatDuration(outcome.DurationSeconds)</span>
+                    <span class="edu-score-label">用时</span>
+                </div>
             </div>
-            <div class="edu-score-item">
-                <span class="edu-score-value">@outcome.MaxCombo</span>
-                <span class="edu-score-label">最长连对</span>
+            <div class="h-alert h-alert-info">
+                得分规则：每题答对得 10 分，最长连对超过 3 题的部分额外加 5 分/题。
             </div>
-            <div class="edu-score-item">
-                <span class="edu-score-value">@FormatDuration(outcome.DurationSeconds)</span>
-                <span class="edu-score-label">用时</span>
-            </div>
-        </div>
-
-        <div class="h-alert h-alert-info">
-            得分规则：每题答对得 10 分，最长连对超过 3 题的部分额外加 5 分/题。
-        </div>
+        }
 
         @foreach (var item in outcome.Items)
         {
-            <div class="edu-question @(item.IsCorrect ? "edu-right" : "edu-wrong")">
+            <div class="edu-question @(item.InputType == PracticeInputTypeEnum.Composition ? null : item.IsCorrect ? "edu-right" : "edu-wrong")">
                 <div class="edu-question-head">
                     <span class="edu-question-index">@item.Sort.</span>
-                    <span class="h-tag @(item.IsCorrect ? "h-tag-green" : "h-tag-red")">@(item.IsCorrect ? "答对" : "答错")</span>
+                    @if (item.InputType == PracticeInputTypeEnum.Composition)
+                    {
+                        <span class="h-tag @(item.Score >= 60 ? "h-tag-green" : "h-tag-red")">@item.Score 分</span>
+                    }
+                    else
+                    {
+                        <span class="h-tag @(item.IsCorrect ? "h-tag-green" : "h-tag-red")">@(item.IsCorrect ? "答对" : "答错")</span>
+                    }
                 </div>
                 <PracticeStem Content="@item.Content" Compact="true" />
-                @if (item.Options.Count > 0)
+                @if (item.InputType == PracticeInputTypeEnum.Composition)
                 {
-                    <div class="edu-options">
-                        @foreach (var option in item.Options)
+                    <div class="edu-analysis-box">
+                        <strong>我的作文</strong>
+                        <div class="edu-writing-review">@(string.IsNullOrWhiteSpace(item.StudentAnswer) ? "（未作答）" : item.StudentAnswer)</div>
+                        <div style="margin-top:10px;"><strong>写作要求：</strong>@item.Answer</div>
+                        @if (!string.IsNullOrWhiteSpace(item.Hint))
                         {
-                            <div class="edu-answer-option">
-                                <span>@(option == item.Answer ? "✓" : option == item.StudentAnswer ? "✕" : "·")</span>
-                                <span>@option</span>
+                            <div style="margin-top:10px;"><strong>AI 点评：</strong>@item.Hint</div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    @if (item.Options.Count > 0)
+                    {
+                        <div class="edu-options">
+                            @foreach (var option in item.Options)
+                            {
+                                <div class="edu-answer-option">
+                                    <span>@(option == item.Answer ? "✓" : option == item.StudentAnswer ? "✕" : "·")</span>
+                                    <span>@option</span>
+                                </div>
+                            }
+                        </div>
+                    }
+                    <div class="edu-analysis-box">
+                        我的答案：@(string.IsNullOrWhiteSpace(item.StudentAnswer) ? "（未作答）" : item.StudentAnswer) · 正确答案：@item.Answer
+                        @if (!string.IsNullOrWhiteSpace(item.Hint))
+                        {
+                            <div>@item.Hint</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(item.AudioText))
+                        {
+                            <div class="h-space" style="margin-top:6px;align-items:center;">
+                                <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.AudioText, false))">🔊 上句</button>
+                                @if (item.InputType == PracticeInputTypeEnum.Typing)
+                                {
+                                    <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.Answer, false))">🔊 参考答案</button>
+                                }
+                                <span>原文：@item.AudioText</span>
                             </div>
                         }
                     </div>
                 }
-                <div class="edu-analysis-box">
-                    我的答案：@(string.IsNullOrWhiteSpace(item.StudentAnswer) ? "（未作答）" : item.StudentAnswer) · 正确答案：@item.Answer
-                    @if (!string.IsNullOrWhiteSpace(item.Hint))
-                    {
-                        <div>@item.Hint</div>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(item.AudioText))
-                    {
-                        <div class="h-space" style="margin-top:6px;align-items:center;">
-                            <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.AudioText, false))">🔊 上句</button>
-                            @if (item.InputType == PracticeInputTypeEnum.Typing)
-                            {
-                                <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.Answer, false))">🔊 参考答案</button>
-                            }
-                            <span>原文：@item.AudioText</span>
-                        </div>
-                    }
-                </div>
             </div>
         }
         </ChildContent>
     </HCard>
 }
+
+<style>
+    .edu-writing-input {
+        width: 100%;
+        min-height: 320px;
+        padding: 12px 14px;
+        resize: vertical;
+        box-sizing: border-box;
+        font-family: inherit;
+        font-size: 15px;
+        line-height: 1.8;
+    }
+
+    .edu-writing-feedback {
+        background: #f5f7fa;
+        border: 1px solid #d9dee7;
+        color: #1d2129;
+    }
+
+    .edu-writing-review {
+        margin-top: 6px;
+        white-space: pre-wrap;
+        line-height: 1.8;
+    }
+</style>
 
 @code {
     [Parameter] public string? Game { get; set; }
@@ -293,12 +403,14 @@ else if (outcome is not null)
 
     private enum Stage { Config, Playing, Finished }
 
+    private static readonly string[] PracticeGrades = ["小学", "初中", "高中"];
+
     private Stage stage = Stage.Config;
     private PracticeGameDto? gameInfo;
     private PracticeGameTypeEnum gameType;
     private int level = 1;
     private int count = 10;
-    private string grade = "三年级";
+    private string grade = "小学";
     private string mode = string.Empty;
     private string keyword = string.Empty;
     private bool busy;
@@ -306,11 +418,44 @@ else if (outcome is not null)
 
     private string ModeName => gameInfo?.Modes.FirstOrDefault(m => m.Value == mode)?.Name ?? string.Empty;
 
+    private bool IsWritingSession => gameInfo?.IsWriting == true
+        || gameType is PracticeGameTypeEnum.ChineseWriting or PracticeGameTypeEnum.EnglishWriting;
+
+    private bool IsEnglishWriting => gameType == PracticeGameTypeEnum.EnglishWriting;
+
+    private string InputHint => current?.InputType switch
+    {
+        PracticeInputTypeEnum.Choice => "点选答案",
+        PracticeInputTypeEnum.Composition => "写作并提交",
+        _ => "输入答案"
+    };
+
+    private string WritingCountText
+    {
+        get
+        {
+            if (IsEnglishWriting)
+            {
+                var words = Regex.Matches(typingAnswer, @"\b[\w'-]+\b").Count;
+                return $"已写 {words} 词";
+            }
+
+            var characters = typingAnswer.Count(char.IsLetterOrDigit);
+            return $"已写 {characters} 字";
+        }
+    }
+
     private string ConfigHint
     {
         get
         {
             if (gameInfo is null) return string.Empty;
+
+            if (gameInfo.IsWriting)
+            {
+                var theme = string.IsNullOrWhiteSpace(keyword) ? "自选主题" : $"「{keyword.Trim()}」";
+                return $"围绕{theme}写作，按 {grade} 水平生成写作要求，提交后获得百分制点评";
+            }
 
             if (gameInfo.NeedsKeyword)
             {
@@ -356,6 +501,12 @@ else if (outcome is not null)
     {
         get
         {
+            if (IsWritingSession)
+            {
+                var theme = string.IsNullOrWhiteSpace(keyword) ? "主题写作" : $"「{keyword.Trim()}」";
+                return $"{GameTitle} · {theme}";
+            }
+
             var note = string.IsNullOrWhiteSpace(keyword) ? ModeName : $"「{keyword.Trim()}」";
             return note.Length == 0 ? $"{GameTitle} · 第 {level} 关" : $"{GameTitle} · {note} · 第 {level} 关";
         }
@@ -389,6 +540,8 @@ else if (outcome is not null)
         outcome = null;
         stage = Stage.Config;
         keyword = string.Empty;
+        typingAnswer = string.Empty;
+        feedback = null;
 
         try
         {
@@ -430,7 +583,7 @@ else if (outcome is not null)
     {
         if (gameInfo?.NeedsKeyword == true && string.IsNullOrWhiteSpace(keyword))
         {
-            Toast.Warning($"请先输入一个关键字或词，例如「{gameInfo.KeywordHint.Replace("如：", string.Empty)}」");
+            Toast.Warning(gameInfo.IsWriting ? "请先输入一个写作主题" : $"请先输入一个关键字或词，例如「{gameInfo.KeywordHint.Replace("如：", string.Empty)}」");
             return;
         }
 
@@ -609,7 +762,9 @@ else if (outcome is not null)
 
             outcome = (await PracticeService.SubmitAsync(sessionId, input)).Data;
             stage = Stage.Finished;
-            Toast.Success($"本局得分 {outcome?.Score ?? 0} 分，答对 {outcome?.CorrectCount ?? 0}/{outcome?.TotalCount ?? 0} 题");
+            Toast.Success(IsWritingSession
+                ? $"本次写作得分 {outcome?.Score ?? 0} 分"
+                : $"本局得分 {outcome?.Score ?? 0} 分，答对 {outcome?.CorrectCount ?? 0}/{outcome?.TotalCount ?? 0} 题");
         }
         catch (Exception ex)
         {

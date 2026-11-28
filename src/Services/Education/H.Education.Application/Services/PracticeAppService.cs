@@ -1,5 +1,6 @@
 using H.Abp.Application.Contracts;
 using H.Education.Application.Contracts;
+using H.Education.Application.Grading;
 using H.Education.Application.Practice;
 using H.Education.EntityFrameworkCore;
 using H.Util.Base;
@@ -20,17 +21,20 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
     private readonly IRepository<PracticeItemEntity, Guid> _itemRepository;
     private readonly IRepository<StudentEntity, Guid> _studentRepository;
     private readonly IEnumerable<IPracticeItemGenerator> _generators;
+    private readonly WritingGrader _writingGrader;
 
     public PracticeAppService(
         IRepository<PracticeSessionEntity, Guid> sessionRepository,
         IRepository<PracticeItemEntity, Guid> itemRepository,
         IRepository<StudentEntity, Guid> studentRepository,
-        IEnumerable<IPracticeItemGenerator> generators)
+        IEnumerable<IPracticeItemGenerator> generators,
+        WritingGrader writingGrader)
     {
         _sessionRepository = sessionRepository;
         _itemRepository = itemRepository;
         _studentRepository = studentRepository;
         _generators = generators;
+        _writingGrader = writingGrader;
     }
 
     public Task<BaseOutput<List<PracticeGameDto>>> GetGamesAsync() =>
@@ -92,7 +96,9 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
         var keyword = input.Keyword?.Trim();
         if (game.NeedsKeyword && string.IsNullOrWhiteSpace(keyword))
         {
-            throw new UserFriendlyException($"「{game.Name}」需要先输入一个关键字或词");
+            throw new UserFriendlyException(game.IsWriting
+                ? $"「{game.Name}」需要先输入一个写作主题"
+                : $"「{game.Name}」需要先输入一个关键字或词");
         }
 
         var generated = generator.Generate(new PracticeGenerateRequest(
@@ -170,7 +176,23 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
         }
 
         item.StudentAnswer = input.Answer?.Trim();
-        item.IsCorrect = PracticeAnswerMatcher.IsCorrect(item.Answer, item.StudentAnswer, item.LooseMatch);
+        WritingGrade? writingGrade = null;
+        if (item.InputType == (int)PracticeInputTypeEnum.Composition)
+        {
+            writingGrade = await _writingGrader.GradeAsync(
+                (EducationSubjectEnum)session.Subject,
+                session.Grade,
+                item.Content,
+                item.Answer,
+                item.StudentAnswer);
+            item.Hint = writingGrade.Feedback;
+            item.WritingScore = writingGrade.Score;
+            item.IsCorrect = writingGrade.Score >= 60;
+        }
+        else
+        {
+            item.IsCorrect = PracticeAnswerMatcher.IsCorrect(item.Answer, item.StudentAnswer, item.LooseMatch);
+        }
         await _itemRepository.UpdateAsync(item);
         await CurrentUnitOfWork!.SaveChangesAsync();
 
@@ -191,7 +213,9 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
             Answer = DisplayAnswer(item.Answer),
             Combo = combo,
             AnsweredCount = items.Count(x => x.IsCorrect.HasValue),
-            CorrectCount = items.Count(x => x.IsCorrect == true)
+            CorrectCount = items.Count(x => x.IsCorrect == true),
+            Score = writingGrade?.Score,
+            Feedback = writingGrade?.Feedback
         });
     }
 
@@ -213,6 +237,8 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
 
         var combo = 0;
         var correctCount = 0;
+        var writingScore = 0;
+        var isWriting = items.Any(x => x.InputType == (int)PracticeInputTypeEnum.Composition);
 
         foreach (var item in items)
         {
@@ -220,8 +246,30 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
             var studentAnswer = answers.TryGetValue(item.Id, out var answer) && !string.IsNullOrWhiteSpace(answer)
                 ? answer
                 : item.StudentAnswer;
+            var previousAnswer = item.StudentAnswer;
             item.StudentAnswer = studentAnswer?.Trim();
-            item.IsCorrect = PracticeAnswerMatcher.IsCorrect(item.Answer, item.StudentAnswer, item.LooseMatch);
+
+            if (item.InputType == (int)PracticeInputTypeEnum.Composition)
+            {
+                if (item.WritingScore is null || !string.Equals(previousAnswer, item.StudentAnswer, StringComparison.Ordinal))
+                {
+                    var writingGrade = await _writingGrader.GradeAsync(
+                        (EducationSubjectEnum)session.Subject,
+                        session.Grade,
+                        item.Content,
+                        item.Answer,
+                        item.StudentAnswer);
+                    item.Hint = writingGrade.Feedback;
+                    item.WritingScore = writingGrade.Score;
+                    item.IsCorrect = writingGrade.Score >= 60;
+                }
+
+                writingScore += item.WritingScore ?? 0;
+            }
+            else
+            {
+                item.IsCorrect = PracticeAnswerMatcher.IsCorrect(item.Answer, item.StudentAnswer, item.LooseMatch);
+            }
 
             if (item.IsCorrect == true)
             {
@@ -236,7 +284,7 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
         }
 
         var bonus = Math.Max(0, session.MaxCombo - 3) * 5;
-        var score = correctCount * 10 + bonus;
+        var score = isWriting ? writingScore : correctCount * 10 + bonus;
 
         session.CorrectCount = correctCount;
         session.Score = score;
@@ -293,6 +341,7 @@ public class PracticeAppService : ApplicationService, IPracticeAppService
             StudentAnswer = item.StudentAnswer,
             Answer = DisplayAnswer(item.Answer),
             IsCorrect = item.IsCorrect == true,
+            Score = item.WritingScore,
             AudioText = item.AudioText
         }).ToList()
     };

@@ -14,6 +14,8 @@ public static class PracticeSlugs
         PracticeGameTypeEnum.FeihuaLing => "feihua",
         PracticeGameTypeEnum.EnglishListening => "listening",
         PracticeGameTypeEnum.EnglishDialogue => "dialogue",
+        PracticeGameTypeEnum.ChineseWriting => "chinese-writing",
+        PracticeGameTypeEnum.EnglishWriting => "english-writing",
         _ => "english"
     };
 
@@ -24,6 +26,8 @@ public static class PracticeSlugs
         "feihua" => PracticeGameTypeEnum.FeihuaLing,
         "listening" => PracticeGameTypeEnum.EnglishListening,
         "dialogue" => PracticeGameTypeEnum.EnglishDialogue,
+        "chinese-writing" => PracticeGameTypeEnum.ChineseWriting,
+        "english-writing" => PracticeGameTypeEnum.EnglishWriting,
         _ => null
     };
 }

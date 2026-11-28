@@ -104,7 +104,11 @@ public enum PracticeGameTypeEnum
     /// <summary>英语对话练习</summary>
     EnglishDialogue = 5,
     /// <summary>语文趣味：飞花令</summary>
-    FeihuaLing = 8
+    FeihuaLing = 8,
+    /// <summary>语文写作练习</summary>
+    ChineseWriting = 9,
+    /// <summary>英语写作练习</summary>
+    EnglishWriting = 10
 }
 
 /// <summary>练习分类</summary>
@@ -122,7 +126,9 @@ public enum PracticeInputTypeEnum
     /// <summary>选择</summary>
     Choice = 0,
     /// <summary>输入</summary>
-    Typing = 1
+    Typing = 1,
+    /// <summary>作文 / 书面表达</summary>
+    Composition = 2
 }
 
 /// <summary>难度</summary>
@@ -156,62 +162,4 @@ public enum SchoolStageEnum
     JuniorHigh = 2,
     /// <summary>高中</summary>
     SeniorHigh = 3
-}
-
-/// <summary>教材学科，取值覆盖中小学与高中的开设科目</summary>
-public enum TextbookSubjectEnum
-{
-    /// <summary>语文</summary>
-    Chinese = 1,
-    /// <summary>数学</summary>
-    Math = 2,
-    /// <summary>英语</summary>
-    English = 3,
-    /// <summary>道德与法治</summary>
-    EthicsAndRuleOfLaw = 4,
-    /// <summary>物理</summary>
-    Physics = 5,
-    /// <summary>化学</summary>
-    Chemistry = 6,
-    /// <summary>生物学</summary>
-    Biology = 7,
-    /// <summary>历史</summary>
-    History = 8
-}
-
-/// <summary>教材册次</summary>
-public enum TextbookVolumeEnum
-{
-    /// <summary>上册</summary>
-    First = 1,
-    /// <summary>下册</summary>
-    Second = 2,
-    /// <summary>全一册</summary>
-    Whole = 3
-}
-
-/// <summary>
-/// 课时资源类型，与平台"课程教学"板块每一课挂载的五类资源一一对应
-/// </summary>
-public enum TeachingResourceTypeEnum
-{
-    /// <summary>视频课程</summary>
-    VideoCourse = 1,
-    /// <summary>课件</summary>
-    Courseware = 2,
-    /// <summary>教学设计</summary>
-    InstructionDesign = 3,
-    /// <summary>学习任务单</summary>
-    LearningTaskSheet = 4,
-    /// <summary>课后练习</summary>
-    AfterClassExercise = 5
-}
-
-/// <summary>教材条目来源</summary>
-public enum TextbookSourceEnum
-{
-    /// <summary>内置公开目录导入</summary>
-    BuiltIn = 0,
-    /// <summary>手工录入</summary>
-    Manual = 1
 }

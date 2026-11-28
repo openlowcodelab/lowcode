@@ -3,10 +3,53 @@
 @layout EducationLayout
 @implements IDisposable
 @inject IExamPaperAppService PaperService
+@inject IAnswerSheetAppService AnswerService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject HToastService Toast
 
+<style>
+    .edu-paper-tabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid var(--h-border-light, #e5e6eb);
+    }
+
+    .edu-paper-tab {
+        padding: 8px 14px;
+        margin-bottom: -1px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: none;
+        font-size: 14px;
+        color: var(--h-text-2, #4e5969);
+        font-family: inherit;
+        cursor: pointer;
+        transition: color .15s, border-color .15s;
+    }
+
+    .edu-paper-tab:hover {
+        color: var(--h-primary, #165dff);
+    }
+
+    .edu-paper-tab.active {
+        color: var(--h-primary, #165dff);
+        border-bottom-color: var(--h-primary, #165dff);
+        font-weight: 500;
+    }
+</style>
+
+<HCard Style="margin-bottom:12px;">
+    <div class="edu-paper-tabs" role="tablist">
+        <button class="edu-paper-tab @(ActiveTab == TabKind.Papers ? "active" : null)" role="tab"
+                aria-selected="@(ActiveTab == TabKind.Papers ? "true" : "false")" @onclick="@(() => SwitchTab(TabKind.Papers))">试卷管理</button>
+        <button class="edu-paper-tab @(ActiveTab == TabKind.Records ? "active" : null)" role="tab"
+                aria-selected="@(ActiveTab == TabKind.Records ? "true" : "false")" @onclick="@(() => SwitchTab(TabKind.Records))">答题记录</button>
+    </div>
+</HCard>
+
+@if (ActiveTab == TabKind.Papers)
+{
 <HCard Title="学科概览" Description="按学科统计试卷数量、已批改答卷数与平均得分率">
     @if (stats.Count == 0)
     {
@@ -65,7 +108,7 @@
                 <th>状态</th>
                 <th>来源</th>
                 <th>创建时间</th>
-                <th style="width:180px;">操作</th>
+                <th style="width:210px;">操作</th>
             </tr>
         </thead>
         <tbody>
@@ -103,7 +146,7 @@
                         }
                         else
                         {
-                            <span class="h-tag @StatusTagClass(paper.Status)">@paper.Status.GetStatusName()</span>
+                            <span class="h-tag @PaperStatusTagClass(paper.Status)">@paper.Status.GetStatusName()</span>
                         }
                     </td>
                     <td>
@@ -128,7 +171,10 @@
                                 <a @onclick="@(() => TogglePublish(paper))">@(paper.Status == PaperStatusEnum.Published ? "撤回" : "发布")</a>
                                 @if (paper.Status == PaperStatusEnum.Published)
                                 {
-                                    <a @onclick="@(() => Nav.NavigateTo($"/education/answer?paper={paper.Id}"))">答题</a>
+                                    <button class="link-action" @onclick="@(() => StartAnswer(paper))"
+                                            disabled="@(startingPaperId is not null)">
+                                        @(startingPaperId == paper.Id ? "创建中..." : "开始答题")
+                                    </button>
                                 }
                             }
                             <a class="link-action-muted" @onclick="@(() => ConfirmDelete(paper))">删除</a>
@@ -139,6 +185,61 @@
         </tbody>
     </HTable>
 </HCard>
+}
+else
+{
+<HCard Title="答卷记录">
+    <div class="h-toolbar">
+        <input type="text" @bind="recordFilter" class="h-input" style="width:200px;" placeholder="试卷标题" />
+        <select class="h-input" style="width:140px;" @bind="answerStatusFilter">
+            <option value="">全部状态</option>
+            <option value="Answering">答题中</option>
+            <option value="Saved">已保存</option>
+            <option value="Graded">已批改</option>
+        </select>
+        <button class="h-btn" @onclick="LoadRecords">查询</button>
+        <button class="h-btn" @onclick="LoadRecords">刷新</button>
+        <span class="edu-timer" style="margin-left:auto;">共 @sheets.Count 条</span>
+    </div>
+
+    <HTable Loading="@recordsLoading" ShowEmpty="@(!recordsLoading && !sheets.Any())">
+        <thead>
+            <tr>
+                <th style="width:28%">试卷</th>
+                <th>状态</th>
+                <th>得分</th>
+                <th>得分率</th>
+                <th>正确题数</th>
+                <th>用时</th>
+                <th>开始时间</th>
+                <th style="width:160px;">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var sheet in sheets)
+            {
+                <tr>
+                    <td>@sheet.PaperTitle</td>
+                    <td><span class="h-tag @AnswerStatusTagClass(sheet.Status)">@sheet.Status.GetStatusName()</span></td>
+                    <td>@sheet.TotalScore.ToString("0.#") / @sheet.FullScore.ToString("0.#")</td>
+                    <td>@(sheet.Status == AnswerSheetStatusEnum.Graded ? $"{sheet.AccuracyRate:0.#}%" : "-")</td>
+                    <td>@(sheet.Status == AnswerSheetStatusEnum.Graded ? $"{sheet.CorrectCount}/{sheet.QuestionCount}" : "-")</td>
+                    <td>@FormatDuration(sheet.DurationSeconds)</td>
+                    <td>@sheet.StartTime.ToString("MM-dd HH:mm")</td>
+                    <td>
+                        <span class="row-actions">
+                            <a @onclick="@(() => Nav.NavigateTo($"/education/answer/{sheet.Id}"))">
+                                @(sheet.Status == AnswerSheetStatusEnum.Graded ? "查看批改" : "继续作答")
+                            </a>
+                            <a class="link-action-muted" @onclick="@(() => ConfirmDeleteAnswer(sheet))">删除</a>
+                        </span>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </HTable>
+</HCard>
+}
 
 <HModal Title="生成试卷" Visible="@generateVisible" VisibleChanged="@OnGenerateVisibleChanged"
         OnOk="@Generate" ConfirmLoading="@generating"
@@ -263,20 +364,36 @@
 @code {
     private List<ExamPaperDto> papers = [];
     private List<ExamPaperStatDto> stats = [];
+    private List<AnswerSheetDto> sheets = [];
     private bool loading;
+    private bool recordsLoading;
     private bool refreshing;
+    private Guid? startingPaperId;
     private System.Threading.Timer? pollTimer;
 
     private string filter = string.Empty;
     private string subjectFilter = string.Empty;
     private string statusFilter = string.Empty;
     private string kindFilter = string.Empty;
+    private string recordFilter = string.Empty;
+    private string answerStatusFilter = string.Empty;
 
     private bool generateVisible;
     private bool generating;
     private GeneratePaperInputDto genInput = new();
     private string genTerm = string.Empty;
     private bool isAiSource = true;
+
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? TabQuery { get; set; }
+
+    private enum TabKind { Papers, Records }
+
+    private TabKind ActiveTab => string.Equals(TabQuery, "records", StringComparison.OrdinalIgnoreCase)
+        ? TabKind.Records
+        : TabKind.Papers;
+
+    private TabKind? loadedTab;
 
     private static readonly string[] gradeOptions = GradeOptions.All;
 
@@ -290,20 +407,41 @@
 
     private void PickBuiltIn() => isAiSource = false;
 
-    protected override async Task OnInitializedAsync() => await LoadData();
+    protected override async Task OnParametersSetAsync()
+    {
+        var target = ActiveTab;
+        if (loadedTab == target) return;
+
+        loadedTab = target;
+        if (target == TabKind.Papers)
+        {
+            await LoadData();
+        }
+        else
+        {
+            StopPolling();
+            await LoadRecords();
+        }
+    }
+
+    private void SwitchTab(TabKind target)
+    {
+        if (ActiveTab == target) return;
+        Nav.NavigateTo(target == TabKind.Records ? "/education/paper?tab=records" : "/education/paper");
+    }
 
     /// <summary>
     /// AI 命题在后台跑，列表里出现"生成中"时每 5 秒静默刷新一次，全部结束就停掉轮询
     /// </summary>
     private void EnsurePolling()
     {
-        var pending = papers.Any(x => x.GenerateState == PaperGenerateStateEnum.Generating);
+        var pending = ActiveTab == TabKind.Papers && papers.Any(x => x.GenerateState == PaperGenerateStateEnum.Generating);
 
         if (pending && pollTimer is null)
         {
             pollTimer = new System.Threading.Timer(async _ =>
             {
-                if (refreshing) return;
+                if (refreshing || ActiveTab != TabKind.Papers) return;
                 await InvokeAsync(async () => await LoadData(silent: true));
             }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         }
@@ -312,6 +450,12 @@
             pollTimer.Dispose();
             pollTimer = null;
         }
+    }
+
+    private void StopPolling()
+    {
+        pollTimer?.Dispose();
+        pollTimer = null;
     }
 
     private async Task LoadData(bool silent = false)
@@ -343,6 +487,50 @@
             refreshing = false;
             if (!silent) loading = false;
             EnsurePolling();
+        }
+    }
+
+    private async Task LoadRecords()
+    {
+        recordsLoading = true;
+        try
+        {
+            var result = await AnswerService.GetListAsync(new AnswerSheetQueryDto
+            {
+                MaxResultCount = 50,
+                Filter = string.IsNullOrWhiteSpace(recordFilter) ? null : recordFilter.Trim(),
+                Status = ParseEnum<AnswerSheetStatusEnum>(answerStatusFilter)
+            });
+            sheets = result.Data?.Items.ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"加载答卷失败：{ex.Message}");
+        }
+        finally
+        {
+            recordsLoading = false;
+        }
+    }
+
+    private async Task StartAnswer(ExamPaperDto paper)
+    {
+        if (startingPaperId is not null) return;
+
+        startingPaperId = paper.Id;
+        try
+        {
+            var result = await AnswerService.StartAsync(new StartAnswerInputDto { PaperId = paper.Id });
+            var sheet = result.Data!.Sheet;
+            Nav.NavigateTo($"/education/answer/{sheet.Id}");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"开始答题失败：{ex.Message}", 6000);
+        }
+        finally
+        {
+            startingPaperId = null;
         }
     }
 
@@ -428,7 +616,7 @@
         try
         {
             await PaperService.PublishAsync(paper.Id, new PublishPaperInputDto { Status = next });
-            Toast.Success(next == PaperStatusEnum.Published ? "试卷已发布，可在「答题管理」开始答题" : "试卷已撤回为草稿");
+            Toast.Success(next == PaperStatusEnum.Published ? "试卷已发布，可在列表中开始答题" : "试卷已撤回为草稿");
             await LoadData();
         }
         catch (Exception ex)
@@ -455,11 +643,39 @@
         }
     }
 
-    private static string StatusTagClass(PaperStatusEnum status) =>
+    private async Task ConfirmDeleteAnswer(AnswerSheetDto sheet)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm",
+            $"删除《{sheet.PaperTitle}》的答卷记录（{sheet.StartTime:MM-dd HH:mm}）？");
+        if (!confirmed) return;
+
+        try
+        {
+            await AnswerService.DeleteAsync(sheet.Id);
+            Toast.Success("已删除");
+            await LoadRecords();
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"删除失败：{ex.Message}");
+        }
+    }
+
+    private static string AnswerStatusTagClass(AnswerSheetStatusEnum status) => status switch
+    {
+        AnswerSheetStatusEnum.Graded => "h-tag-green",
+        AnswerSheetStatusEnum.Saved => "h-tag-blue",
+        _ => "h-tag-default"
+    };
+
+    private static string FormatDuration(int seconds) =>
+        seconds <= 0 ? "-" : seconds < 60 ? $"{seconds} 秒" : $"{seconds / 60} 分 {seconds % 60} 秒";
+
+    private static string PaperStatusTagClass(PaperStatusEnum status) =>
         status == PaperStatusEnum.Published ? "h-tag-green" : "h-tag-default";
 
     private static T? ParseEnum<T>(string? value) where T : struct =>
         Enum.TryParse<T>(value, out var parsed) ? parsed : null;
 
-    public void Dispose() => pollTimer?.Dispose();
+    public void Dispose() => StopPolling();
 }

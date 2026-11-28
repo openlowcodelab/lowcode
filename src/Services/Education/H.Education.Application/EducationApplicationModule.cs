@@ -17,6 +17,7 @@ public class EducationApplicationModule : AbpModule
         // 命题与批改
         context.Services.AddScoped<AiPaperGenerator>();
         context.Services.AddScoped<AnswerGrader>();
+        context.Services.AddScoped<WritingGrader>();
         // AI 命题的 Hangfire 后台任务（宿主里 BackgroundTask 应用已配好 Hangfire 与服务器）
         context.Services.AddTransient<PaperGenerationJob>();
 
@@ -26,5 +27,7 @@ public class EducationApplicationModule : AbpModule
         context.Services.AddTransient<IPracticeItemGenerator, FeihuaLingGenerator>();
         context.Services.AddTransient<IPracticeItemGenerator, EnglishListeningGenerator>();
         context.Services.AddTransient<IPracticeItemGenerator, EnglishDialogueGenerator>();
+        context.Services.AddTransient<IPracticeItemGenerator, ChineseWritingGenerator>();
+        context.Services.AddTransient<IPracticeItemGenerator, EnglishWritingGenerator>();
     }
 }

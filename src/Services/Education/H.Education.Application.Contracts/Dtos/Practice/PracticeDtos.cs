@@ -39,6 +39,10 @@ public class PracticeGameDto
     public bool NeedsKeyword { get; set; }
     /// <summary>关键字输入框的占位提示</summary>
     public string KeywordHint { get; set; } = string.Empty;
+    /// <summary>是否为长文写作练习</summary>
+    public bool IsWriting { get; set; }
+    /// <summary>关键字或主题的最大长度</summary>
+    public int KeywordMaxLength { get; set; } = 8;
 }
 
 /// <summary>
@@ -99,8 +103,8 @@ public class StartPracticeInputDto
     [Range(5, 20, ErrorMessage = "题目数量需在 5~20 之间")]
     public int Count { get; set; } = 10;
 
-    /// <summary>关键字或词，飞花令用；其余游戏忽略</summary>
-    [StringLength(12, ErrorMessage = "关键字或词不要超过 12 个字")]
+    /// <summary>关键字、令字或写作主题；普通练习忽略</summary>
+    [StringLength(100, ErrorMessage = "关键字或写作主题不要超过 100 个字")]
     public string? Keyword { get; set; }
 
     /// <summary>模式值，如听力的 word/sentence/passage；其余游戏忽略</summary>
@@ -113,6 +117,8 @@ public class StartPracticeInputDto
 public class PracticeAnswerInputDto
 {
     public Guid ItemId { get; set; }
+
+    [StringLength(20000, ErrorMessage = "作答内容不要超过 20000 个字")]
     public string? Answer { get; set; }
 }
 
@@ -134,6 +140,8 @@ public class SubmitPracticeItemInputDto
 {
     public Guid SessionId { get; set; }
     public Guid ItemId { get; set; }
+
+    [StringLength(20000, ErrorMessage = "作答内容不要超过 20000 个字")]
     public string? Answer { get; set; }
 }
 
@@ -156,6 +164,12 @@ public class PracticeItemResultDto
 
     /// <summary>本局已答对题数</summary>
     public int CorrectCount { get; set; }
+
+    /// <summary>写作练习的百分制得分</summary>
+    public int? Score { get; set; }
+
+    /// <summary>写作练习的 AI 点评或兜底说明</summary>
+    public string? Feedback { get; set; }
 }
 
 /// <summary>
@@ -172,6 +186,9 @@ public class PracticeResultItemDto
     public string? StudentAnswer { get; set; }
     public string Answer { get; set; } = string.Empty;
     public bool IsCorrect { get; set; }
+
+    /// <summary>写作练习的百分制得分</summary>
+    public int? Score { get; set; }
 
     /// <summary>听力与对话题的朗读原文，结算时对照</summary>
     public string? AudioText { get; set; }

@@ -166,10 +166,10 @@ public class EducationDbContext : AbpDbContext<EducationDbContext>
             b.HasKey(x => x.Id);
             b.Property(x => x.Content).IsRequired().HasColumnType("nvarchar(max)");
             b.Property(x => x.OptionsJson).HasColumnType("nvarchar(max)");
-            b.Property(x => x.Answer).IsRequired().HasMaxLength(500);
-            b.Property(x => x.Hint).HasMaxLength(200);
+            b.Property(x => x.Answer).IsRequired().HasColumnType("nvarchar(max)");
+            b.Property(x => x.Hint).HasColumnType("nvarchar(max)");
             b.Property(x => x.AudioText).HasMaxLength(500);
-            b.Property(x => x.StudentAnswer).HasMaxLength(500);
+            b.Property(x => x.StudentAnswer).HasColumnType("nvarchar(max)");
 
             b.HasIndex(x => x.SessionId);
             b.HasOne(x => x.Session)

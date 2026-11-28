@@ -1,0 +1,141 @@
+@page "/education/library"
+
+@layout EducationLayout
+
+@inject IEssayLibraryAppService EssayLibraryService
+@inject HToastService Toast
+
+<HCard Title="资料库" Description="选择学科，按小学、初中、高中浏览作文范文">
+    <ChildContent>
+        <div class="edu-library-entry-grid">
+            <a class="edu-library-entry-card" href="/education/library/chinese">
+                <span class="edu-library-entry-icon">文</span>
+                <span class="edu-library-entry-body">
+                    <strong>语文作文范文</strong>
+                    <span>精选记叙文、写景文与议论文，附写作亮点</span>
+                    <small class="edu-library-entry-meta">
+                        <span>@chineseCount 篇范文</span>
+                        <span>查看范文 →</span>
+                    </small>
+                </span>
+            </a>
+            <a class="edu-library-entry-card" href="/education/library/english">
+                <span class="edu-library-entry-icon">英</span>
+                <span class="edu-library-entry-body">
+                    <strong>英语作文范文</strong>
+                    <span>覆盖叙事、描写、人物与议论，附写作亮点</span>
+                    <small class="edu-library-entry-meta">
+                        <span>@englishCount 篇范文</span>
+                        <span>查看范文 →</span>
+                    </small>
+                </span>
+            </a>
+        </div>
+    </ChildContent>
+</HCard>
+
+<style>
+    .edu-library-entry-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 12px;
+    }
+
+    .edu-library-entry-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 112px;
+        padding: 16px;
+        border: 1px solid var(--h-border-light, #e5e6eb);
+        border-radius: 8px;
+        background: var(--h-bg-1, #fff);
+        color: inherit;
+        text-decoration: none;
+        transition: border-color .15s, box-shadow .15s, transform .15s;
+    }
+
+    .edu-library-entry-card:hover {
+        border-color: var(--h-primary, #165dff);
+        box-shadow: 0 4px 12px rgba(22, 93, 255, .10);
+        transform: translateY(-1px);
+    }
+
+    .edu-library-entry-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 44px;
+        width: 44px;
+        height: 44px;
+        border-radius: 9px;
+        background: var(--h-primary-light-1, #f2f6ff);
+        color: var(--h-primary, #165dff);
+        font-size: 18px;
+        font-weight: 600;
+    }
+
+    .edu-library-entry-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 5px;
+        min-width: 0;
+    }
+
+    .edu-library-entry-body strong {
+        font-size: 16px;
+        color: #1d2129;
+    }
+
+    .edu-library-entry-body > span {
+        color: var(--h-text-2, #4e5969);
+        font-size: 12px;
+        line-height: 1.5;
+    }
+
+    .edu-library-entry-meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 3px;
+        color: var(--h-text-3, #86909c);
+        font-size: 11px;
+    }
+
+    .edu-library-entry-meta span:last-child {
+        color: var(--h-primary, #165dff);
+    }
+
+    @@media (max-width: 760px) {
+        .edu-library-entry-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+@code {
+    private int chineseCount;
+    private int englishCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var chinese = await EssayLibraryService.GetListAsync(new EssayLibraryQueryDto
+            {
+                Subject = EducationSubjectEnum.Chinese
+            });
+            var english = await EssayLibraryService.GetListAsync(new EssayLibraryQueryDto
+            {
+                Subject = EducationSubjectEnum.English
+            });
+            chineseCount = chinese.Data?.Count ?? 0;
+            englishCount = english.Data?.Count ?? 0;
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"加载资料库失败：{ex.Message}");
+        }
+    }
+}

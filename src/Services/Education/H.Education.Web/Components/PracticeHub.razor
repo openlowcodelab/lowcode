@@ -25,7 +25,7 @@
                                 <div style="font-size:16px;font-weight:600;">@game.Name</div>
                                 <div class="h-space gap-2" style="margin-top:6px;">
                                     <span class="h-tag h-tag-blue">@game.Subject.GetSubjectName()</span>
-                                    <span class="h-tag h-tag-default">@game.MaxLevel 关</span>
+                                    <span class="h-tag h-tag-default">@(game.IsWriting ? "主题写作" : $"{game.MaxLevel} 关")</span>
                                 </div>
                             </div>
                         </div>
@@ -59,8 +59,8 @@
                     <th>项目</th>
                     <th>学科</th>
                     <th>年级</th>
-                    <th>关卡</th>
-                    <th>答对</th>
+                    <th>关卡 / 主题</th>
+                    <th>成绩</th>
                     <th>最长连对</th>
                     <th>得分</th>
                     <th>用时</th>
@@ -75,9 +75,9 @@
                         <td>@record.GameType.GetGameName()</td>
                         <td>@record.Subject.GetSubjectName()</td>
                         <td>@record.Grade</td>
-                        <td>第 @record.Level 关</td>
-                        <td>@record.CorrectCount / @record.TotalCount</td>
-                        <td>@record.MaxCombo</td>
+                        <td>@(IsWritingGame(record.GameType) ? "主题写作" : $"第 {record.Level} 关")</td>
+                        <td>@(IsWritingGame(record.GameType) ? $"{record.Score} 分" : $"{record.CorrectCount} / {record.TotalCount}")</td>
+                        <td>@(IsWritingGame(record.GameType) ? "-" : record.MaxCombo)</td>
                         <td>@record.Score</td>
                         <td>@FormatDuration(record.DurationSeconds)</td>
                         <td>@record.CreationTime.ToString("MM-dd HH:mm")</td>
@@ -208,6 +208,9 @@
             Toast.Error($"删除失败：{ex.Message}");
         }
     }
+
+    private static bool IsWritingGame(PracticeGameTypeEnum gameType) =>
+        gameType is PracticeGameTypeEnum.ChineseWriting or PracticeGameTypeEnum.EnglishWriting;
 
     private static string FormatDuration(int seconds) =>
         seconds < 60 ? $"{seconds} 秒" : $"{seconds / 60} 分 {seconds % 60} 秒";

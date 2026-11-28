@@ -122,6 +122,36 @@ internal static class PracticeGameCatalog
             Description = "听上句后按词填空写应答，关键词说到即算对，高关卡不再给中文提示",
             CountOptions = [6, 8, 10],
             MaxLevel = 6
+        },
+        new()
+        {
+            GameType = PracticeGameTypeEnum.ChineseWriting,
+            Subject = EducationSubjectEnum.Chinese,
+            Category = PracticeCategoryEnum.Topic,
+            Name = "语文写作练习",
+            Icon = "文",
+            Description = "围绕自选主题完成一篇作文，AI 按立意、内容、结构和语言给出百分制点评",
+            CountOptions = [10],
+            MaxLevel = 1,
+            NeedsKeyword = true,
+            KeywordHint = "如：一次难忘的旅行",
+            KeywordMaxLength = 100,
+            IsWriting = true
+        },
+        new()
+        {
+            GameType = PracticeGameTypeEnum.EnglishWriting,
+            Subject = EducationSubjectEnum.English,
+            Category = PracticeCategoryEnum.Topic,
+            Name = "英语写作练习",
+            Icon = "英",
+            Description = "围绕自选主题完成英文书面表达，AI 按任务完成、内容、组织和语言给出百分制点评",
+            CountOptions = [10],
+            MaxLevel = 1,
+            NeedsKeyword = true,
+            KeywordHint = "如：A memorable trip",
+            KeywordMaxLength = 100,
+            IsWriting = true
         }
     ];
 

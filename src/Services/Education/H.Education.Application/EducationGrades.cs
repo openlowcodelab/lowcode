@@ -14,6 +14,13 @@ internal static class EducationGrades
     {
         if (string.IsNullOrWhiteSpace(grade)) return 0;
 
+        // 学段选项按代表年级折算：小学沿用原默认三年级难度，初中和高中分别从七、十年级开始
+        var stageGrades = new[] { ("小学", 3), ("初中", 7), ("高中", 10) };
+        foreach (var (stage, gradeNumber) in stageGrades)
+        {
+            if (grade.Contains(stage, StringComparison.Ordinal)) return gradeNumber;
+        }
+
         var match = Regex.Match(grade, @"\d+");
         if (match.Success && int.TryParse(match.Value, out var digit)) return digit;
 

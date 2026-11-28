@@ -62,6 +62,8 @@ public static class EducationEnumExtensions
         PracticeGameTypeEnum.EnglishListening => "听力练习",
         PracticeGameTypeEnum.EnglishDialogue => "对话练习",
         PracticeGameTypeEnum.FeihuaLing => "飞花令",
+        PracticeGameTypeEnum.ChineseWriting => "语文写作练习",
+        PracticeGameTypeEnum.EnglishWriting => "英语写作练习",
         _ => "练习"
     };
 
@@ -80,55 +82,4 @@ public static class EducationEnumExtensions
         _ => "未知学段"
     };
 
-    public static string GetSubjectName(this TextbookSubjectEnum subject) => subject switch
-    {
-        TextbookSubjectEnum.Chinese => "语文",
-        TextbookSubjectEnum.Math => "数学",
-        TextbookSubjectEnum.English => "英语",
-        TextbookSubjectEnum.EthicsAndRuleOfLaw => "道德与法治",
-        TextbookSubjectEnum.Physics => "物理",
-        TextbookSubjectEnum.Chemistry => "化学",
-        TextbookSubjectEnum.Biology => "生物学",
-        TextbookSubjectEnum.History => "历史",
-        _ => "其它学科"
-    };
-
-    public static string GetVolumeName(this TextbookVolumeEnum volume) => volume switch
-    {
-        TextbookVolumeEnum.First => "上册",
-        TextbookVolumeEnum.Second => "下册",
-        TextbookVolumeEnum.Whole => "全一册",
-        _ => "未区分册次"
-    };
-
-    public static string GetResourceTypeName(this TeachingResourceTypeEnum type) => type switch
-    {
-        TeachingResourceTypeEnum.VideoCourse => "视频课程",
-        TeachingResourceTypeEnum.Courseware => "课件",
-        TeachingResourceTypeEnum.InstructionDesign => "教学设计",
-        TeachingResourceTypeEnum.LearningTaskSheet => "学习任务单",
-        TeachingResourceTypeEnum.AfterClassExercise => "课后练习",
-        _ => "其它资源"
-    };
-
-    /// <summary>资源类型图标，页面按类型渲染时使用</summary>
-    public static string GetResourceTypeIcon(this TeachingResourceTypeEnum type) => type switch
-    {
-        TeachingResourceTypeEnum.VideoCourse => "📺",
-        TeachingResourceTypeEnum.Courseware => "📊",
-        TeachingResourceTypeEnum.InstructionDesign => "📐",
-        TeachingResourceTypeEnum.LearningTaskSheet => "📋",
-        TeachingResourceTypeEnum.AfterClassExercise => "✏️",
-        _ => "📎"
-    };
-
-    /// <summary>平台"课程教学"板块的五类资源，导入内置目录时逐类展开</summary>
-    public static TeachingResourceTypeEnum[] AllResourceTypes { get; } =
-    [
-        TeachingResourceTypeEnum.VideoCourse,
-        TeachingResourceTypeEnum.Courseware,
-        TeachingResourceTypeEnum.InstructionDesign,
-        TeachingResourceTypeEnum.LearningTaskSheet,
-        TeachingResourceTypeEnum.AfterClassExercise
-    ];
 }

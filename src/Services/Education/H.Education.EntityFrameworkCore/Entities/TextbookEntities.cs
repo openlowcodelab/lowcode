@@ -17,7 +17,7 @@ public class TextbookEntity : AuditedEntity<Guid>, IMultiTenant
     /// <summary>学段（1 小学、2 初中、3 高中）</summary>
     public int Stage { get; set; }
 
-    /// <summary>学科（对应 Contracts 的 TextbookSubjectEnum）</summary>
+    /// <summary>学科</summary>
     public int Subject { get; set; }
 
     /// <summary>教材版本，如 "统编版"、"人教版"、"外研版"</summary>
