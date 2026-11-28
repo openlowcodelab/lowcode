@@ -13,6 +13,7 @@
         display: flex;
         gap: 4px;
         border-bottom: 1px solid var(--h-border-light, #e5e6eb);
+        margin-bottom: 16px;
     }
 
     .edu-paper-tab {
@@ -50,29 +51,7 @@
 
 @if (ActiveTab == TabKind.Papers)
 {
-<HCard Title="学科概览" Description="按学科统计试卷数量、已批改答卷数与平均得分率">
-    @if (stats.Count == 0)
-    {
-        <div class="h-empty">还没有试卷，先用「AI 生成试卷」出一份试试</div>
-    }
-    else
-    {
-        <div class="stat-grid">
-            @foreach (var stat in stats)
-            {
-                <div class="stat-card">
-                    <div class="stat-card-label">@stat.Subject.GetSubjectName()</div>
-                    <div class="stat-card-value">@stat.PaperCount 份试卷</div>
-                    <div class="edu-score-label">
-                        已批改 @stat.AnswerCount 份 · 平均得分率 @(stat.AnswerCount == 0 ? "-" : $"{stat.AvgAccuracyRate:F1}%")
-                    </div>
-                </div>
-            }
-        </div>
-    }
-</HCard>
-
-<HCard Title="试卷列表" Style="margin-top:12px;">
+<HCard Style="margin-top:12px;">
     <div class="h-toolbar">
         <input type="text" @bind="filter" class="h-input" style="width:200px;" placeholder="试卷标题或年级" />
         <select class="h-input" style="width:120px;" @bind="subjectFilter">
@@ -363,7 +342,6 @@ else
 
 @code {
     private List<ExamPaperDto> papers = [];
-    private List<ExamPaperStatDto> stats = [];
     private List<AnswerSheetDto> sheets = [];
     private bool loading;
     private bool recordsLoading;
@@ -476,7 +454,6 @@ else
             };
             var result = await PaperService.GetListAsync(input);
             papers = result.Data?.Items.ToList() ?? [];
-            stats = (await PaperService.GetStatisticsAsync()).Data ?? [];
         }
         catch (Exception ex)
         {
