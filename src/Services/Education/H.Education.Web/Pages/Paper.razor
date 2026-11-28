@@ -38,20 +38,30 @@
         border-bottom-color: var(--h-primary, #165dff);
         font-weight: 500;
     }
+
+    .edu-start-answer {
+        background: var(--h-primary-soft, #e8f3ff);
+        border-color: var(--h-primary, #165dff);
+        color: var(--h-primary, #165dff);
+    }
+
+    .edu-start-answer:hover {
+        background: var(--h-primary, #165dff);
+        border-color: var(--h-primary, #165dff);
+        color: #fff;
+    }
 </style>
 
-<HCard Style="margin-bottom:12px;">
+<HCard>
     <div class="edu-paper-tabs" role="tablist">
         <button class="edu-paper-tab @(ActiveTab == TabKind.Papers ? "active" : null)" role="tab"
                 aria-selected="@(ActiveTab == TabKind.Papers ? "true" : "false")" @onclick="@(() => SwitchTab(TabKind.Papers))">试卷管理</button>
         <button class="edu-paper-tab @(ActiveTab == TabKind.Records ? "active" : null)" role="tab"
                 aria-selected="@(ActiveTab == TabKind.Records ? "true" : "false")" @onclick="@(() => SwitchTab(TabKind.Records))">答题记录</button>
     </div>
-</HCard>
 
 @if (ActiveTab == TabKind.Papers)
 {
-<HCard Style="margin-top:12px;">
     <div class="h-toolbar">
         <input type="text" @bind="filter" class="h-input" style="width:200px;" placeholder="试卷标题或年级" />
         <select class="h-input" style="width:120px;" @bind="subjectFilter">
@@ -150,24 +160,33 @@
                                 <a @onclick="@(() => TogglePublish(paper))">@(paper.Status == PaperStatusEnum.Published ? "撤回" : "发布")</a>
                                 @if (paper.Status == PaperStatusEnum.Published)
                                 {
-                                    <button class="link-action" @onclick="@(() => StartAnswer(paper))"
+                                    <button type="button" class="h-btn h-btn-sm edu-start-answer" @onclick="@(() => StartAnswer(paper))"
                                             disabled="@(startingPaperId is not null)">
                                         @(startingPaperId == paper.Id ? "创建中..." : "开始答题")
                                     </button>
                                 }
                             }
-                            <a class="link-action-muted" @onclick="@(() => ConfirmDelete(paper))">删除</a>
+                            <div class="row-menu">
+                                <button type="button" class="row-more" @onclick="e => ToggleRowMenu(PaperMenuKey(paper.Id), e)"
+                                        @onclick:stopPropagation aria-haspopup="menu" aria-expanded="@(openRowMenuKey == PaperMenuKey(paper.Id) ? "true" : "false")">更多</button>
+                                @if (openRowMenuKey == PaperMenuKey(paper.Id))
+                                {
+                                    <div class="h-dropdown-mask" @onclick="CloseRowMenu" @onclick:stopPropagation></div>
+                                    <div class="h-dropdown-panel h-dropdown-panel-fixed" style="@GetRowMenuStyle()" role="menu">
+                                        <div class="h-dropdown-item danger" role="menuitem"
+                                             @onclick="@(async () => { CloseRowMenu(); await ConfirmDelete(paper); })">删除</div>
+                                    </div>
+                                }
+                            </div>
                         </span>
                     </td>
                 </tr>
             }
         </tbody>
     </HTable>
-</HCard>
 }
 else
 {
-<HCard Title="答卷记录">
     <div class="h-toolbar">
         <input type="text" @bind="recordFilter" class="h-input" style="width:200px;" placeholder="试卷标题" />
         <select class="h-input" style="width:140px;" @bind="answerStatusFilter">
@@ -210,15 +229,26 @@ else
                             <a @onclick="@(() => Nav.NavigateTo($"/education/answer/{sheet.Id}"))">
                                 @(sheet.Status == AnswerSheetStatusEnum.Graded ? "查看批改" : "继续作答")
                             </a>
-                            <a class="link-action-muted" @onclick="@(() => ConfirmDeleteAnswer(sheet))">删除</a>
+                            <div class="row-menu">
+                                <button type="button" class="row-more" @onclick="e => ToggleRowMenu(AnswerMenuKey(sheet.Id), e)"
+                                        @onclick:stopPropagation aria-haspopup="menu" aria-expanded="@(openRowMenuKey == AnswerMenuKey(sheet.Id) ? "true" : "false")">更多</button>
+                                @if (openRowMenuKey == AnswerMenuKey(sheet.Id))
+                                {
+                                    <div class="h-dropdown-mask" @onclick="CloseRowMenu" @onclick:stopPropagation></div>
+                                    <div class="h-dropdown-panel h-dropdown-panel-fixed" style="@GetRowMenuStyle()" role="menu">
+                                        <div class="h-dropdown-item danger" role="menuitem"
+                                             @onclick="@(async () => { CloseRowMenu(); await ConfirmDeleteAnswer(sheet); })">删除</div>
+                                    </div>
+                                }
+                            </div>
                         </span>
                     </td>
                 </tr>
             }
         </tbody>
     </HTable>
-</HCard>
 }
+</HCard>
 
 <HModal Title="生成试卷" Visible="@generateVisible" VisibleChanged="@OnGenerateVisibleChanged"
         OnOk="@Generate" ConfirmLoading="@generating"
@@ -347,6 +377,8 @@ else
     private bool recordsLoading;
     private bool refreshing;
     private Guid? startingPaperId;
+    private string? openRowMenuKey;
+    private (double X, double Y) rowMenuPosition;
     private System.Threading.Timer? pollTimer;
 
     private string filter = string.Empty;
@@ -405,7 +437,34 @@ else
     private void SwitchTab(TabKind target)
     {
         if (ActiveTab == target) return;
+        CloseRowMenu();
         Nav.NavigateTo(target == TabKind.Records ? "/education/paper?tab=records" : "/education/paper");
+    }
+
+    private static string PaperMenuKey(Guid paperId) => $"paper:{paperId}";
+
+    private static string AnswerMenuKey(Guid sheetId) => $"answer:{sheetId}";
+
+    private void ToggleRowMenu(string key, MouseEventArgs e)
+    {
+        if (openRowMenuKey == key)
+        {
+            CloseRowMenu();
+            return;
+        }
+
+        rowMenuPosition = (e.ClientX, e.ClientY);
+        openRowMenuKey = key;
+    }
+
+    private void CloseRowMenu() => openRowMenuKey = null;
+
+    private string GetRowMenuStyle()
+    {
+        var (x, y) = rowMenuPosition;
+        var top = y + 4;
+        return FormattableString.Invariant(
+            $"left: {x}px; top: {top}px; transform: translateX(-100%); max-height: calc(100vh - {top}px - 8px); overflow-y: auto;");
     }
 
     /// <summary>

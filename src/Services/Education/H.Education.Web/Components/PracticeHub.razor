@@ -84,7 +84,18 @@
                         <td>
                             <span class="row-actions">
                                 <a @onclick="@(() => Nav.NavigateTo($"{BasePath}/history/{record.Id}"))">回顾</a>
-                                <a class="link-action-muted" @onclick="@(() => ConfirmDelete(record))">删除</a>
+                                <div class="row-menu">
+                                    <button type="button" class="row-more" @onclick="e => ToggleRowMenu(record.Id, e)"
+                                            @onclick:stopPropagation aria-haspopup="menu" aria-expanded="@(openMenuId == record.Id ? "true" : "false")">更多</button>
+                                    @if (openMenuId == record.Id)
+                                    {
+                                        <div class="h-dropdown-mask" @onclick="CloseRowMenu" @onclick:stopPropagation></div>
+                                        <div class="h-dropdown-panel h-dropdown-panel-fixed" style="@GetRowMenuStyle()" role="menu">
+                                            <div class="h-dropdown-item danger" role="menuitem"
+                                                 @onclick="@(async () => { CloseRowMenu(); await ConfirmDelete(record); })">删除</div>
+                                        </div>
+                                    }
+                                </div>
                             </span>
                         </td>
                     </tr>
@@ -144,6 +155,8 @@
     private bool loading;
     private string filter = string.Empty;
     private string gameFilter = string.Empty;
+    private Guid? openMenuId;
+    private (double X, double Y) menuPosition;
 
     protected override async Task OnInitializedAsync()
     {
@@ -163,8 +176,31 @@
     {
         if (tab == target) return;
 
+        CloseRowMenu();
         tab = target;
         if (target == TabKind.Records) await LoadRecords();
+    }
+
+    private void ToggleRowMenu(Guid recordId, MouseEventArgs e)
+    {
+        if (openMenuId == recordId)
+        {
+            CloseRowMenu();
+            return;
+        }
+
+        menuPosition = (e.ClientX, e.ClientY);
+        openMenuId = recordId;
+    }
+
+    private void CloseRowMenu() => openMenuId = null;
+
+    private string GetRowMenuStyle()
+    {
+        var (x, y) = menuPosition;
+        var top = y + 4;
+        return FormattableString.Invariant(
+            $"left: {x}px; top: {top}px; transform: translateX(-100%); max-height: calc(100vh - {top}px - 8px); overflow-y: auto;");
     }
 
     private async Task LoadRecords()
