@@ -2,8 +2,32 @@
 @inherits GameComponentBase
 
 <div class="mg-stage">
+    <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@wins</span><span class="mg-stat-label">系列胜</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@draws</span><span class="mg-stat-label">平</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@losses</span><span class="mg-stat-label">系列负</span></div>
+        </div>
+        <div class="mg-series">先胜 2 局 · @SeriesText</div>
+        <div class="mg-controls">
+            <div class="mg-game-options">
+                <button class="h-btn" aria-expanded="@showOptions" @onclick="@(() => showOptions = !showOptions)">对局设置</button>
+                @if (showOptions)
+                {
+                    <div class="mg-game-options-panel">
+                        <span>先手</span>
+                        <button class="h-btn h-btn-sm @(playerFirst ? "h-btn-primary" : "")" disabled="@thinking" @onclick="@(() => ChooseFirstMoveAsync(true))">我先手</button>
+                        <button class="h-btn h-btn-sm @(!playerFirst ? "h-btn-primary" : "")" disabled="@thinking" @onclick="@(() => ChooseFirstMoveAsync(false))">电脑先手</button>
+                        <button class="h-btn h-btn-sm" disabled="@thinking" @onclick="ResetSeriesFromOptionsAsync">重开系列</button>
+                    </div>
+                }
+            </div>
+            <button class="h-btn h-btn-primary" disabled="@thinking" @onclick="NextRoundAsync">再来一局</button>
+        </div>
+    </div>
+
     <div class="mg-stage-main">
-        <div class="mg-board" style="--mg-cell:82px;grid-template-columns:repeat(3, calc(var(--mg-cell) * var(--mg-scale)));gap:4px;">
+        <div class="mg-board mg-ttt-board" style="grid-template-columns:repeat(3, minmax(0, 1fr));grid-template-rows:repeat(3, minmax(0, 1fr));width:min(100%, 360px, max(260px, calc(100dvh - 270px)));">
             @for (var i = 0; i < 9; i++)
             {
                 var index = i;
@@ -22,30 +46,6 @@
                 @resultText（本局得分 @score）
             </div>
         }
-        else
-        {
-            <div class="mg-notice mg-notice-info" style="margin-top:12px;">
-                @(thinking ? "电脑正在落子…" : "轮到你了：你是 ⭕，点一个空格落子。")
-            </div>
-        }
-    </div>
-
-    <div class="mg-stage-side">
-        <div class="mg-stats">
-            <div class="mg-stat"><span class="mg-stat-value">@wins</span><span class="mg-stat-label">系列胜</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@draws</span><span class="mg-stat-label">平</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@losses</span><span class="mg-stat-label">系列负</span></div>
-        </div>
-        <div class="mg-series">先胜 2 局 · @SeriesText</div>
-        <div class="mg-controls">
-            <div class="mg-firstmove" role="group" aria-label="先后手">
-                <button class="h-btn h-btn-sm @(playerFirst ? "h-btn-primary" : "")" disabled="@thinking" @onclick="@(() => SetFirstMoveAsync(true))">我先手</button>
-                <button class="h-btn h-btn-sm @(!playerFirst ? "h-btn-primary" : "")" disabled="@thinking" @onclick="@(() => SetFirstMoveAsync(false))">电脑先手</button>
-            </div>
-            <button class="h-btn h-btn-primary" disabled="@thinking" @onclick="NextRoundAsync">再来一局</button>
-            <button class="h-btn" disabled="@thinking" @onclick="NewSeriesAsync">重开系列</button>
-        </div>
-        <div class="mg-play-hint">你是 ⭕，先连成一线者胜；先胜两局拿下系列。电脑强度：@AiName(Difficulty)（顶部可切换难度）。</div>
     </div>
 </div>
 
@@ -96,6 +96,7 @@
     private int draws;
     private int losses;
     private bool playerFirst = true;
+    private bool showOptions;
     private int roundGeneration;
     private int[]? winLine;
 
@@ -287,6 +288,18 @@
     {
         playerFirst = player;
         await NextRoundAsync();
+    }
+
+    private async Task ChooseFirstMoveAsync(bool player)
+    {
+        showOptions = false;
+        await SetFirstMoveAsync(player);
+    }
+
+    private async Task ResetSeriesFromOptionsAsync()
+    {
+        showOptions = false;
+        await NewSeriesAsync();
     }
 
     /// <summary>后手模式：开局由电脑先落一子</summary>

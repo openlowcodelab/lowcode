@@ -8,8 +8,27 @@
      @onkeydown="HandleKey" @onclick="@(() => RefocusAsync(focusTarget))"
      @onpointerdown="OnPointerDown" @onpointerup="OnPointerUp">
     <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@snake.Count</span><span class="mg-stat-label">长度</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@(1 + foodEaten / 5)</span><span class="mg-stat-label">关卡</span></div>
+            </div>
+            <div class="mg-controls">
+                @if (!started)
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Start">开始游戏</button>
+                }
+                else if (!finished)
+                {
+                    <button class="h-btn" @onclick="TogglePause">@(waiting ? "出发" : paused ? "继续" : "暂停")</button>
+                }
+                <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
+            </div>
+        </div>
+
         <div class="mg-stage-main">
-            <div class="mg-board" style="--mg-cell:min(@(CellPx)px, calc((100dvh - 160px) / @Size));grid-template-columns:repeat(@Size, calc(var(--mg-cell) * var(--mg-scale)));touch-action:none;">
+            <div class="mg-board mg-snake-board" style="--mg-size:@Size;grid-template-columns:repeat(@Size, minmax(0, 1fr));grid-template-rows:repeat(@Size, minmax(0, 1fr));width:min(100%, max(220px, calc(100dvh - 270px)), @(Size * 26 + (Size - 1) * 2 + 10)px);touch-action:none;">
                 @for (var y = 0; y < Size; y++)
                 {
                     for (var x = 0; x < Size; x++)
@@ -37,32 +56,13 @@
             }
         </div>
 
-        <div class="mg-stage-side">
-            <div class="mg-stats">
-                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@snake.Count</span><span class="mg-stat-label">长度</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@(1 + foodEaten / 5)</span><span class="mg-stat-label">关卡</span></div>
-            </div>
-            <div class="mg-controls">
-                @if (!started)
-                {
-                    <button class="h-btn h-btn-primary" @onclick="Start">开始游戏</button>
-                }
-                else if (!finished)
-                {
-                    <button class="h-btn" @onclick="TogglePause">@(waiting ? "出发" : paused ? "继续" : "暂停")</button>
-                }
-                <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
-            </div>
-            <div class="mg-dpad">
-                <span class="mg-dpad-empty"></span>
-                <button title="上" @onclick="@(() => ChangeDirection(Direction.Up))">▲</button>
-                <span class="mg-dpad-empty"></span>
-                <button title="左" @onclick="@(() => ChangeDirection(Direction.Left))">◀</button>
-                <button title="下" @onclick="@(() => ChangeDirection(Direction.Down))">▼</button>
-                <button title="右" @onclick="@(() => ChangeDirection(Direction.Right))">▶</button>
-            </div>
-            <div class="mg-play-hint">键位：方向键 / WASD 转向，空格暂停，R 重开；也支持棋盘滑动转向。当前 @Size×@Size、@currentTick ms / 步（越吃越快）。</div>
+        <div class="mg-dpad">
+            <span class="mg-dpad-empty"></span>
+            <button title="上" @onclick="@(() => ChangeDirection(Direction.Up))">▲</button>
+            <span class="mg-dpad-empty"></span>
+            <button title="左" @onclick="@(() => ChangeDirection(Direction.Left))">◀</button>
+            <button title="下" @onclick="@(() => ChangeDirection(Direction.Down))">▼</button>
+            <button title="右" @onclick="@(() => ChangeDirection(Direction.Right))">▶</button>
         </div>
     </div>
 </div>
@@ -78,7 +78,6 @@
     };
 
     private int Size => Preset(Level).Size;
-    private int CellPx => Size <= 20 ? 22 : Size <= 25 ? 18 : 14;
     private int TickMilliseconds => Preset(Level).TickMs;
     private int FoodScore => Preset(Level).FoodScore;
     private int Par => Preset(Level).Par;

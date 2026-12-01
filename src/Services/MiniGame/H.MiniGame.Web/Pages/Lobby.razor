@@ -20,18 +20,6 @@
         </div>
     </section>
 
-    <div class="mg-discovery">
-        <label class="mg-search">
-            <span aria-hidden="true">⌕</span>
-            <input type="text" class="h-input" placeholder="搜索游戏名称"
-                   @bind="keyword" @bind:event="oninput" />
-        </label>
-        <div class="mg-discovery-actions">
-            <button class="h-btn" @onclick="LoadStatsAsync">↻ 刷新</button>
-            <button class="h-btn h-btn-primary" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">排行榜 <span aria-hidden="true">↗</span></button>
-        </div>
-    </div>
-
     <div class="mg-filters">
         <div class="mg-filter-row">
             <span class="mg-filter-label">分类</span>
@@ -42,6 +30,11 @@
                     <button class="mg-chip @(category == c ? "active" : "")" @onclick="@(() => category = c)">@c</button>
                 }
             </div>
+            <label class="mg-search">
+                <span aria-hidden="true">⌕</span>
+                <input type="text" class="h-input" placeholder="搜索游戏名称"
+                       @bind="keyword" @bind:event="oninput" />
+            </label>
         </div>
         <div class="mg-filter-row">
             <span class="mg-filter-label">默认难度</span>
@@ -75,39 +68,21 @@
             @foreach (var game in FilteredGames)
             {
                 <article class="mg-card @GameTone(game.Code)" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))">
-                    <div class="mg-card-top">
+                    <div class="mg-card-head">
                         <span class="mg-card-icon">@game.Icon</span>
-                        <div class="mg-card-level">
-                            <span class="mg-card-lv" title="关卡 @LevelOf(game.Code)/5（按最佳综合分）">Lv.@LevelOf(game.Code)</span>
-                            <span class="mg-stars" role="img" aria-label="关卡 @LevelOf(game.Code) 星，共 5 星">
-                                @for (var s = 1; s <= 5; s++)
-                                {
-                                    <i class="@(s <= LevelOf(game.Code) ? "on" : "")"></i>
-                                }
-                            </span>
+                        <div class="mg-card-head-main">
+                            <h3>@game.Name</h3>
+                            <div class="mg-card-tags">
+                                <span class="mg-tag">@game.Category</span>
+                            </div>
                         </div>
-                    </div>
-                    <div class="mg-card-title-row">
-                        <h3>@game.Name</h3>
-                        <span class="mg-level mg-level-@GameDifficulty.Level(game.Difficulty)" title="难度：@game.Difficulty" aria-label="难度：@game.Difficulty">
-                            <i></i><i></i><i></i>
-                        </span>
-                    </div>
-                    <div class="mg-card-tags">
-                        <span class="mg-tag">@game.Category</span>
-                        <span class="mg-tag @DifficultyClass(game.Difficulty)">@game.Difficulty</span>
-                    </div>
-                    <p class="mg-card-desc">@game.Description</p>
-                    <div class="mg-card-meta">
-                        <span class="mg-brief">@game.Brief(game.Difficulty)</span>
+                        <span class="mg-tag mg-card-difficulty @DifficultyClass(game.Difficulty)">@game.Difficulty</span>
                     </div>
                     <div class="mg-card-foot">
                         <div class="mg-card-metrics">
                             <span><small>最高分</small><strong>@BestScoreOf(game.Code)</strong></span>
                             <span><small>游玩次数</small><strong>@PlayCountOf(game.Code)</strong></span>
                         </div>
-                        <button class="mg-play-button" @onclick="@(() => Nav.NavigateTo($"/mini-game/play/{game.Code}"))"
-                                @onclick:stopPropagation="true">开始玩 <span aria-hidden="true">→</span></button>
                     </div>
                 </article>
             }
@@ -135,7 +110,6 @@
 
     private int PlayCountOf(string code) => stats.TryGetValue(code, out var s) ? s.PlayCount : 0;
     private int BestScoreOf(string code) => stats.TryGetValue(code, out var s) ? s.BestScore : 0;
-    private int LevelOf(string code) => GameScore.ToLevel(stats.TryGetValue(code, out var s) ? s.NormalizedBest : 0);
 
     private void ClearFilters()
     {

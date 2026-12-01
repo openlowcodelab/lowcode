@@ -5,8 +5,27 @@
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
      @onkeydown="HandleKey" @onclick="@(() => RefocusAsync(focusTarget))">
     <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@MaxTile</span><span class="mg-stat-label">最大方块</span></div>
+            </div>
+            <div class="mg-controls">
+                @if (won && finished && !keepPlaying)
+                {
+                    <button class="h-btn" @onclick="Continue">继续挑战</button>
+                }
+                else if (keepPlaying && !finished)
+                {
+                    <button class="h-btn" @onclick="SettleAsync">结束并保存成绩</button>
+                }
+                <button class="h-btn" disabled="@(finished || history.Count == 0)" @onclick="Undo">撤销</button>
+                <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
+            </div>
+        </div>
+
         <div class="mg-stage-main">
-            <div class="mg-board" style="--mg-cell:min(@(TilePx)px, calc((100dvh - 160px) / @Size));grid-template-columns:repeat(@Size, calc(var(--mg-cell) * var(--mg-scale)));gap:6px;">
+            <div class="mg-board mg-2048-board" style="--mg-size:@Size;grid-template-columns:repeat(@Size, minmax(0, 1fr));grid-template-rows:repeat(@Size, minmax(0, 1fr));width:min(100%, max(220px, calc(100dvh - 270px)), 480px);">
                 @for (var r = 0; r < Size; r++)
                 {
                     for (var c = 0; c < Size; c++)
@@ -26,32 +45,13 @@
             }
         </div>
 
-        <div class="mg-stage-side">
-            <div class="mg-stats">
-                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@MaxTile</span><span class="mg-stat-label">最大方块</span></div>
-            </div>
-            <div class="mg-controls">
-                @if (won && finished && !keepPlaying)
-                {
-                    <button class="h-btn" @onclick="Continue">继续挑战</button>
-                }
-                else if (keepPlaying && !finished)
-                {
-                    <button class="h-btn" @onclick="SettleAsync">结束并保存成绩</button>
-                }
-                <button class="h-btn" disabled="@(finished || history.Count == 0)" @onclick="Undo">撤销</button>
-                <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
-            </div>
-            <div class="mg-dpad">
-                <span class="mg-dpad-empty"></span>
-                <button title="上" @onclick="@(() => Move(Direction.Up))">▲</button>
-                <span class="mg-dpad-empty"></span>
-                <button title="左" @onclick="@(() => Move(Direction.Left))">◀</button>
-                <button title="下" @onclick="@(() => Move(Direction.Down))">▼</button>
-                <button title="右" @onclick="@(() => Move(Direction.Right))">▶</button>
-            </div>
-            <div class="mg-play-hint">键位：方向键 / WASD 或点按钮移动，误滑可「撤销」。当前 @Size×@Size 棋盘，凑出 @Target 即通关。</div>
+        <div class="mg-dpad">
+            <span class="mg-dpad-empty"></span>
+            <button title="上" @onclick="@(() => Move(Direction.Up))">▲</button>
+            <span class="mg-dpad-empty"></span>
+            <button title="左" @onclick="@(() => Move(Direction.Left))">◀</button>
+            <button title="下" @onclick="@(() => Move(Direction.Down))">▼</button>
+            <button title="右" @onclick="@(() => Move(Direction.Right))">▶</button>
         </div>
     </div>
 </div>
@@ -85,7 +85,6 @@
 
     private int Size => Preset(Level).Size;
     private int Target => Preset(Level).Target;
-    private int TilePx => Size <= 4 ? 100 : Size <= 5 ? 80 : 66;
 
     private int MaxTile => Enumerable.Range(0, Size)
         .SelectMany(r => Enumerable.Range(0, Size).Select(c => grid[r, c]))

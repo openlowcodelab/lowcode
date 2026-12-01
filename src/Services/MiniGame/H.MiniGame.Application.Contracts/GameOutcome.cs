@@ -31,6 +31,7 @@ public static class GameScoreCatalog
         ["tic-tac-toe"] = new("井字棋", 80, 120, 160),
         ["guess-number"] = new("猜数字", 100, 300, 500),
         ["minesweeper"] = new("扫雷", 290, 670, 1100),
+        ["super-mario"] = new("超级玛丽", 5000, 7000, 9000),
         ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000)
     };
 

@@ -1,6 +1,7 @@
 using H.MiniGame.Application.Contracts;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
 
 namespace H.MiniGame.Web.Components;
 
@@ -10,6 +11,9 @@ namespace H.MiniGame.Web.Components;
 /// </summary>
 public abstract class GameComponentBase : ComponentBase
 {
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private IJSObjectReference? module;
     /// <summary>简单 / 中等 / 挑战，决定组件内的玩法预设</summary>
     [Parameter] public string Difficulty { get; set; } = GameDifficulty.Normal;
 
@@ -32,7 +36,11 @@ public abstract class GameComponentBase : ComponentBase
     /// <summary>点击游戏区任意位置（含方向按钮）后把键盘焦点找回，避免焦点落到昵称输入框后按键失效</summary>
     protected async Task RefocusAsync(ElementReference target)
     {
-        try { await target.FocusAsync(); }
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/H.MiniGame.Web/js/mini-game.js");
+            await module.InvokeVoidAsync("focus", target);
+        }
         catch (Exception) { /* 预渲染阶段或组件已卸载，忽略 */ }
     }
 

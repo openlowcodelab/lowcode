@@ -1,0 +1,353 @@
+@namespace H.MiniGame.Web.Components
+@using Microsoft.AspNetCore.Components
+@using Microsoft.JSInterop
+@inherits GameComponentBase
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="mg-mario">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@coins</span><span class="mg-stat-label">金币</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@FormatTime()</span><span class="mg-stat-label">剩余</span></div>
+            </div>
+            <span class="mg-mario-life" aria-label="@lives 条生命">
+                <span class="mg-mario-life-label">生命</span>
+                @for (var i = 0; i < preset.Lives; i++)
+                {
+                    <i class="@(i < lives ? "on" : "")"></i>
+                }
+            </span>
+            @if (HasLasers)
+            {
+                <div class="mg-mario-laser @(laserActive ? "active" : laserWarning ? "warning" : "")">
+                    <strong>激光</strong>
+                    <span>@(laserActive ? "激光生效" : laserWarning ? "即将发射" : "当前安全")</span>
+                </div>
+            }
+
+            <div class="mg-controls">
+                @if (status == "playing")
+                {
+                    <button class="h-btn" @onclick="TogglePauseAsync">暂停</button>
+                }
+                <button class="h-btn" disabled="@(!loaded)" @onclick="RestartAsync">重新开始</button>
+            </div>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-mario-frame">
+                <canvas width="960" height="540" tabindex="0" @ref="canvas"
+                        aria-label="超级玛丽游戏区。方向键或 WASD 移动，空格跳跃，Shift 加速，P 暂停，R 重开。"
+                        @onclick="Refocus"></canvas>
+
+                @if (!string.IsNullOrEmpty(loadError))
+                {
+                    <div class="mg-mario-overlay">
+                        <div class="mg-mario-dialog">
+                            <span class="mg-mario-kicker">LOAD ERROR</span>
+                            <h3>游戏加载失败</h3>
+                            <p>@loadError</p>
+                            <button class="h-btn h-btn-primary" @onclick="InitializeAsync">重新加载</button>
+                        </div>
+                    </div>
+                }
+                else if (!loaded)
+                {
+                    <div class="mg-mario-overlay">
+                        <div class="mg-mario-dialog">
+                            <span class="mg-mario-kicker">WORLD 1-1</span>
+                            <h3>正在搭建关卡</h3>
+                            <p>请稍候…</p>
+                        </div>
+                    </div>
+                }
+                else if (status == "ready")
+                {
+                    <div class="mg-mario-overlay">
+                        <div class="mg-mario-dialog">
+                            <span class="mg-mario-kicker">WORLD 1-1 · @Level</span>
+                            <h3>向城堡出发</h3>
+                            <p>收集金币、踩扁敌人，在时间结束前抵达终点。</p>
+                            @if (HasLasers)
+                            {
+                                <div class="mg-mario-warning">挑战档已启用红色虚线激光干扰，请留意橙色预警。</div>
+                            }
+                            <button class="h-btn h-btn-primary mg-mario-start" @onclick="StartAsync">开始冒险</button>
+                            <small>也可以按方向键或空格直接开始</small>
+                        </div>
+                    </div>
+                }
+                else if (status == "paused")
+                {
+                    <div class="mg-mario-overlay">
+                        <div class="mg-mario-dialog">
+                            <span class="mg-mario-kicker">PAUSED</span>
+                            <h3>冒险已暂停</h3>
+                            <p>按 P 或点击下方按钮继续。</p>
+                            <button class="h-btn h-btn-primary" @onclick="TogglePauseAsync">继续游戏</button>
+                        </div>
+                    </div>
+                }
+                else if (status is "won" or "lost")
+                {
+                    <div class="mg-mario-overlay">
+                        <div class="mg-mario-dialog">
+                            <span class="mg-mario-kicker">@(status == "won" ? "COURSE CLEAR" : "GAME OVER")</span>
+                            <h3>@(status == "won" ? "成功抵达城堡！" : "本次冒险结束")</h3>
+                            <p>本局 @score 分 · 金币 @coins · 进度 @FormatProgress()</p>
+                            <button class="h-btn h-btn-primary" @onclick="RestartAsync">再玩一次</button>
+                        </div>
+                    </div>
+                }
+
+                @if (status == "playing" && !string.IsNullOrEmpty(message))
+                {
+                    <div class="mg-mario-toast">@message</div>
+                }
+            </div>
+
+            <div class="mg-mario-progress" aria-label="关卡进度 @FormatProgress()">
+                <div class="mg-mario-progress-label">
+                    <span>起点</span>
+                    <strong>@FormatProgress()</strong>
+                    <span>城堡</span>
+                </div>
+                <div class="mg-mario-progress-track"><i style="width:@progress%"></i></div>
+            </div>
+        </div>
+
+
+
+            <div class="mg-mario-touch-controls" aria-label="触屏游戏控制">
+                <div class="mg-mario-touch-row">
+                    <button type="button" aria-label="向左移动" disabled="@(!loaded)"
+                            @onpointerdown="@(() => SetInputAsync("left", true))"
+                            @onpointerup="@(() => SetInputAsync("left", false))"
+                            @onpointercancel="@(() => SetInputAsync("left", false))"
+                            @onpointerleave="@(() => SetInputAsync("left", false))"
+                            @onpointerdown:preventDefault>←</button>
+                    <button type="button" aria-label="向右移动" disabled="@(!loaded)"
+                            @onpointerdown="@(() => SetInputAsync("right", true))"
+                            @onpointerup="@(() => SetInputAsync("right", false))"
+                            @onpointercancel="@(() => SetInputAsync("right", false))"
+                            @onpointerleave="@(() => SetInputAsync("right", false))"
+                            @onpointerdown:preventDefault>→</button>
+                </div>
+                <div class="mg-mario-touch-row">
+                    <button type="button" class="mg-mario-jump" aria-label="跳跃" disabled="@(!loaded)"
+                            @onpointerdown="@(() => SetInputAsync("jump", true))"
+                            @onpointerup="@(() => SetInputAsync("jump", false))"
+                            @onpointercancel="@(() => SetInputAsync("jump", false))"
+                            @onpointerleave="@(() => SetInputAsync("jump", false))"
+                            @onpointerdown:preventDefault>跳跃</button>
+                    <button type="button" aria-label="按住加速" disabled="@(!loaded)"
+                            @onpointerdown="@(() => SetInputAsync("run", true))"
+                            @onpointerup="@(() => SetInputAsync("run", false))"
+                            @onpointercancel="@(() => SetInputAsync("run", false))"
+                            @onpointerleave="@(() => SetInputAsync("run", false))"
+                            @onpointerdown:preventDefault>加速</button>
+                </div>
+            </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Lives, int Time, int Speed, int EnemySpeed, int Enemies, int Par, bool Lasers);
+
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(5, 240, 215, 34, 7, 5000, false),
+        GameDifficulty.Hard => new(3, 150, 285, 76, 13, 9000, true),
+        _ => new(3, 180, 250, 50, 10, 7000, false)
+    };
+
+    public sealed class MarioGameState
+    {
+        public string Status { get; set; } = "ready";
+        public int Score { get; set; }
+        public int Coins { get; set; }
+        public int Lives { get; set; } = 3;
+        public int Time { get; set; } = 180;
+        public double Progress { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public bool LaserWarning { get; set; }
+        public bool LaserActive { get; set; }
+    }
+
+    public sealed class MarioGameResult
+    {
+        public int Score { get; set; }
+        public string Result { get; set; } = GameResults.Lose;
+        public string Detail { get; set; } = string.Empty;
+        public int DurationSeconds { get; set; }
+    }
+
+    [CascadingParameter] public MiniGameLayout? Layout { get; set; }
+
+    private GamePreset preset => Preset(Level);
+    private bool HasLasers => preset.Lasers;
+    private ElementReference canvas;
+    private IJSObjectReference? module;
+    private IJSObjectReference? controller;
+    private DotNetObjectReference<SuperMarioGame>? callback;
+    private bool loaded;
+    private bool disposed;
+    private bool reported;
+    private bool runStarted;
+    private bool appliedReduceMotion;
+    private string? loadError;
+    private string status = "ready";
+    private int score;
+    private int coins;
+    private int lives;
+    private int time;
+    private double progress;
+    private string message = string.Empty;
+    private bool laserWarning;
+    private bool laserActive;
+
+    protected override void OnInitialized() => MarkStart();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await InitializeAsync();
+            return;
+        }
+
+        var reduceMotion = Layout?.ReduceMotion ?? false;
+        if (controller is not null && appliedReduceMotion != reduceMotion)
+        {
+            appliedReduceMotion = reduceMotion;
+            await controller.InvokeVoidAsync("setReducedMotion", reduceMotion);
+        }
+    }
+
+    private async Task InitializeAsync()
+    {
+        if (disposed || controller is not null) return;
+        loadError = null;
+        try
+        {
+            callback ??= DotNetObjectReference.Create(this);
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/H.MiniGame.Web/js/super-mario.js");
+            if (disposed) return;
+            controller = await module.InvokeAsync<IJSObjectReference>("createSuperMario", canvas, new
+            {
+                difficulty = Level,
+                reducedMotion = Layout?.ReduceMotion ?? false
+            }, callback);
+            appliedReduceMotion = Layout?.ReduceMotion ?? false;
+            loaded = true;
+            await Refocus();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
+        {
+            loadError = ex.Message;
+        }
+        finally
+        {
+            if (!disposed) await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    [JSInvokable]
+    public Task OnStateChanged(MarioGameState state)
+    {
+        if (disposed) return Task.CompletedTask;
+        if (state.Status == "playing" && !runStarted)
+        {
+            MarkStart();
+            runStarted = true;
+        }
+        else if (state.Status is "ready" or "won" or "lost")
+        {
+            runStarted = false;
+        }
+        status = state.Status;
+        score = state.Score;
+        coins = state.Coins;
+        lives = state.Lives;
+        time = state.Time;
+        progress = state.Progress;
+        message = state.Message;
+        laserWarning = state.LaserWarning;
+        laserActive = state.LaserActive;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnGameFinished(MarioGameResult result)
+    {
+        if (disposed || reported) return;
+        reported = true;
+        status = result.Result == "win" ? "won" : "lost";
+        score = result.Score;
+        await ReportAsync(result.Score, result.Result, result.Detail);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, preset.Par);
+
+    private async Task StartAsync()
+    {
+        if (controller is null) return;
+        await controller.InvokeVoidAsync("start");
+        await Refocus();
+    }
+
+    private async Task RestartAsync()
+    {
+        if (controller is null) return;
+        reported = false;
+        runStarted = false;
+        await controller.InvokeVoidAsync("restart", true);
+        await Refocus();
+    }
+
+    private async Task TogglePauseAsync()
+    {
+        if (controller is null) return;
+        await controller.InvokeVoidAsync("togglePause");
+        await Refocus();
+    }
+
+    private async Task SetInputAsync(string action, bool pressed)
+    {
+        if (controller is null) return;
+        await controller.InvokeVoidAsync("setInput", action, pressed);
+        await Refocus();
+    }
+
+    private async Task Refocus()
+    {
+        try { await canvas.FocusAsync(); }
+        catch (Exception) { }
+    }
+
+    private string FormatTime() => $"{time / 60}:{time % 60:D2}";
+    private string FormatProgress() => $"{progress:0.#}%";
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        if (controller is not null)
+        {
+            try { await controller.InvokeVoidAsync("destroy"); }
+            catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or InvalidOperationException) { }
+        }
+
+        if (module is not null)
+        {
+            try { await module.DisposeAsync(); }
+            catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException) { }
+        }
+
+        callback?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

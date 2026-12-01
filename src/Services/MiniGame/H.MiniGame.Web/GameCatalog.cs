@@ -51,6 +51,11 @@ public static class GameCatalog
             "左键翻开格子，右键插旗标记地雷。数字表示周围 8 格中的雷数；翻开所有非雷格即获胜。首次点击永远安全。",
             d => $"{MinesweeperGame.Preset(d).Rows}×{MinesweeperGame.Preset(d).Cols} 棋盘 · {MinesweeperGame.Preset(d).Mines} 雷"),
 
+        new("super-mario", "超级玛丽", "M", "冒险", GameDifficulty.Normal,
+            "原创像素风横版跳跃冒险，收集金币、躲避敌人并抵达城堡。",
+            "← → / A D 移动，空格 / ↑ / W 跳跃，按住 Shift 加速，P 暂停，R 重开。踩敌人、顶问号砖块并收集金币，在时间结束前抵达城堡；挑战档会出现红色虚线激光干扰。",
+            d => $"{SuperMarioGame.Preset(d).Lives} 条生命 · {SuperMarioGame.Preset(d).Time} 秒 · {(SuperMarioGame.Preset(d).Lasers ? "激光干扰" : "经典闯关")}"),
+
         new("tetris", "俄罗斯方块", "🧱", "经典", GameDifficulty.Hard,
             "旋转、平移下落方块，填满一行即可消除。",
             "← → 平移，↑ 旋转，↓ 加速下落，空格直接落底，P 暂停。每消除一行加分，方块堆到顶则结算。",

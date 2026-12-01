@@ -3,8 +3,23 @@
 @implements IDisposable
 
 <div class="mg-stage">
+    <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@(mineCount - flags)</span><span class="mg-stat-label">剩余雷</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@elapsed</span><span class="mg-stat-label">秒</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@opened/@(rows * cols - mineCount)</span><span class="mg-stat-label">已翻开</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
+        </div>
+        <div class="mg-controls">
+            <button class="h-btn @(flagMode ? "h-btn-primary" : "")" @onclick="@(() => flagMode = !flagMode)">
+                @(flagMode ? "🚩 插旗中" : "🚩 插旗")
+            </button>
+            <button class="h-btn h-btn-primary" @onclick="Restart">重新开局</button>
+        </div>
+    </div>
+
     <div class="mg-stage-main">
-        <div class="mg-board" style="--mg-cell:min(32px, calc((100dvh - 160px) / @rows));grid-template-columns:repeat(@cols, calc(var(--mg-cell) * var(--mg-scale)));gap:2px;">
+        <div class="mg-board mg-ms-board" style="grid-template-columns:repeat(@cols, minmax(0, 1fr));grid-template-rows:repeat(@rows, minmax(0, 1fr));width:min(100%, @(cols * 36)px, max(260px, calc(100dvh - 270px)));">
             @for (var r = 0; r < rows; r++)
             {
                 for (var c = 0; c < cols; c++)
@@ -26,24 +41,6 @@
                 @(won ? $"🎉 排雷成功！本局得分 {score}" : $"💥 踩到雷了，本局得分 {score}")
             </div>
         }
-    </div>
-
-    <div class="mg-stage-side">
-        <div class="mg-stats">
-            <div class="mg-stat"><span class="mg-stat-value">@(mineCount - flags)</span><span class="mg-stat-label">剩余雷</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@elapsed</span><span class="mg-stat-label">用时 / 秒</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@opened/@(rows * cols - mineCount)</span><span class="mg-stat-label">已翻开</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">本局得分</span></div>
-        </div>
-        <div class="mg-controls">
-            <button class="h-btn @(flagMode ? "h-btn-primary" : "")" @onclick="@(() => flagMode = !flagMode)">
-                @(flagMode ? "🚩 插旗中" : "🚩 插旗模式")
-            </button>
-            <button class="h-btn h-btn-primary" @onclick="Restart">重新开局</button>
-        </div>
-        <div class="mg-play-hint">
-            键位：左键翻开、右键插旗、双击已翻数字格「和弦」快速展开（周围旗数=数字时）；触屏先切「插旗模式」。当前 @rows×@cols / @mineCount 雷，首击永远安全。
-        </div>
     </div>
 </div>
 

@@ -2,6 +2,17 @@
 @inherits GameComponentBase
 
 <div class="mg-stage">
+    <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@Math.Min(roundIndex + 1, targets)/@targets</span><span class="mg-stat-label">目标</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@attempts/@maxAttempts</span><span class="mg-stat-label">本目标次数</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@totalScore</span><span class="mg-stat-label">总分</span></div>
+        </div>
+        <div class="mg-controls">
+            <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
+        </div>
+    </div>
+
     <div class="mg-stage-main">
         <div class="mg-guess-panel">
             <div class="mg-guess-range" role="img" aria-label="候选区间 @lo 到 @hi，共 @Candidates 个数">
@@ -61,20 +72,6 @@
                     </div>
                 }
             </div>
-        </div>
-    </div>
-
-    <div class="mg-stage-side">
-        <div class="mg-stats">
-            <div class="mg-stat"><span class="mg-stat-value">@Math.Min(roundIndex + 1, targets)/@targets</span><span class="mg-stat-label">目标</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@attempts/@maxAttempts</span><span class="mg-stat-label">本目标次数</span></div>
-            <div class="mg-stat"><span class="mg-stat-value">@totalScore</span><span class="mg-stat-label">总分</span></div>
-        </div>
-        <div class="mg-controls">
-            <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
-        </div>
-        <div class="mg-play-hint">
-            键位：输入后回车。每次提示大了 / 小了，候选区间实时收窄；每目标约 @maxAttempts 次（按 log₂ 范围给足），猜中越快分越高。
         </div>
     </div>
 </div>
