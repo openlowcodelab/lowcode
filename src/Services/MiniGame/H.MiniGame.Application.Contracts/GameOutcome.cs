@@ -27,7 +27,8 @@ public static class GameScoreCatalog
     {
         ["snake"] = new("贪吃蛇", 250, 500, 1000),
         ["minesweeper"] = new("扫雷", 290, 670, 1100),
-        ["super-mario"] = new("超级玛丽", 5000, 7000, 9000),
+        // 加入下蹲、管道密室、蘑菇 / 砖块 / 龟壳 / 旗杆加分后，同等水平的原始分整体抬高
+        ["super-mario"] = new("超级玛丽", 8000, 11000, 13000),
         ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000),
         ["doudizhu"] = new("斗地主", 200, 360, 600),
         ["racing"] = new("狂飙赛车", 3000, 5000, 8000),

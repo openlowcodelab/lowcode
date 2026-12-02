@@ -37,8 +37,8 @@ public static class GameCatalog
             d => $"{MinesweeperGame.Preset(d).Rows}×{MinesweeperGame.Preset(d).Cols} 棋盘 · {MinesweeperGame.Preset(d).Mines} 雷"),
 
         new("super-mario", "超级玛丽", "M", "冒险", GameDifficulty.Normal,
-            "原创像素风横版跳跃冒险，收集金币、躲避敌人并抵达城堡。",
-            "← → / A D 移动，空格 / ↑ / W 跳跃，按住 Shift 加速，P 暂停，R 重开。踩敌人、顶问号砖块并收集金币，在时间结束前抵达城堡；挑战档会出现红色虚线激光干扰。",
+            "原创像素风横版跳跃冒险，顶砖块拿蘑菇、钻管道探密室，抵达城堡。",
+            "← → / A D 移动，空格 / ↑ / W 跳跃，↓ / S 下蹲，按住 Shift 加速，P 暂停，R 重开。顶问号砖出金币、蘑菇与无敌星，大形态可顶碎砖块、受伤只缩小不掉命；踩栗子怪、踩乌龟出龟壳再踢飞连撞。带黑洞的管道顶部按住 ↓ 约半秒可进入金币密室，密室里的矮洞要按住 ↓ 下蹲才能钻过，出口管把你送回主场景前方。抓住终点旗杆后滑降进城堡结算。",
             d => $"{SuperMarioGame.Preset(d).Lives} 条生命 · {SuperMarioGame.Preset(d).Time} 秒 · {(SuperMarioGame.Preset(d).Lasers ? "激光干扰" : "经典闯关")}", Fullscreen: true),
 
         new("tetris", "俄罗斯方块", "🧱", "经典", GameDifficulty.Hard,

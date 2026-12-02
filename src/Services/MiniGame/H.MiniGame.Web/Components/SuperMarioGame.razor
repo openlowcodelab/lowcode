@@ -29,7 +29,7 @@
         <div class="mg-stage-main">
             <div class="mg-mario-frame">
                 <canvas width="960" height="540" tabindex="0" @ref="canvas"
-                        aria-label="超级玛丽游戏区。方向键或 WASD 移动，空格跳跃，Shift 加速，P 暂停，R 重开。"
+                        aria-label="超级玛丽游戏区。方向键或 WASD 移动，空格跳跃，S 或下箭头下蹲，Shift 加速，P 暂停，R 重开。站在带开口的绿色管道顶部按住下蹲可进入密室。"
                         @onclick="Refocus"></canvas>
 
                 @if (!string.IsNullOrEmpty(loadError))
@@ -59,7 +59,8 @@
                         <div class="mg-mario-dialog">
                             <span class="mg-mario-kicker">WORLD 1-1 · @Level</span>
                             <h3>向城堡出发</h3>
-                            <p>收集金币、踩扁敌人，在时间结束前抵达终点。</p>
+                            <p>顶问号砖块拿蘑菇变大，大形态能顶碎砖块；踩扁栗子怪、踢飞龟壳，在时间结束前抵达城堡。</p>
+                            <p>按住 <strong>↓ / S</strong> 下蹲，可钻过矮洞；站在带黑洞的管道顶部按住 <strong>↓ / S</strong> 约半秒，能进入管道另一头的金币密室。</p>
                             @if (HasLasers)
                             {
                                 <div class="mg-mario-warning">挑战档已启用红色虚线激光干扰，请留意橙色预警。</div>
@@ -130,6 +131,14 @@
                             @onpointerleave="@(() => SetInputAsync("run", false))"
                             @onpointerdown:preventDefault>加速</button>
                 </div>
+                <div class="mg-mario-touch-row">
+                    <button type="button" class="mg-mario-duck" aria-label="下蹲；站在带洞的管道顶部按住可进入管道" disabled="@(!loaded)"
+                            @onpointerdown="@(() => SetInputAsync("down", true))"
+                            @onpointerup="@(() => SetInputAsync("down", false))"
+                            @onpointercancel="@(() => SetInputAsync("down", false))"
+                            @onpointerleave="@(() => SetInputAsync("down", false))"
+                            @onpointerdown:preventDefault>下蹲 · 进管道</button>
+                </div>
             </div>
     </div>
 </div>
@@ -139,9 +148,9 @@
 
     public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
     {
-        GameDifficulty.Easy => new(5, 240, 215, 34, 7, 5000, false),
-        GameDifficulty.Hard => new(3, 150, 285, 76, 13, 9000, true),
-        _ => new(3, 180, 250, 50, 10, 7000, false)
+        GameDifficulty.Easy => new(5, 240, 215, 34, 7, 8000, false),
+        GameDifficulty.Hard => new(3, 150, 285, 76, 13, 13000, true),
+        _ => new(3, 180, 250, 50, 10, 11000, false)
     };
 
     public sealed class MarioGameState

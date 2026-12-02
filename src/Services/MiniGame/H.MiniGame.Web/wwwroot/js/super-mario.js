@@ -3,15 +3,148 @@ const HEIGHT = 540;
 const GROUND = 450;
 const WORLD_WIDTH = 6200;
 const FINISH_X = 5980;
+const CASTLE_X = 6050;
 const GRAVITY = 1750;
+const JUMP_V = -610;
+const PLAYER_W = 30;
+
+// 站立 / 下蹲两套碰撞高度：大马里奥下蹲后刚好能钻进密室的 52px 矮洞
+const H_SMALL = 42;
+const H_SMALL_DUCK = 30;
+const H_BIG = 62;
+const H_BIG_DUCK = 40;
+const TUNNEL_CLEAR = 52;
 
 // 像素心（7×6 个「1」格），画布 HUD 用它表示剩余生命
 const HEART = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"];
+
+// 连续踩踏 / 无敌冲撞的分数阶梯，超过 8 段给 1UP（原作同款）
+const STOMP_SCORES = [100, 200, 400, 800, 1000, 2000, 4000, 8000];
 
 const PRESETS = {
     "简单": { lives: 5, time: 240, speed: 215, enemySpeed: 34, enemyCount: 7, lasers: false },
     "中等": { lives: 3, time: 180, speed: 250, enemySpeed: 50, enemyCount: 10, lasers: false },
     "挑战": { lives: 3, time: 150, speed: 285, enemySpeed: 76, enemyCount: 13, lasers: true }
+};
+
+const GROUND_SEGMENTS = [
+    [0, 1100], [1220, 900], [2240, 950], [3310, 900], [4330, 1050], [5500, 700]
+];
+
+const PLATFORMS = [
+    [360, 350, 160], [620, 285, 120], [900, 340, 160],
+    [1350, 350, 200], [1630, 290, 120], [1930, 355, 160],
+    [2400, 340, 200], [2690, 280, 160], [2900, 350, 120],
+    [3470, 345, 200], [3760, 285, 120], [4020, 350, 160],
+    [4490, 340, 160], [4750, 275, 160], [5060, 350, 200],
+    [5650, 340, 160]
+];
+
+/**
+ * 管道。room 非空表示可按住 ↓ 进入的传送管，exitOf 表示某间密室的落点。
+ * 管口上方 62px 内不能有平台，否则大马里奥站不上去（管道顶是唯一的入口判定区）。
+ */
+const PIPES = [
+    { x: 700, y: 390 },
+    { x: 820, y: 372, room: "coin" },
+    { x: 1250, y: 372, exitOf: "coin" },
+    { x: 1840, y: 386 },
+    { x: 3040, y: 386, room: "vault" },
+    { x: 3330, y: 372, exitOf: "vault" },
+    { x: 4400, y: 390 },
+    { x: 5290, y: 386, room: "star" },
+    { x: 5540, y: 384, exitOf: "star" }
+];
+
+/** [x, y, kind, item] —— kind: question / brick / hidden；落在平台上方的块都留够了大马里奥的净空 */
+const BLOCKS = [
+    [420, 240, "question", "coin"],
+    [560, 290, "question", "mushroom"],
+    [670, 170, "question", "coin"],
+    [870, 220, "question", "coin"],
+    [1440, 240, "brick", null],
+    [1480, 240, "question", "coin"],
+    [1520, 240, "brick", null],
+    [1700, 180, "question", "coin"],
+    [2000, 240, "hidden", "oneup"],
+    [2460, 230, "question", "mushroom"],
+    [2730, 170, "question", "star"],
+    [3060, 240, "brick", null],
+    [3530, 230, "question", "coin"],
+    [3790, 170, "question", "mushroom"],
+    [3900, 290, "brick", null],
+    [3940, 290, "question", "coin"],
+    [4560, 230, "question", "coin"],
+    [4810, 165, "question", "star"],
+    [5120, 240, "question", "coin"],
+    [5710, 220, "question", "mushroom"]
+];
+
+/** [x, min, max, kind] —— kind: goomba / koopa；巡逻区间避开管道、深坑与阶梯 */
+const ENEMY_DEFS = [
+    [520, 430, 660, "goomba"],
+    [920, 900, 1000, "koopa"],
+    [1400, 1360, 1560, "goomba"],
+    [2000, 1930, 2080, "goomba"],
+    [2500, 2420, 2620, "koopa"],
+    [2900, 2820, 2995, "goomba"],
+    [3500, 3430, 3620, "goomba"],
+    [3950, 3900, 4015, "koopa"],
+    [4130, 4130, 4195, "koopa"],
+    [4560, 4480, 4660, "goomba"],
+    [4900, 4830, 5020, "goomba"],
+    [5200, 5140, 5250, "goomba"],
+    [5680, 5620, 5760, "goomba"]
+];
+
+// 终点前的四级台阶，原作 1-1 的经典收尾
+const STAIRS = [
+    [5820, 410], [5860, 370], [5900, 330], [5940, 290]
+];
+
+const LASER_PATHS = [
+    [280, 150, 650, 430], [600, 120, 980, 430], [940, 160, 1320, 430],
+    [1280, 110, 1660, 430], [1640, 150, 2020, 430], [2000, 120, 2380, 430],
+    [2380, 160, 2760, 430], [2760, 110, 3140, 430], [3140, 150, 3520, 430],
+    [3520, 120, 3900, 430], [3900, 160, 4280, 430], [4300, 110, 4680, 430],
+    [4680, 150, 5060, 430], [5060, 120, 5440, 430], [5440, 160, 5820, 430],
+    [5800, 110, 6160, 430]
+];
+
+/** 管道另一头的密室：只有金币 / 砖墙 / 无敌星三种奖励房，没有敌人 */
+const ROOMS = {
+    coin: {
+        label: "金币密室",
+        width: 1120,
+        tip: "按住 ↓ 下蹲，从矮洞里钻过去",
+        gate: { x: 600, w: 220 },
+        exitX: 980,
+        coinRows: [[180, 300, 6], [180, 252, 6], [640, 412, 4], [860, 320, 4]],
+        blocks: []
+    },
+    vault: {
+        label: "砖块密室",
+        width: 1120,
+        tip: "顶开砖块，里面藏着 1UP",
+        gate: { x: 620, w: 200 },
+        exitX: 960,
+        coinRows: [[200, 300, 5], [660, 412, 4]],
+        blocks: [
+            [240, 250, "brick", null],
+            [280, 250, "hidden", "oneup"],
+            [320, 250, "brick", null],
+            [880, 250, "question", "mushroom"]
+        ]
+    },
+    star: {
+        label: "星星密室",
+        width: 1040,
+        tip: "顶出无敌星，8 秒内横冲直撞",
+        gate: { x: 540, w: 200 },
+        exitX: 900,
+        coinRows: [[180, 300, 4], [760, 412, 3]],
+        blocks: [[300, 250, "question", "star"]]
+    }
 };
 
 export function createSuperMario(canvas, options, callback) {
@@ -29,59 +162,63 @@ export function createSuperMario(canvas, options, callback) {
     let camera = 0;
     let shake = 0;
     let solids = [];
-    let questionBlocks = [];
     let coinDefs = [];
-    let enemyDefs = [];
     let coins = [];
     let enemies = [];
+    let items = [];
     let lasers = [];
     let particles = [];
     let checkpointIndex = 0;
+    let inRoom = null;
+    let savedMain = null;
+    let mainProgressX = 0;
+    let warp = null;
+    let win = null;
+    let flagRise = 0;
     const checkpoints = [
         { x: 80, y: GROUND },
         { x: 2360, y: GROUND },
         { x: 4380, y: GROUND }
     ];
-    const input = { left: false, right: false, jump: false, run: false };
+    const input = { left: false, right: false, jump: false, run: false, down: false };
     let player;
     let game;
 
     const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    const worldRight = () => (inRoom ? inRoom.width : WORLD_WIDTH);
+    const clampCamera = (x) => Math.max(0, Math.min(worldRight() - WIDTH, x));
+    const addCoin = (x, y) => coinDefs.push({ x, y, w: 20, h: 28 });
+
+    function pushBlock(x, y, kind, item) {
+        const block = { x, y, w: 40, h: 40, type: kind, used: false, bump: 0, item: item || "coin" };
+        solids.push(block);
+        return block;
+    }
+
+    function pushPipe(x, y, opts) {
+        solids.push({
+            x, y, w: 66, h: GROUND - y, type: "pipe",
+            room: opts.room || null, exitOf: opts.exitOf || null
+        });
+    }
 
     function buildLevel() {
         solids = [];
-        questionBlocks = [];
         coinDefs = [];
-        enemyDefs = [];
+        enemies = [];
+        items = [];
         lasers = [];
 
-        const groundSegments = [
-            [0, 1100], [1220, 900], [2240, 950], [3310, 900], [4330, 1050], [5500, 700]
-        ];
-        for (const [x, w] of groundSegments) solids.push({ x, y: GROUND, w, h: 100, type: "ground" });
+        for (const [x, w] of GROUND_SEGMENTS) solids.push({ x, y: GROUND, w, h: 100, type: "ground" });
 
-        const platforms = [
-            [360, 350, 160], [620, 285, 120], [900, 340, 160],
-            [1350, 350, 200], [1630, 290, 120], [1930, 355, 160],
-            [2400, 340, 200], [2690, 280, 160], [2980, 350, 120],
-            [3470, 345, 200], [3760, 285, 120], [4020, 350, 160],
-            [4490, 340, 160], [4750, 275, 160], [5060, 350, 200],
-            [5650, 340, 160]
-        ];
-        for (const [x, y, w] of platforms) {
+        for (const [x, y, w] of PLATFORMS) {
             solids.push({ x, y, w, h: 26, type: "platform" });
-            for (let cx = x + 28; cx < x + w - 15; cx += 42) coinDefs.push({ x: cx, y: y - 32 });
+            for (let cx = x + 28; cx < x + w - 15; cx += 42) addCoin(cx, y - 32);
         }
 
-        for (const [x, y] of [[760, 390], [1810, 370], [2860, 390], [4210, 370], [5330, 390]]) {
-            solids.push({ x, y, w: 66, h: GROUND - y, type: "pipe" });
-        }
-
-        for (const [x, y] of [[420, 290], [640, 180], [940, 240], [1420, 290], [1660, 200], [2460, 240], [2730, 190], [3530, 245], [3790, 185], [4560, 240], [4810, 175], [5120, 250], [5710, 240]]) {
-            const block = { x, y, w: 40, h: 40, type: "question", used: false, bump: 0 };
-            solids.push(block);
-            questionBlocks.push(block);
-        }
+        for (const pipe of PIPES) pushPipe(pipe.x, pipe.y, pipe);
+        for (const [x, y, kind, item] of BLOCKS) pushBlock(x, y, kind, item);
+        for (const [x, y] of STAIRS) solids.push({ x, y, w: 40, h: GROUND - y, type: "stone" });
 
         for (let x = 170; x < FINISH_X - 100; x += 145) {
             const coin = { x: x - 10, y: 397, w: 20, h: 28 };
@@ -90,46 +227,78 @@ export function createSuperMario(canvas, options, callback) {
 
         for (const [start, end] of [[1100, 1220], [2120, 2240], [3190, 3310], [4210, 4330], [5380, 5500]]) {
             for (let i = 1; i <= 4; i++) {
-                coinDefs.push({ x: start + (end - start) * i / 5 - 10, y: 385 - Math.sin(i / 5 * Math.PI) * 52, w: 20, h: 28 });
+                coinDefs.push({
+                    x: start + (end - start) * i / 5 - 10,
+                    y: 385 - Math.sin(i / 5 * Math.PI) * 52,
+                    w: 20, h: 28
+                });
             }
         }
 
-        const enemyPositions = [
-            [520, 430, 710], [990, 930, 1060], [1480, 1370, 1600], [2050, 1960, 2080],
-            [2530, 2430, 2680], [3130, 3030, 3150], [3650, 3540, 3760], [4070, 3970, 4170],
-            [4610, 4510, 4730], [5160, 5050, 5270], [5720, 5600, 5830], [5900, 5840, 5970],
-            [880, 840, 900]
-        ];
-        for (const [x, min, max] of enemyPositions) {
-            enemyDefs.push({ x, y: GROUND - 28, w: 34, h: 28, min, max, dir: x % 2 === 0 ? -1 : 1 });
+        for (const [x, min, max, kind] of ENEMY_DEFS) {
+            const h = kind === "koopa" ? 44 : 28;
+            enemies.push({
+                x, y: GROUND - h, w: kind === "koopa" ? 32 : 34, h,
+                min, max, dir: x % 2 === 0 ? -1 : 1, rest: 0,
+                kind, state: "walk", timer: 0, alive: true
+            });
         }
 
-        const laserPaths = [
-            [280, 150, 650, 430], [600, 120, 980, 430], [940, 160, 1320, 430],
-            [1280, 110, 1660, 430], [1640, 150, 2020, 430], [2000, 120, 2380, 430],
-            [2380, 160, 2760, 430], [2760, 110, 3140, 430], [3140, 150, 3520, 430],
-            [3520, 120, 3900, 430], [3900, 160, 4280, 430], [4300, 110, 4680, 430],
-            [4680, 150, 5060, 430], [5060, 120, 5440, 430], [5440, 160, 5820, 430],
-            [5800, 110, 6160, 430]
-        ];
-        lasers = laserPaths.map((p, i) => ({ x1: p[0], y1: p[1], x2: p[2], y2: p[3], offset: i * 0.37 }));
+        enemies = enemies.slice(0, preset.enemyCount).map(e => ({ ...e }));
+        lasers = LASER_PATHS.map((p, i) => ({ x1: p[0], y1: p[1], x2: p[2], y2: p[3], offset: i * 0.37 }));
+    }
+
+    function buildRoom(id) {
+        const spec = ROOMS[id];
+        inRoom = { id, label: spec.label, width: spec.width, tip: spec.tip };
+        solids = [];
+        coins = [];
+        enemies = [];
+        items = [];
+
+        solids.push({ x: -80, y: GROUND, w: spec.width + 160, h: 100, type: "ground" });
+        solids.push({ x: 0, y: 110, w: spec.width, h: 80, type: "stone" });
+        solids.push({ x: -80, y: 110, w: 80, h: GROUND - 110, type: "stone" });
+        solids.push({ x: spec.width, y: 110, w: 80, h: GROUND - 110, type: "stone" });
+        // 封顶的石门：只留下 TUNNEL_CLEAR 高的矮洞，大马里奥必须下蹲
+        solids.push({
+            x: spec.gate.x, y: 190, w: spec.gate.w,
+            h: GROUND - TUNNEL_CLEAR - 190, type: "stone"
+        });
+
+        solids.push({ x: 60, y: 390, w: 66, h: GROUND - 390, type: "pipe", room: null, exitOf: null, arrival: true });
+        solids.push({ x: spec.exitX, y: 390, w: 66, h: GROUND - 390, type: "pipe", room: "back", exitOf: null });
+
+        for (const [x, y, kind, item] of spec.blocks) pushBlock(x, y, kind, item);
+        for (const [startX, y, count] of spec.coinRows) {
+            for (let i = 0; i < count; i++) addCoin(startX + i * 45, y);
+        }
+        coins = coinDefs.map(c => ({ ...c, collected: false }));
+        coinDefs = [];
     }
 
     function respawn() {
         const point = checkpoints[checkpointIndex];
         player = {
-            x: point.x, y: point.y - 42, w: 30, h: 42,
+            x: point.x, y: point.y - H_SMALL, w: PLAYER_W, h: H_SMALL,
             vx: 0, vy: 0, grounded: true, facing: 1,
-            coyote: 0.1, jumpBuffer: 0, invincible: 0
+            coyote: 0.1, jumpBuffer: 0, invincible: 0,
+            big: false, ducking: false, star: 0, groundSolid: null, pipeHold: 0, hidden: false
         };
-        camera = Math.max(0, Math.min(WORLD_WIDTH - WIDTH, player.x - 280));
+        camera = clampCamera(player.x - 280);
     }
 
     function reset(startNow) {
+        inRoom = null;
+        savedMain = null;
+        warp = null;
+        win = null;
+        flagRise = 0;
+        mainProgressX = 0;
+        checkpointIndex = 0;
         buildLevel();
         coins = coinDefs.map(c => ({ ...c, collected: false }));
-        enemies = enemyDefs.slice(0, preset.enemyCount).map(e => ({ ...e, alive: true }));
-        checkpointIndex = 0;
+        coinDefs = [];
         particles = [];
         shake = 0;
         visualTime = 0;
@@ -144,6 +313,7 @@ export function createSuperMario(canvas, options, callback) {
             time: preset.time,
             elapsed: 0,
             defeated: 0,
+            combo: 0,
             message: "",
             messageTime: 0
         };
@@ -155,6 +325,7 @@ export function createSuperMario(canvas, options, callback) {
         input.right = false;
         input.jump = false;
         input.run = false;
+        input.down = false;
     }
 
     function showMessage(text, seconds = 2) {
@@ -198,6 +369,61 @@ export function createSuperMario(canvas, options, callback) {
     function pulse(action) {
         setInput(action, true);
         window.setTimeout(() => setInput(action, false), 140);
+    }
+
+    /** 碰撞盒高度切换：以下沿为锚点，头顶被挡住就保持原样（钻洞后站着起不来） */
+    function targetHeight() {
+        if (player.ducking) return player.big ? H_BIG_DUCK : H_SMALL_DUCK;
+        return player.big ? H_BIG : H_SMALL;
+    }
+
+    function applyStature() {
+        const want = targetHeight();
+        if (want === player.h) return true;
+        const bottom = player.y + player.h;
+        const previousH = player.h;
+        player.h = want;
+        player.y = bottom - want;
+        if (solids.some(s => overlap(player, s))) {
+            player.h = previousH;
+            player.y = bottom - previousH;
+            return false;
+        }
+        return true;
+    }
+
+    function requestDuck(on) {
+        if (player.ducking === on) return;
+        const previous = player.ducking;
+        player.ducking = on;
+        if (!applyStature()) player.ducking = previous;
+    }
+
+    function becomeBig() {
+        const bottom = player.y + player.h;
+        player.big = true;
+        if (!applyStature()) {
+            player.big = false;
+            player.y = bottom - player.h;
+            game.score += 1000;
+            showMessage("头顶被挡住，先拿到 1000 分", 2);
+            return;
+        }
+        game.score += 1000;
+        showMessage("超级形态！可以钻矮洞、顶碎砖块", 2.4);
+        shake = reducedMotion ? 0 : 0.18;
+        addParticles(player.x + 15, player.y + player.h / 2, "#ff8f6b", 16, 200);
+    }
+
+    function shrink() {
+        if (!player.big) return false;
+        player.big = false;
+        requestDuck(false);
+        applyStature();
+        player.invincible = 2.4;
+        showMessage("缩小了，小心再来一下", 2);
+        addParticles(player.x + 15, player.y + player.h / 2, "#ff6b5f", 14, 210);
+        return true;
     }
 
     function laserPhase(laser) {
@@ -263,13 +489,16 @@ export function createSuperMario(canvas, options, callback) {
     function finish(won) {
         if (game.status !== "playing") return;
         game.status = won ? "won" : "lost";
+        warp = null;
+        win = null;
         clearInput();
+        const progress = Math.min(100, Math.round(progressX() / FINISH_X * 100));
         if (won) {
             game.score += 2000 + Math.floor(game.time) * 10 + game.lives * 200;
             addParticles(player.x + 15, player.y, "#ffd83d", 70, 330);
             addParticles(player.x + 15, player.y, "#4cd97b", 45, 280);
         }
-        const detail = `金币 ${game.coins} · 击败 ${game.defeated} · 进度 ${Math.min(100, Math.round(player.x / FINISH_X * 100))}%`;
+        const detail = `金币 ${game.coins} · 击败 ${game.defeated} · 进度 ${progress}%`;
         pushState(true);
         Promise.resolve(callback.invokeMethodAsync("OnGameFinished", {
             Score: game.score,
@@ -279,10 +508,19 @@ export function createSuperMario(canvas, options, callback) {
         })).catch(() => {});
     }
 
+    function progressX() {
+        return inRoom ? mainProgressX : player.x;
+    }
+
     function damage() {
-        if (player.invincible > 0 || game.status !== "playing") return;
+        if (player.invincible > 0 || player.star > 0 || game.status !== "playing") return;
+        if (shrink()) {
+            pushState(true);
+            return;
+        }
         game.lives--;
         player.invincible = 2.2;
+        player.star = 0;
         shake = reducedMotion ? 0 : 0.32;
         addParticles(player.x + 15, player.y + 20, "#ff6b5f", 12, 190);
         if (game.lives <= 0) {
@@ -294,100 +532,415 @@ export function createSuperMario(canvas, options, callback) {
         pushState(true);
     }
 
+    /** 连踩加分：100 → 200 → 400 …→ 8000，再多踩一段给 1UP（原作同款） */
+    function awardStomp() {
+        if (game.combo >= STOMP_SCORES.length) {
+            game.combo = 0;
+            grantLife("连续踩踏，额外生命！");
+            return;
+        }
+        game.score += STOMP_SCORES[game.combo];
+        game.combo++;
+    }
+
+    function grantLife(text) {
+        game.lives++;
+        showMessage(text, 2.4);
+        addParticles(player.x + 15, player.y, "#4cd97b", 16, 220);
+    }
+
     function collectCoin(coin) {
         coin.collected = true;
         game.coins++;
         game.score += 100;
         addParticles(coin.x + 10, coin.y + 12, "#ffd83d", 7, 130);
-    }
-
-    function hitQuestion(block) {
-        if (block.used) return;
-        block.used = true;
-        block.bump = 0.2;
-        game.coins++;
-        game.score += 100;
-        addParticles(block.x + 20, block.y, "#ffd83d", 9, 160);
-    }
-
-    function updatePlayer(dt) {
-        player.invincible = Math.max(0, player.invincible - dt);
-        player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
-        player.coyote = player.grounded ? 0.1 : Math.max(0, player.coyote - dt);
-
-        if (player.jumpBuffer > 0 && player.coyote > 0) {
-            player.vy = -610;
-            player.grounded = false;
-            player.coyote = 0;
-            player.jumpBuffer = 0;
-            addParticles(player.x + 15, player.y + 42, "#e8d7b5", 4, 65);
+        if (game.coins >= 100) {
+            game.coins -= 100;
+            grantLife("集满 100 枚金币，额外生命！");
         }
+    }
 
+    function hitBlock(block) {
+        if (block.bump > 0 || block.used) return;
+        block.bump = 0.2;
+        block.used = true;
+        // 隐藏砖顶开才显形，里面必定是 1UP
+        if (block.type === "hidden") {
+            block.type = "question";
+            block.item = "oneup";
+            showMessage("发现了隐藏砖", 2);
+        }
+        if (block.item === "coin") {
+            collectCoin({ x: block.x + 10, y: block.y - 26, w: 20, h: 28, collected: false });
+            return;
+        }
+        spawnItem(block.item, block);
+    }
+
+    function breakBrick(block) {
+        block.broken = true;
+        const at = solids.indexOf(block);
+        if (at >= 0) solids.splice(at, 1);
+        game.score += 50;
+        const color = inRoom ? "#6f7fae" : "#c07a41";
+        for (let i = 0; i < 4; i++) {
+            particles.push({
+                x: block.x + (i % 2) * 22, y: block.y + (i < 2 ? 0 : 18),
+                vx: (i % 2 === 0 ? -1 : 1) * (90 + Math.random() * 60),
+                vy: -260 - Math.random() * 90,
+                life: 0.8, maxLife: 0.85, color, size: 9
+            });
+        }
+    }
+
+    function spawnItem(type, block) {
+        items.push({
+            type, x: block.x + 5, y: block.y, w: 30, h: 30,
+            vx: type === "star" ? 130 : 90,
+            vy: 0, emerge: 0.34, gone: false
+        });
+    }
+
+    function updateItems(dt) {
+        for (const it of items) {
+            if (it.emerge > 0) {
+                it.emerge -= dt;
+                it.y -= 90 * dt;
+                continue;
+            }
+            it.x += it.vx * dt;
+            for (const s of solids) {
+                if (!overlap(it, s)) continue;
+                it.x = it.vx > 0 ? s.x - it.w : s.x + s.w;
+                it.vx = -it.vx;
+            }
+            const previousBottom = it.y + it.h;
+            it.vy = Math.min(880, it.vy + GRAVITY * dt);
+            it.y += it.vy * dt;
+            for (const s of solids) {
+                if (!overlap(it, s)) continue;
+                if (it.vy >= 0 && previousBottom <= s.y + 8) {
+                    it.y = s.y - it.h;
+                    it.vy = it.type === "star" ? -430 : 0;
+                } else if (it.vy < 0) {
+                    it.y = s.y + s.h;
+                    it.vy = 0;
+                }
+            }
+            if (it.y > HEIGHT + 60) it.gone = true;
+            if (overlap(player, it)) takeItem(it);
+        }
+        items = items.filter(i => !i.gone);
+    }
+
+    function takeItem(it) {
+        it.gone = true;
+        if (it.type === "mushroom") {
+            if (player.big) {
+                game.score += 1000;
+                showMessage("已是超级形态，蘑菇折算 1000 分", 2);
+            } else {
+                becomeBig();
+            }
+        } else if (it.type === "star") {
+            player.star = 8;
+            player.invincible = 0;
+            game.score += 1000;
+            showMessage("无敌星！横冲直撞 8 秒", 2.4);
+        } else if (it.type === "oneup") {
+            grantLife("找到 1UP 蘑菇，生命 +1");
+        }
+    }
+
+    function updateHorizontal(dt) {
         const direction = Number(input.right) - Number(input.left);
-        const maxSpeed = preset.speed * (input.run ? 1.24 : 1);
+        const maxSpeed = preset.speed * (input.run ? 1.24 : 1) * (player.ducking ? 0.34 : 1);
         const targetSpeed = direction * maxSpeed;
         const acceleration = player.grounded ? 1650 : 1150;
         if (direction !== 0) {
             player.vx += Math.sign(targetSpeed - player.vx) * Math.min(Math.abs(targetSpeed - player.vx), acceleration * dt);
             player.facing = direction;
         } else {
-            const friction = (player.grounded ? 1900 : 260) * dt;
+            const friction = (player.grounded ? (player.ducking ? 2400 : 1900) : 260) * dt;
             player.vx = Math.abs(player.vx) <= friction ? 0 : player.vx - Math.sign(player.vx) * friction;
         }
+    }
 
+    /**
+     * 横向推进后按「位移最小」的阻挡面收口；用绝对坐标，已经嵌进墙体时也能被推回来。
+     * 判定盒上下各内缩 2px：站在管顶/平台上时重力会让人每帧下沉不到 1px，
+     * 直接用实体盒会把人当成撞墙横向推出去，结果就是按住方向键时永远站不住管道。
+     */
+    function resolveHorizontal(dt) {
         player.x += player.vx * dt;
-        for (const solid of solids) {
-            if (!overlap(player, solid)) continue;
-            if (player.vx > 0) player.x = solid.x - player.w;
-            else if (player.vx < 0) player.x = solid.x + solid.w;
+        const probe = { x: player.x, y: player.y + 2, w: player.w, h: player.h - 4 };
+        let blocked = null;
+        for (const s of solids) {
+            if (!overlap(probe, s)) continue;
+            if (player.vx > 0) {
+                const nx = s.x - player.w;
+                if (blocked === null || nx > blocked) blocked = nx;
+            } else if (player.vx < 0) {
+                const nx = s.x + s.w;
+                if (blocked === null || nx < blocked) blocked = nx;
+            }
+        }
+        if (blocked !== null) {
+            player.x = blocked;
             player.vx = 0;
         }
-        player.x = Math.max(0, Math.min(WORLD_WIDTH - player.w, player.x));
+        player.x = Math.max(0, Math.min(worldRight() - player.w, player.x));
+    }
 
-        const previousY = player.y;
+    function resolveVertical(dt) {
         const previousBottom = player.y + player.h;
         player.vy = Math.min(900, player.vy + GRAVITY * dt);
         player.y += player.vy * dt;
         player.grounded = false;
-        for (const solid of solids) {
-            if (!overlap(player, solid)) continue;
-            if (player.vy >= 0 && previousBottom <= solid.y + 9) {
-                player.y = solid.y - player.h;
+        player.groundSolid = null;
+
+        if (player.vy >= 0) {
+            let best = null;
+            for (const s of solids) {
+                if (!overlap(player, s) || previousBottom > s.y + 9) continue;
+                if (best === null || s.y < best.y) best = s;
+            }
+            if (best) {
+                player.y = best.y - player.h;
                 player.vy = 0;
                 player.grounded = true;
-            } else if (player.vy < 0 && previousY >= solid.y + solid.h - 9) {
-                player.y = solid.y + solid.h;
-                player.vy = 0;
-                if (solid.type === "question") hitQuestion(solid);
+                player.groundSolid = best;
             }
+            return;
         }
 
+        let best = null;
+        for (const s of solids) {
+            if (!overlap(player, s)) continue;
+            if (best === null || s.y + s.h > best.y + best.h) best = s;
+        }
+        if (!best) return;
+        player.y = best.y + best.h;
+        player.vy = 0;
+        if (best.type === "question" || best.type === "hidden") hitBlock(best);
+        else if (best.type === "brick") {
+            if (player.big) breakBrick(best);
+            else best.bump = 0.2;
+        } else best.bump = 0.16;
+    }
+
+    function tryEnterPipe(dt) {
+        const pipe = player.groundSolid;
+        const centered = pipe && Math.abs(player.x + player.w / 2 - (pipe.x + pipe.w / 2)) <= 18;
+        if (!pipe || !pipe.room || !input.down || !player.grounded || !centered) {
+            player.pipeHold = 0;
+            return false;
+        }
+        player.pipeHold += dt;
+        if (player.pipeHold < 0.42) return false;
+        requestDuck(false);
+        warp = { phase: "sink", t: 0, pipe, speed: (player.h + 22) / 0.42 };
+        clearInput();
+        return true;
+    }
+
+    function swapWarpWorld() {
+        const dest = warp.pipe.room === "back" ? exitRoom() : enterRoom(warp.pipe.room);
+        warp.pipe = dest;
+        warp.phase = "raise";
+        warp.t = 0;
+        warp.speed = (player.h + 12) / 0.4;
+        player.x = dest.x + dest.w / 2 - player.w / 2;
+        player.y = dest.y + 12;
+        player.vx = 0;
+        player.vy = 0;
+        player.grounded = false;
+        player.groundSolid = null;
+    }
+
+    /** 进密室：把主场景整套实体收起来，出来时原样还回去 */
+    function enterRoom(id) {
+        savedMain = { solids, coins, enemies, items, checkpointIndex };
+        buildRoom(id);
+        showMessage(`${inRoom.label} · ${inRoom.tip}`, 3.4);
+        return solids.find(s => s.arrival);
+    }
+
+    function exitRoom() {
+        const main = savedMain;
+        const id = inRoom.id;
+        solids = main.solids;
+        coins = main.coins;
+        enemies = main.enemies;
+        items = main.items;
+        checkpointIndex = main.checkpointIndex;
+        inRoom = null;
+        savedMain = null;
+        const back = solids.find(s => s.exitOf === id);
+        mainProgressX = Math.max(mainProgressX, back.x);
+        addParticles(back.x + 33, back.y - 10, "#9fe0b0", 12, 160);
+        showMessage("从管道钻回地面，继续前进", 2.4);
+        return back;
+    }
+
+    function updateWarp(dt) {
+        warp.t += dt;
+        if (warp.phase === "sink") {
+            player.y += warp.speed * dt;
+            if (warp.t >= 0.42) {
+                warp.phase = "wipe";
+                warp.t = 0;
+            }
+            return;
+        }
+        if (warp.phase === "wipe") {
+            if (warp.t >= 0.22) swapWarpWorld();
+            return;
+        }
+        player.y -= warp.speed * dt;
+        const top = warp.pipe.y - player.h;
+        if (player.y <= top) {
+            player.y = top;
+            player.grounded = true;
+            player.groundSolid = warp.pipe;
+            warp = null;
+        }
+    }
+
+    function updatePlayer(dt) {
+        player.invincible = Math.max(0, player.invincible - dt);
+        player.star = Math.max(0, player.star - dt);
+        player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+        player.coyote = player.grounded ? 0.1 : Math.max(0, player.coyote - dt);
+
+        requestDuck(input.down && player.grounded);
+
+        if (player.jumpBuffer > 0 && player.coyote > 0 && !player.ducking) {
+            player.vy = JUMP_V;
+            player.grounded = false;
+            player.groundSolid = null;
+            player.coyote = 0;
+            player.jumpBuffer = 0;
+            addParticles(player.x + 15, player.y + player.h, "#e8d7b5", 4, 65);
+        }
+
+        updateHorizontal(dt);
+        resolveHorizontal(dt);
+        resolveVertical(dt);
+        if (!inRoom && player.x > mainProgressX) mainProgressX = player.x;
+
+        if (tryEnterPipe(dt)) return;
         if (player.y > HEIGHT + 70) damage();
     }
 
     function updateEnemies(dt) {
         for (const enemy of enemies) {
             if (!enemy.alive) continue;
-            enemy.x += enemy.dir * preset.enemySpeed * dt;
-            if (enemy.x <= enemy.min) {
-                enemy.x = enemy.min;
-                enemy.dir = 1;
-            } else if (enemy.x >= enemy.max) {
-                enemy.x = enemy.max;
-                enemy.dir = -1;
+            if (enemy.state === "squash") {
+                enemy.timer -= dt;
+                if (enemy.timer <= 0) enemy.alive = false;
+                continue;
+            }
+            const speed = enemy.state === "slide" ? 430 : preset.enemySpeed;
+            enemy.x += enemy.dir * speed * dt;
+            if (enemy.state === "slide") {
+                for (const s of solids) {
+                    if (!overlap(enemy, s)) continue;
+                    enemy.x = enemy.dir > 0 ? s.x - enemy.w : s.x + s.w;
+                    enemy.dir = -enemy.dir;
+                    shake = reducedMotion ? 0 : Math.max(shake, 0.1);
+                }
+                for (const other of enemies) {
+                    if (other === enemy || !other.alive || other.state === "squash") continue;
+                    if (!overlap(enemy, other)) continue;
+                    killEnemy(other);
+                }
+            } else {
+                if (enemy.x <= enemy.min) {
+                    enemy.x = enemy.min;
+                    enemy.dir = 1;
+                } else if (enemy.x >= enemy.max) {
+                    enemy.x = enemy.max;
+                    enemy.dir = -1;
+                }
+            }
+            if (enemy.rest > 0) enemy.rest -= dt;
+            if (enemy.state === "shell") {
+                enemy.timer += dt;
+                if (enemy.timer > 5) reviveKoopa(enemy);
             }
             if (!overlap(player, enemy)) continue;
-            if (player.vy > 60 && player.y + player.h - player.vy * dt <= enemy.y + 13) {
-                enemy.alive = false;
-                player.y = enemy.y - player.h;
-                player.vy = -390;
-                game.defeated++;
-                game.score += 250;
-                addParticles(enemy.x + 17, enemy.y + 12, "#9a5b35", 10, 150);
-            } else {
-                damage();
-            }
+            handleEnemyTouch(enemy, dt);
         }
+    }
+
+    function reviveKoopa(enemy) {
+        enemy.state = "walk";
+        enemy.h = 44;
+        enemy.y = GROUND - enemy.h;
+        enemy.timer = 0;
+    }
+
+    function shellify(enemy) {
+        enemy.state = "shell";
+        enemy.timer = 0;
+        enemy.rest = 0.6;
+        enemy.h = 24;
+        enemy.y = GROUND - enemy.h;
+    }
+
+    function handleEnemyTouch(enemy, dt) {
+        if (player.star > 0) {
+            killEnemy(enemy);
+            return;
+        }
+        const falling = player.vy > 60;
+        const cameFromAbove = falling && player.y + player.h - player.vy * dt <= enemy.y + 14;
+        if (!cameFromAbove) {
+            if (enemy.state === "shell" && enemy.rest <= 0) kickShell(enemy);
+            else if (enemy.state !== "shell") damage();
+            return;
+        }
+        player.y = enemy.y - player.h;
+        if (enemy.kind === "goomba") {
+            enemy.state = "squash";
+            enemy.timer = 0.36;
+            player.vy = -390;
+            game.defeated++;
+            awardStomp();
+            addParticles(enemy.x + 17, enemy.y + 12, "#9a5b35", 10, 150);
+            return;
+        }
+        if (enemy.state === "walk") {
+            shellify(enemy);
+            player.vy = -390;
+            game.defeated++;
+            awardStomp();
+            addParticles(enemy.x + 16, enemy.y + 10, "#4cd97b", 9, 150);
+            showMessage("踩出龟壳，再碰一下就踢飞", 2.2);
+        } else {
+            shellify(enemy);
+            player.vy = -240;
+        }
+    }
+
+    function kickShell(enemy) {
+        enemy.state = "slide";
+        enemy.timer = 0;
+        enemy.dir = player.x + player.w / 2 < enemy.x + enemy.w / 2 ? 1 : -1;
+        player.invincible = Math.max(player.invincible, 0.3);
+        game.score += 400;
+        addParticles(enemy.x + 12, enemy.y + 10, "#8ce0a0", 8, 200);
+        showMessage("龟壳发射！", 1.4);
+    }
+
+    function killEnemy(enemy) {
+        if (enemy.state === "squash") return;
+        enemy.state = "squash";
+        enemy.timer = 0.3;
+        game.defeated++;
+        awardStomp();
+        addParticles(enemy.x + enemy.w / 2, enemy.y + 10, "#ffd83d", 12, 220);
     }
 
     function updateCoins() {
@@ -397,7 +950,7 @@ export function createSuperMario(canvas, options, callback) {
     }
 
     function updateLasers() {
-        if (!preset.lasers || player.invincible > 0) return;
+        if (!preset.lasers || inRoom || player.invincible > 0 || player.star > 0) return;
         for (const laser of lasers) {
             if (laserState(laser) !== "active") continue;
             if (segmentHitsRect(laser.x1, laser.y1, laser.x2, laser.y2, player)) {
@@ -407,26 +960,99 @@ export function createSuperMario(canvas, options, callback) {
         }
     }
 
+    function startWin() {
+        const top = GROUND - 210;
+        const bottom = GROUND - player.h;
+        const ratio = 1 - Math.min(1, Math.max(0, (player.y - top) / Math.max(1, bottom - top)));
+        game.score += 500 + Math.round(ratio * 4500);
+        win = { phase: "pole", t: 0, bottom, slideFrom: Math.max(top, player.y) };
+        player.x = FINISH_X - player.w + 10;
+        player.vx = 0;
+        player.vy = 0;
+        player.ducking = false;
+        applyStature();
+        flagRise = 0;
+        clearInput();
+        showMessage("抓住旗杆！", 1.6);
+    }
+
+    function updateWin(dt) {
+        if (win.phase === "pole") {
+            player.y = Math.min(win.bottom, player.y + 250 * dt);
+            flagRise = Math.min(1, (player.y - win.slideFrom) / Math.max(1, win.bottom - win.slideFrom));
+            if (player.y >= win.bottom) {
+                win.phase = "hop";
+                win.t = 0;
+                addParticles(player.x + 15, GROUND, "#e8d7b5", 8, 120);
+            }
+            return;
+        }
+        if (win.phase === "hop") {
+            win.t += dt;
+            if (win.t >= 0.26) {
+                win.phase = "walk";
+                player.facing = 1;
+            }
+            return;
+        }
+        if (win.phase === "walk") {
+            player.y = GROUND - player.h;
+            player.grounded = true;
+            player.vx = 150;
+            player.x += player.vx * dt;
+            if (player.x >= CASTLE_X + 46) {
+                win.phase = "door";
+                win.t = 0;
+                player.hidden = true;
+                addParticles(CASTLE_X + 60, GROUND - 40, "#ffd83d", 20, 240);
+            }
+            return;
+        }
+        win.t += dt;
+        if (win.t >= 0.9) finish(true);
+    }
+
     function update(dt) {
         game.elapsed += dt;
-        game.time = Math.max(0, game.time - dt);
-        if (game.time <= 0) {
-            finish(false);
-            return;
+        if (!win) {
+            game.time = Math.max(0, game.time - dt);
+            if (game.time <= 0) {
+                finish(false);
+                return;
+            }
         }
         if (game.messageTime > 0) {
             game.messageTime -= dt;
             if (game.messageTime <= 0) game.message = "";
         }
-        for (const block of questionBlocks) block.bump = Math.max(0, block.bump - dt);
+        for (const solid of solids) if (solid.bump > 0) solid.bump = Math.max(0, solid.bump - dt);
+
+        if (warp) {
+            updateWarp(dt);
+            followCamera(dt);
+            return;
+        }
+
+        if (win) {
+            updateWin(dt);
+            followCamera(dt);
+            return;
+        }
 
         updatePlayer(dt);
         if (game.status !== "playing") return;
         updateEnemies(dt);
         if (game.status !== "playing") return;
         updateCoins();
+        updateItems(dt);
         updateLasers();
         if (game.status !== "playing") return;
+
+        if (player.grounded) game.combo = 0;
+        if (inRoom) {
+            followCamera(dt);
+            return;
+        }
 
         for (let i = checkpointIndex + 1; i < checkpoints.length; i++) {
             if (player.x < checkpoints[i].x) continue;
@@ -436,14 +1062,25 @@ export function createSuperMario(canvas, options, callback) {
             addParticles(checkpoints[i].x + 10, checkpoints[i].y - 70, "#4cd97b", 14, 170);
             break;
         }
+        if (player.x + player.w >= FINISH_X) startWin();
 
-        if (player.x >= FINISH_X) finish(true);
-        const targetCamera = Math.max(0, Math.min(WORLD_WIDTH - WIDTH, player.x - 285));
+        followCamera(dt);
+    }
+
+    function followCamera(dt) {
+        const targetCamera = clampCamera(player.x - 285);
         camera += (targetCamera - camera) * Math.min(1, dt * 8);
         shake = Math.max(0, shake - dt);
     }
 
     function drawBackground() {
+        if (inRoom) {
+            ctx.fillStyle = "#10203c";
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+            ctx.fillStyle = "rgba(255, 255, 255, .04)";
+            for (let y = 0; y < HEIGHT; y += 40) ctx.fillRect(0, y, WIDTH, 2);
+            return;
+        }
         ctx.fillStyle = "#68b8ff";
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
         ctx.fillStyle = "#91d0ff";
@@ -481,6 +1118,19 @@ export function createSuperMario(canvas, options, callback) {
     }
 
     function drawGround(solid) {
+        if (inRoom) {
+            ctx.fillStyle = "#2b4a86";
+            ctx.fillRect(solid.x, solid.y, solid.w, solid.h);
+            ctx.fillStyle = "#4a6fbd";
+            ctx.fillRect(solid.x, solid.y, solid.w, 8);
+            ctx.fillStyle = "#1d3566";
+            for (let y = solid.y + 8; y < solid.y + solid.h; y += 32) {
+                ctx.fillRect(solid.x, y, solid.w, 3);
+                const offset = ((y - solid.y) / 32) % 2 === 0 ? 0 : 20;
+                for (let x = solid.x - offset; x < solid.x + solid.w; x += 40) ctx.fillRect(x, y, 3, 32);
+            }
+            return;
+        }
         ctx.fillStyle = "#a85e32";
         ctx.fillRect(solid.x, solid.y, solid.w, solid.h);
         ctx.fillStyle = "#e5a05a";
@@ -495,6 +1145,16 @@ export function createSuperMario(canvas, options, callback) {
         for (let x = solid.x + 8; x < solid.x + solid.w; x += 40) ctx.fillRect(x, solid.y + 13, 22, 5);
     }
 
+    function drawStone(solid) {
+        ctx.fillStyle = inRoom ? "#26406f" : "#8b7f9c";
+        ctx.fillRect(solid.x, solid.y, solid.w, solid.h);
+        ctx.fillStyle = inRoom ? "#3d5f9c" : "#b0a4c2";
+        ctx.fillRect(solid.x, solid.y, solid.w, 6);
+        ctx.fillStyle = inRoom ? "#16294c" : "#6a5f79";
+        for (let y = solid.y + 14; y < solid.y + solid.h; y += 28) ctx.fillRect(solid.x, y, solid.w, 3);
+        for (let x = solid.x + 20; x < solid.x + solid.w; x += 40) ctx.fillRect(x, solid.y, 3, solid.h);
+    }
+
     function drawPlatform(solid) {
         ctx.fillStyle = "#8f492b";
         ctx.fillRect(solid.x, solid.y, solid.w, solid.h);
@@ -506,6 +1166,7 @@ export function createSuperMario(canvas, options, callback) {
     }
 
     function drawPipe(solid) {
+        const open = Boolean(solid.room);
         ctx.fillStyle = "#237a38";
         ctx.fillRect(solid.x + 6, solid.y + 20, solid.w - 12, solid.h - 20);
         ctx.fillStyle = "#43b74e";
@@ -518,9 +1179,62 @@ export function createSuperMario(canvas, options, callback) {
         ctx.fillRect(solid.x + 4, solid.y + 4, solid.w - 8, 16);
         ctx.fillStyle = "#91e77b";
         ctx.fillRect(solid.x + 9, solid.y + 5, 10, 14);
+        if (open) {
+            ctx.fillStyle = "#0d2b18";
+            ctx.fillRect(solid.x + 12, solid.y + 5, solid.w - 24, 13);
+            ctx.fillStyle = "#1f4f2c";
+            ctx.fillRect(solid.x + 12, solid.y + 14, solid.w - 24, 4);
+        }
+    }
+
+    /** 站在传送管上时给一句浮标提示，不然没人知道管道能进 */
+    function drawPipeHint(solid) {
+        const standing = player.groundSolid === solid && !warp && !win;
+        const bob = reducedMotion ? 0 : Math.sin(visualTime * 5) * 4;
+        const x = solid.x + solid.w / 2;
+        const y = solid.y - 34 + bob;
+        ctx.fillStyle = standing ? "#ffd83d" : "rgba(255, 255, 255, .72)";
+        ctx.beginPath();
+        ctx.moveTo(x - 9, y - 10);
+        ctx.lineTo(x + 9, y - 10);
+        ctx.lineTo(x, y + 2);
+        ctx.fill();
+        if (!standing) return;
+        const text = solid.room === "back" ? "按住 ↓ 钻回地面" : "按住 ↓ 进入管道";
+        ctx.font = "bold 13px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(20, 42, 72, .82)";
+        ctx.fillRect(x - 74, y - 34, 148, 20);
+        ctx.fillStyle = "#ffd83d";
+        ctx.fillText(text, x, y - 19);
+        if (player.pipeHold > 0) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(x - 40, y + 8, 80 * Math.min(1, player.pipeHold / 0.42), 4);
+        }
+    }
+
+    function drawBrick(block) {
+        const bounce = block.bump > 0 ? -Math.sin(block.bump / 0.2 * Math.PI) * 7 : 0;
+        const y = block.y + bounce;
+        ctx.fillStyle = inRoom ? "#3a5b96" : "#9c5a2f";
+        ctx.fillRect(block.x, y, block.w, block.h);
+        ctx.fillStyle = inRoom ? "#5b83c4" : "#c7813f";
+        ctx.fillRect(block.x + 2, y + 2, block.w - 4, 5);
+        ctx.fillStyle = inRoom ? "#1f3766" : "#6f3c1c";
+        ctx.fillRect(block.x, y + 19, block.w, 3);
+        ctx.fillRect(block.x + 18, y + 6, 3, 13);
+        ctx.fillRect(block.x + 9, y + 22, 3, 18);
+        ctx.fillRect(block.x + 28, y + 22, 3, 18);
     }
 
     function drawQuestion(block) {
+        if (block.type === "hidden" && !block.used) {
+            const twinkle = Math.floor(visualTime * 3) % 7 === 0;
+            if (!twinkle || reducedMotion) return;
+            ctx.fillStyle = "rgba(255, 255, 255, .45)";
+            ctx.fillRect(block.x + 18, block.y + 18, 4, 4);
+            return;
+        }
         const bounce = block.bump > 0 ? -Math.sin(block.bump / 0.2 * Math.PI) * 9 : 0;
         const y = block.y + bounce;
         ctx.fillStyle = block.used ? "#8b6545" : "#9b5c20";
@@ -543,7 +1257,7 @@ export function createSuperMario(canvas, options, callback) {
         if (coin.collected) return;
         const phase = reducedMotion ? 0 : Math.sin(visualTime * 6 + coin.x * 0.02);
         const w = 7 + Math.abs(phase) * 10;
-        const x = coin.x + coin.w / 2;
+        const x = coin.x + (coin.w || 20) / 2;
         ctx.fillStyle = "#b87508";
         ctx.fillRect(x - w / 2 - 2, coin.y + 3, w + 4, 22);
         ctx.fillStyle = "#ffd83d";
@@ -552,21 +1266,55 @@ export function createSuperMario(canvas, options, callback) {
         ctx.fillRect(x - w / 2 + 2, coin.y + 4, Math.max(2, w * 0.22), 17);
     }
 
-    function drawFlag(x, active, finish = false) {
+    function drawItem(it) {
+        const x = Math.round(it.x);
+        const y = Math.round(it.y);
+        if (it.type === "star") {
+            const spin = reducedMotion ? 0 : Math.sin(visualTime * 8) * 3;
+            ctx.fillStyle = "#ffd83d";
+            for (let i = 0; i < 5; i++) {
+                const a = (i / 5) * Math.PI * 2 - Math.PI / 2 + spin * 0.02;
+                ctx.fillRect(x + 15 + Math.cos(a) * 13 - 4, y + 15 + Math.sin(a) * 13 - 4, 9, 9);
+            }
+            ctx.fillRect(x + 8, y + 8, 15, 15);
+            ctx.fillStyle = "#241a16";
+            ctx.fillRect(x + 12, y + 13, 3, 5);
+            ctx.fillRect(x + 18, y + 13, 3, 5);
+            return;
+        }
+        const green = it.type === "oneup";
+        ctx.fillStyle = green ? "#2f9e57" : "#d43b2f";
+        ctx.fillRect(x + 2, y + 4, 26, 14);
+        ctx.fillRect(x + 6, y, 18, 10);
+        ctx.fillStyle = green ? "#8ff0aa" : "#ffd0c6";
+        ctx.fillRect(x + 8, y + 2, 6, 6);
+        ctx.fillRect(x + 18, y + 6, 6, 5);
+        ctx.fillStyle = "#f4e3c8";
+        ctx.fillRect(x + 4, y + 18, 22, 10);
+        ctx.fillStyle = "#241a16";
+        ctx.fillRect(x + 9, y + 21, 3, 4);
+        ctx.fillRect(x + 18, y + 21, 3, 4);
+    }
+
+    function drawFlag(x, active, isFinish) {
+        const poleH = isFinish ? 210 : 105;
         ctx.fillStyle = "#f4f4f4";
-        ctx.fillRect(x, GROUND - (finish ? 210 : 105), 5, finish ? 210 : 105);
-        ctx.fillStyle = finish ? "#e53935" : active ? "#42c65c" : "#aab4c2";
+        ctx.fillRect(x, GROUND - poleH, 5, poleH);
+        const rise = isFinish ? flagRise : (active ? 1 : 0);
+        const flagY = GROUND - 26 - rise * (poleH - 46);
+        ctx.fillStyle = isFinish ? "#e53935" : active ? "#42c65c" : "#aab4c2";
         ctx.beginPath();
-        ctx.moveTo(x + 5, GROUND - (finish ? 205 : 100));
-        ctx.lineTo(x + 48, GROUND - (finish ? 185 : 82));
-        ctx.lineTo(x + 5, GROUND - (finish ? 165 : 64));
+        ctx.moveTo(x + 5, flagY - 20);
+        ctx.lineTo(x + 48, flagY);
+        ctx.lineTo(x + 5, flagY + 20);
+        ctx.closePath();
         ctx.fill();
         ctx.fillStyle = "#ffd83d";
         ctx.fillRect(x - 5, GROUND - 8, 15, 8);
     }
 
     function drawCastle() {
-        const x = 6050;
+        const x = CASTLE_X;
         const y = 342;
         ctx.fillStyle = "#b9653c";
         ctx.fillRect(x, y, 120, 108);
@@ -589,58 +1337,123 @@ export function createSuperMario(canvas, options, callback) {
         if (!enemy.alive) return;
         const x = Math.round(enemy.x);
         const y = Math.round(enemy.y);
-        const step = reducedMotion ? 0 : Math.sin(visualTime * 11 + enemy.x) * 2;
+        if (enemy.kind === "koopa") {
+            if (enemy.state === "walk") {
+                ctx.fillStyle = "#2f9e57";
+                ctx.fillRect(x + 4, y + 12, 24, 26);
+                ctx.fillStyle = "#8ce0a0";
+                ctx.fillRect(x + 8, y + 16, 14, 12);
+                ctx.fillStyle = "#f0d9a8";
+                ctx.fillRect(x + 14, y, 16, 14);
+                ctx.fillStyle = "#241a16";
+                ctx.fillRect(x + 24, y + 4, 3, 4);
+                ctx.fillStyle = "#e8b84b";
+                ctx.fillRect(x + 12, y + 38, 8, 6);
+                ctx.fillRect(x + 24, y + 38, 7, 6);
+                return;
+            }
+            ctx.fillStyle = enemy.state === "slide" ? "#1f7a41" : "#2f9e57";
+            ctx.fillRect(x + 1, y + 2, 30, 20);
+            ctx.fillStyle = "#8ce0a0";
+            ctx.fillRect(x + 6, y + 6, 18, 10);
+            ctx.fillStyle = "#155c30";
+            ctx.fillRect(x, y + 18, 32, 5);
+            return;
+        }
+        const squash = enemy.state === "squash";
+        const step = reducedMotion || squash ? 0 : Math.sin(visualTime * 11 + enemy.x) * 2;
+        const top = squash ? y + 16 : y;
+        const bodyH = squash ? 12 : 16;
         ctx.fillStyle = "#603721";
-        ctx.fillRect(x + 3, y + 7, 28, 16);
-        ctx.fillRect(x, y + 12, 34, 10);
+        ctx.fillRect(x + 3, top + (squash ? 2 : 7), 28, bodyH);
+        if (!squash) ctx.fillRect(x, y + 12, 34, 10);
         ctx.fillStyle = "#a9683d";
-        ctx.fillRect(x + 6, y + 3, 22, 18);
-        ctx.fillRect(x + 2, y + 10, 30, 10);
+        ctx.fillRect(x + 6, top, 22, bodyH + 2);
+        if (!squash) ctx.fillRect(x + 2, y + 10, 30, 10);
         ctx.fillStyle = "#f6e4c8";
-        ctx.fillRect(x + 7, y + 11, 6, 8);
-        ctx.fillRect(x + 21, y + 11, 6, 8);
+        if (!squash) {
+            ctx.fillRect(x + 7, y + 11, 6, 8);
+            ctx.fillRect(x + 21, y + 11, 6, 8);
+        }
         ctx.fillStyle = "#241a16";
-        ctx.fillRect(x + 9, y + 13, 3, 5);
-        ctx.fillRect(x + 22, y + 13, 3, 5);
-        ctx.fillRect(x + 1, y + 23 + step, 13, 5);
-        ctx.fillRect(x + 20, y + 23 - step, 13, 5);
+        if (!squash) {
+            ctx.fillRect(x + 9, y + 13, 3, 5);
+            ctx.fillRect(x + 22, y + 13, 3, 5);
+            ctx.fillRect(x + 1, y + 23 + step, 13, 5);
+            ctx.fillRect(x + 20, y + 23 - step, 13, 5);
+        } else {
+            ctx.fillRect(x + 8, top + 4, 18, 3);
+        }
     }
 
+    const PALETTE_NORMAL = { hat: "#d43b2f", skin: "#ffc38d", hair: "#6e3d25", suit: "#2464b8", shoe: "#613b27", gold: "#ffd83d" };
+    const PALETTE_STAR = [
+        { hat: "#ff5a5f", skin: "#ffe1b8", hair: "#6e3d25", suit: "#ffd83d", shoe: "#8a4bd6", gold: "#ffffff" },
+        { hat: "#4cd97b", skin: "#ffe1b8", hair: "#6e3d25", suit: "#4a7dff", shoe: "#613b27", gold: "#ffd83d" },
+        { hat: "#ffd83d", skin: "#ffe1b8", hair: "#6e3d25", suit: "#ff5a5f", shoe: "#2464b8", gold: "#ffffff" },
+        { hat: "#b14cff", skin: "#ffe1b8", hair: "#6e3d25", suit: "#4cd97b", shoe: "#ffd83d", gold: "#ffffff" }
+    ];
+
     function drawPlayer() {
-        if (player.invincible > 0 && !reducedMotion && Math.floor(player.invincible * 12) % 2 === 0) return;
+        if (player.hidden) return;
+        const blinking = player.invincible > 0 && player.star <= 0 && !reducedMotion && Math.floor(player.invincible * 12) % 2 === 0;
+        if (blinking) return;
+
+        const h = player.h;
+        const w = player.w;
+        const duck = player.ducking;
+        const pal = player.star > 0 && !reducedMotion
+            ? PALETTE_STAR[Math.floor(player.star * 9) % PALETTE_STAR.length]
+            : PALETTE_NORMAL;
         const running = player.grounded && Math.abs(player.vx) > 25;
         const step = running && !reducedMotion ? (Math.sin(visualTime * 18) > 0 ? 3 : -3) : 0;
+        const headH = duck ? Math.round(h * 0.46) : (player.big ? 22 : 17);
+        const legsH = duck ? Math.round(h * 0.22) : (player.big ? 20 : 12);
+        const bodyH = Math.max(8, h - headH - legsH);
+
         ctx.save();
-        ctx.translate(Math.round(player.x + player.w / 2), Math.round(player.y));
+        if (warp) {
+            ctx.beginPath();
+            ctx.rect(warp.pipe.x - 6, warp.pipe.y - 300, warp.pipe.w + 12, 300);
+            ctx.clip();
+        }
+        ctx.translate(Math.round(player.x + w / 2), Math.round(player.y));
         ctx.scale(player.facing, 1);
 
-        ctx.fillStyle = "#d43b2f";
-        ctx.fillRect(-13, 0, 24, 8);
-        ctx.fillRect(2, 6, 15, 5);
-        ctx.fillStyle = "#f07a65";
-        ctx.fillRect(-10, 1, 17, 3);
-        ctx.fillStyle = "#6e3d25";
-        ctx.fillRect(-13, 8, 7, 12);
-        ctx.fillStyle = "#ffc38d";
-        ctx.fillRect(-8, 8, 18, 14);
-        ctx.fillRect(2, 21, 12, 4);
-        ctx.fillStyle = "#33251e";
-        ctx.fillRect(3, 11, 3, 4);
-        ctx.fillRect(-1, 20, 13, 4);
-        ctx.fillStyle = "#d43b2f";
-        ctx.fillRect(-12, 22, 24, 8);
-        ctx.fillRect(-16, 24, 7, 11);
-        ctx.fillRect(9, 24, 7, 11);
-        ctx.fillStyle = "#2464b8";
-        ctx.fillRect(-9, 27, 20, 10);
-        ctx.fillRect(-12, 29 + (player.grounded ? step : -2), 9, 9);
-        ctx.fillRect(3, 29 - (player.grounded ? step : -2), 9, 9);
-        ctx.fillStyle = "#ffd83d";
-        ctx.fillRect(-6, 29, 3, 3);
-        ctx.fillRect(4, 29, 3, 3);
-        ctx.fillStyle = "#613b27";
-        ctx.fillRect(-15, 37, 13, 5);
-        ctx.fillRect(2, 37, 14, 5);
+        const R = (x, y, ww, hh, color) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, ww, hh);
+        };
+        const hatTop = duck ? 2 : 0;
+        R(-12, hatTop, 22, duck ? 7 : 8, pal.hat);
+        R(2, hatTop + (duck ? 5 : 6), 14, 5, pal.hat);
+        R(-13, hatTop + 8, 6, Math.round(headH * 0.5), pal.hair);
+        R(-8, hatTop + 8, 17, headH - 6, pal.skin);
+        R(3, hatTop + 11, 3, 4, "#33251e");
+        R(-1, hatTop + headH - 1, 12, 4, "#33251e");
+
+        const bodyTop = hatTop + headH + 2;
+        R(-12, bodyTop, 24, 8, pal.hat);
+        if (!duck) {
+            R(-15, bodyTop + 6, 6, 8, pal.skin);
+            R(9, bodyTop + 6, 6, 8, pal.skin);
+        }
+        R(-9, bodyTop + 5, 18, bodyH - 3, pal.suit);
+        R(-6, bodyTop + 1, 3, 6, pal.suit);
+        R(3, bodyTop + 1, 3, 6, pal.suit);
+        R(-6, bodyTop + 7, 3, 3, pal.gold);
+        R(4, bodyTop + 7, 3, 3, pal.gold);
+
+        const legTop = hatTop + h - legsH;
+        R(-11, legTop, 9, Math.max(4, legsH - 4), pal.suit);
+        R(2, legTop, 9, Math.max(4, legsH - 4), pal.suit);
+        R(-15, h - 5, 13, 5, pal.shoe);
+        R(2, h - 5, 14, 5, pal.shoe);
+        if (!duck && player.grounded && running) {
+            ctx.fillStyle = pal.shoe;
+            ctx.fillRect(-15 - step, h - 5, 13, 5);
+            ctx.fillRect(2 + step, h - 5, 14, 5);
+        }
         ctx.restore();
     }
 
@@ -704,15 +1517,26 @@ export function createSuperMario(canvas, options, callback) {
 
         ctx.font = "bold 14px monospace";
         ctx.fillText("生命", 152, 28);
-        for (let i = 0; i < preset.lives; i++) drawHeart(192 + i * 20, 16, i < game.lives);
+        for (let i = 0; i < Math.max(preset.lives, game.lives); i++) drawHeart(192 + i * 20, 16, i < game.lives);
+
+        let formX = 192 + Math.max(preset.lives, game.lives) * 20 + 10;
+        if (player.big || player.star > 0) {
+            ctx.fillStyle = player.star > 0 ? "#ffd83d" : "#ff8f6b";
+            ctx.fillText(player.star > 0 ? `无敌 ${player.star.toFixed(1)}` : "超级", formX, 28);
+            formX += 78;
+        }
+        if (player.ducking) {
+            ctx.fillStyle = "#9fd8ff";
+            ctx.fillText("下蹲", formX, 28);
+        }
 
         ctx.fillStyle = "#ffffff";
         ctx.font = "bold 17px monospace";
         ctx.textAlign = "center";
-        ctx.fillText("WORLD 1-1", WIDTH / 2, 28);
+        ctx.fillText(inRoom ? inRoom.label : "WORLD 1-1", WIDTH / 2, 28);
         ctx.textAlign = "right";
         ctx.fillText(`得分 ${String(game.score).padStart(6, "0")}  金币 ${String(game.coins).padStart(2, "0")}  计时 ${formatClock()}`, WIDTH - 20, 28);
-        if (game.time <= 30 && game.status === "playing") {
+        if (game.time <= 30 && game.status === "playing" && !win) {
             ctx.fillStyle = "#ffcf66";
             ctx.textAlign = "center";
             ctx.fillText("时间不足", WIDTH / 2, 70);
@@ -723,7 +1547,7 @@ export function createSuperMario(canvas, options, callback) {
     /** 关卡进度收成右下角的一小段条，压在泥地上也看得清 */
     function drawProgress() {
         const w = 180, h = 6, x = WIDTH - 20 - w, y = HEIGHT - 42;
-        const ratio = Math.max(0, Math.min(1, player.x / FINISH_X));
+        const ratio = Math.max(0, Math.min(1, progressX() / FINISH_X));
         ctx.fillStyle = "rgba(20, 42, 72, .55)";
         ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
         ctx.fillStyle = "rgba(255, 255, 255, .3)";
@@ -747,21 +1571,27 @@ export function createSuperMario(canvas, options, callback) {
             if (solid.type === "ground") drawGround(solid);
             else if (solid.type === "platform") drawPlatform(solid);
             else if (solid.type === "pipe") drawPipe(solid);
+            else if (solid.type === "stone") drawStone(solid);
+            else if (solid.type === "brick") drawBrick(solid);
+            else if (solid.type === "question" || solid.type === "hidden") drawQuestion(solid);
         }
         for (const coin of coins) {
             if (coin.x + coin.w >= camera && coin.x <= camera + WIDTH) drawCoin(coin);
         }
-        drawFlag(checkpoints[1].x, checkpointIndex >= 1);
-        drawFlag(checkpoints[2].x, checkpointIndex >= 2);
-        drawFlag(FINISH_X, game.status === "won", true);
-        drawCastle();
-        for (const block of questionBlocks) {
-            if (block.x + block.w >= camera && block.x <= camera + WIDTH) drawQuestion(block);
+        if (!inRoom) {
+            drawFlag(checkpoints[1].x, checkpointIndex >= 1, false);
+            drawFlag(checkpoints[2].x, checkpointIndex >= 2, false);
+            drawFlag(FINISH_X, true, true);
+            drawCastle();
+        }
+        for (const item of items) drawItem(item);
+        for (const solid of solids) {
+            if (solid.room && solid.x + solid.w >= camera && solid.x <= camera + WIDTH) drawPipeHint(solid);
         }
         for (const enemy of enemies) {
             if (enemy.x + enemy.w >= camera && enemy.x <= camera + WIDTH) drawEnemy(enemy);
         }
-        if (preset.lasers) {
+        if (preset.lasers && !inRoom) {
             for (const laser of lasers) {
                 if (laser.x2 >= camera && laser.x1 <= camera + WIDTH) drawLaser(laser);
             }
@@ -769,6 +1599,11 @@ export function createSuperMario(canvas, options, callback) {
         drawPlayer();
         drawParticles();
         ctx.restore();
+        if (warp) {
+            const ramp = warp.phase === "wipe" ? 1 : (warp.phase === "sink" ? warp.t / 0.42 : 1 - warp.t / 0.4);
+            ctx.fillStyle = `rgba(8, 14, 26, ${Math.max(0, Math.min(1, ramp))})`;
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        }
         drawHud();
     }
 
@@ -777,10 +1612,10 @@ export function createSuperMario(canvas, options, callback) {
             Status: game.status,
             Score: game.score,
             Coins: game.coins,
-            Progress: Math.max(0, Math.min(100, Math.round(player.x / FINISH_X * 1000) / 10)),
+            Progress: Math.max(0, Math.min(100, Math.round(progressX() / FINISH_X * 1000) / 10)),
             Message: game.message,
-            LaserWarning: preset.lasers && lasers.some(l => laserState(l) === "warning"),
-            LaserActive: preset.lasers && lasers.some(l => laserState(l) === "active")
+            LaserWarning: preset.lasers && !inRoom && lasers.some(l => laserState(l) === "warning"),
+            LaserActive: preset.lasers && !inRoom && lasers.some(l => laserState(l) === "active")
         };
     }
 
@@ -806,6 +1641,7 @@ export function createSuperMario(canvas, options, callback) {
         ArrowLeft: "left", a: "left", A: "left",
         ArrowRight: "right", d: "right", D: "right",
         ArrowUp: "jump", w: "jump", W: "jump", " ": "jump",
+        ArrowDown: "down", s: "down", S: "down",
         ShiftLeft: "run", ShiftRight: "run"
     };
 
@@ -822,14 +1658,14 @@ export function createSuperMario(canvas, options, callback) {
             if (!event.repeat) restart(true);
             return;
         }
-        const action = keyActions[event.key];
+        const action = keyActions[event.code] || keyActions[event.key];
         if (!action) return;
         event.preventDefault();
         setInput(action, true);
     }
 
     function onKeyUp(event) {
-        const action = keyActions[event.key];
+        const action = keyActions[event.code] || keyActions[event.key];
         if (action) setInput(action, false);
     }
 
