@@ -304,8 +304,13 @@
     .mg-tone-tetris { --card-accent: #d26845; --card-soft: #fff0e8; }
     .mg-tone-mario { --card-accent: #cf4436; --card-soft: #ffe9e4; }
     .mg-tone-ddz { --card-accent: #2f7d5c; --card-soft: #e2f4ea; }
-    .mg-tone-racing { --card-accent: #1f7a9a; --card-soft: #e2f3f9; }
+    .mg-tone-racing { --card-accent: #e07a2f; --card-soft: #ffeee0; }
     .mg-tone-hill { --card-accent: #5a8f3c; --card-soft: #eaf5df; }
+    .mg-tone-xiangqi { --card-accent: #a8452f; --card-soft: #fbe9e2; }
+    /* 象棋用子力字「象」当图标，衬线加粗才像棋子而不是普通字母 */
+    .mg-tone-xiangqi .mg-card-icon { font-family: "Songti SC", "SimSun", "STSong", serif; font-size: 27px; font-weight: 700; color: var(--card-accent); }
+    .mg-tone-gomoku { --card-accent: #44506b; --card-soft: #eaedf5; }
+    .mg-tone-tank { --card-accent: #4d6b32; --card-soft: #eaf3e2; }
     .mg-card-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 12px; }
     .mg-card-head-main { flex: 1 1 auto; min-width: 0; }
     .mg-card-icon {
@@ -436,8 +441,9 @@
     /* 全屏换来的空间要真的落到画面上，否则只是换了块背景的白卡 */
     .mg-play-right:fullscreen .mg-stage-main, .mg-play-right:fullscreen .mg-stage-side { width: min(1280px, 100%); }
     .mg-play-right:fullscreen .mg-ddz { width: min(1240px, 100%); }
-    .mg-play-right:fullscreen .mg-race { width: min(760px, 100%); }
-    .mg-play-right:fullscreen .mg-race-road { height: clamp(340px, 82dvh, 900px); }
+    .mg-play-right:fullscreen .mg-kart { width: min(1400px, 100%); }
+    .mg-play-right:fullscreen .mg-xq { width: min(760px, 100%); }
+    .mg-play-right:fullscreen .mg-tank { width: min(900px, 100%); }
     .mg-play-right:fullscreen .mg-hill { width: min(1440px, 100%); }
 
     /* 超级玛丽：画布自带 HUD，全屏只留画布本身，按 16:9 铺满整屏（非 16:9 屏幕留黑边） */
@@ -810,69 +816,126 @@
     .mg-ddz-hand .mg-pcard:hover:not(:disabled) { transform: translateY(-8px); }
     .mg-ddz-hand .mg-pcard-picked { transform: translateY(-16px); }
 
-    /* ---------- 狂飙赛车 ---------- */
-    .mg-race { display: flex; flex-direction: column; gap: 10px; width: min(560px, 100%); margin-inline: auto; }
-    .mg-race-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; }
-    .mg-race-progress { flex: 1; height: 7px; border-radius: 5px; background: #e5eaf2; overflow: hidden; }
-    .mg-race-progress i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #4a7dff, #37c2d0); transition: width .1s linear; }
-    .mg-race-hud-text { font-variant-numeric: tabular-nums; }
-    .mg-race-badges { display: flex; align-items: center; gap: 6px; }
-    .mg-race-boost, .mg-race-spin { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
-    .mg-race-boost { background: #fff2dc; color: #b45518; }
-    .mg-race-spin { background: #fff0ef; color: #bd3029; }
-    .mg-race-road {
-        container-type: inline-size; position: relative; overflow: hidden; outline: none;
-        height: clamp(320px, 56dvh, 560px); border: 3px solid #2b3245; border-radius: 14px;
-        background: linear-gradient(#424e66, #2b3245 65%, #242b3c); touch-action: none;
+    /* ---------- 卡丁飞车（俯视环形赛道）---------- */
+    .mg-kart { display: flex; flex-direction: column; gap: 10px; width: min(880px, 100%); margin-inline: auto; }
+    .mg-kart-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; flex-wrap: wrap; }
+    .mg-kart-pos { font-weight: 700; color: #1d2129; font-variant-numeric: tabular-nums; }
+    .mg-kart-charge { position: relative; flex: 1 1 120px; min-width: 110px; height: 17px; border-radius: 9px; background: #e5eaf2; overflow: hidden; }
+    .mg-kart-charge i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #37c2d0, #4a7dff); transition: width .1s linear; }
+    .mg-kart-charge b { position: relative; z-index: 1; display: grid; place-items: center; height: 100%; font-size: 10px; font-weight: 650; color: #23283a; }
+    .mg-kart-badges { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .mg-kart-boost, .mg-kart-chain, .mg-kart-shield { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+    .mg-kart-boost { background: #fff2dc; color: #b45518; }
+    .mg-kart-chain { background: #f1eaff; color: #7950b8; }
+    .mg-kart-shield { background: #e6f6ef; color: #188260; }
+    .mg-kart-scene {
+        position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
+        background: #7cb56a; box-shadow: 0 6px 18px rgba(35, 41, 70, .12);
     }
-    .mg-race-road:focus-visible { box-shadow: inset 0 0 0 3px #ffd83d; }
-    .mg-race-dash {
-        position: absolute; top: -40%; bottom: -40%; width: 4px; margin-left: -2px;
-        background-image: repeating-linear-gradient(to bottom, rgba(255, 255, 255, .82) 0 24px, transparent 24px 58px);
+    .mg-kart-svg { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 660; touch-action: none; }
+    .mg-kart-turf circle { fill: #6ba55d; opacity: .5; }
+    .mg-kart-shoulder, .mg-kart-curb, .mg-kart-asphalt, .mg-kart-center { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .mg-kart-shoulder { stroke: #eef1f7; stroke-width: 110; }
+    .mg-kart-curb { stroke: #d8483f; stroke-width: 100; }
+    .mg-kart-asphalt { stroke: #39415a; stroke-width: 92; }
+    .mg-kart-center { stroke: rgba(255, 255, 255, .45); stroke-width: 4; stroke-dasharray: 26 24; }
+    .mg-kart-skid { stroke: rgba(18, 22, 34, .45); stroke-width: 5; stroke-linecap: round; }
+    .mg-kart-coin { fill: #ffd23f; stroke: #c99700; stroke-width: 2; }
+    .mg-kart-count {
+        fill: #fffdf5; stroke: #e0453a; stroke-width: 9; paint-order: stroke fill;
+        font-size: 132px; font-weight: 800; font-family: ui-rounded, "Segoe UI", system-ui, sans-serif; opacity: .92;
     }
-    .mg-race-edge {
-        position: absolute; top: -40%; bottom: -40%; width: 12px;
-        background-image: repeating-linear-gradient(to bottom, #f4f6fb 0 22px, #e04a4a 22px 44px);
-    }
-    .mg-race-edge.left { left: 0; }
-    .mg-race-edge.right { right: 0; }
-    .mg-race-obj, .mg-race-car {
-        position: absolute; transform: translateX(-50%); line-height: 1;
-        font-size: clamp(20px, 8cqw, 34px); user-select: none;
-    }
-    .mg-race-obj.truck { font-size: clamp(24px, 9.5cqw, 40px); }
-    .mg-race-obj.glow { filter: drop-shadow(0 0 6px rgba(255, 216, 61, .85)); }
-    .mg-race-car { font-size: clamp(26px, 10cqw, 42px); transition: left .1s linear, top .12s linear; }
-    .mg-race-car.spin { transform: translateX(-50%) rotate(16deg); }
-    .mg-race-car.hurt { animation: mg-race-hurt .6s ease-out; }
-    .mg-race-overlay {
+    .mg-kart-keys { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 10.5px; color: #8b92a5; line-height: 1.5; }
+    .mg-kart-overlay {
         position: absolute; inset: 0; display: grid; place-items: center; padding: 14px;
-        background: rgba(18, 24, 38, .62); backdrop-filter: blur(2px);
+        background: rgba(18, 24, 38, .5); backdrop-filter: blur(2px);
     }
-    .mg-race-dialog {
-        width: min(360px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+    .mg-kart-dialog {
+        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
         color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
         box-shadow: 0 14px 40px rgba(10, 27, 50, .3);
     }
-    .mg-race-kicker { color: #b45518; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .mg-race-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
-    .mg-race-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
-    .mg-race-touch { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-    .mg-race-touch button {
-        height: 40px; border: 1px solid #d6dce6; border-radius: 9px; background: #fff;
+    .mg-kart-kicker { color: #b45518; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-kart-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-kart-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-kart-touch { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .mg-kart-touch button {
+        height: 42px; border: 1px solid #d6dce6; border-radius: 9px; background: #fff;
         color: #334155; font: 600 12px/1 inherit; font-family: inherit; cursor: pointer;
-        touch-action: manipulation; user-select: none;
+        touch-action: none; user-select: none;
     }
-    .mg-race-touch button:hover { border-color: var(--h-primary, #165dff); color: var(--h-primary, #165dff); background: #f5f9ff; }
-    .mg-race-touch button:active { transform: translateY(1px); background: #e8f0ff; }
-    @@keyframes mg-race-hurt { 0%, 100% { filter: none; } 30% { filter: brightness(1.9) saturate(.4); } }
+    .mg-kart-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
+    .mg-kart-touch button.drift { border-color: #ffcf8f; background: #fff6e8; color: #a35a12; }
+    .mg-kart-touch button:active { transform: translateY(1px); filter: brightness(.97); }
+
+    /* ---------- 中国象棋 ---------- */
+    .mg-xq { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-inline: auto; }
+    .mg-xq-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: #5b6577; }
+    .mg-xq-turn { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+    .mg-xq-turn.red { background: #ffe9e4; color: #bf4d4d; }
+    .mg-xq-turn.black { background: #e9edf5; color: #3b4257; }
+    .mg-xq-check { padding: 2px 9px; border-radius: 999px; background: #fff2dc; color: #b45518; font-weight: 700; }
+    .mg-xq-thinking { color: #8b92a5; }
+    .mg-xq-material { margin-left: auto; color: #8b92a5; font-variant-numeric: tabular-nums; }
+    .mg-xq-frame { position: relative; }
+    .mg-xq-board {
+        position: relative; display: grid; gap: 0; padding: 0; user-select: none; box-sizing: border-box;
+        aspect-ratio: 9 / 10; border-radius: 10px; container-type: inline-size;
+        background: linear-gradient(#f7e6c4, #eacd9b); border: 3px solid #b98a4e;
+        box-shadow: 0 6px 18px rgba(94, 62, 20, .18);
+    }
+    .mg-xq-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .mg-xq-lines line { stroke: #6d4a22; stroke-width: 2.4; }
+    .mg-xq-lines rect { fill: none; stroke: #6d4a22; stroke-width: 5; }
+    .mg-xq-lines .mg-xq-palace { stroke-width: 2.4; }
+    .mg-xq-river { fill: #8a6534; font-size: 52px; opacity: .5; font-family: "Songti SC", "SimSun", serif; }
+    .mg-xq-pt {
+        position: relative; display: grid; place-items: center; width: 100%; height: 100%; padding: 0; z-index: 1;
+        background: transparent; border: 0; cursor: pointer;
+    }
+    .mg-xq-pt:disabled { cursor: default; }
+    .mg-xq-pt.last { background: rgba(255, 216, 61, .22); border-radius: 8px; }
+    .mg-xq-stone {
+        display: grid; place-items: center; height: 92%; aspect-ratio: 1; border-radius: 50%;
+        font-size: clamp(11px, 5.8cqw, 32px); font-weight: 700; line-height: 1;
+        font-family: "Songti SC", "SimSun", "STSong", serif;
+        box-shadow: 0 2px 5px rgba(35, 41, 70, .3), inset 0 0 0 2px rgba(0, 0, 0, .07);
+        transition: transform .12s ease, box-shadow .12s ease;
+    }
+    .mg-xq-stone.red { background: radial-gradient(circle at 32% 28%, #fff7e6, #efdcb8); color: #bf2f2f; }
+    .mg-xq-stone.black { background: radial-gradient(circle at 32% 28%, #f5f1e7, #d8cbb2); color: #22303f; }
+    .mg-xq-pt:hover .mg-xq-stone { transform: translateY(-4%); }
+    .mg-xq-pt.picked .mg-xq-stone { transform: translateY(-6%) scale(1.05); box-shadow: 0 0 0 3px #4a7dff, 0 5px 12px rgba(35, 41, 70, .32); }
+    .mg-xq-pt.royal .mg-xq-stone { box-shadow: 0 0 0 3px #e0453a, 0 4px 10px rgba(35, 41, 70, .3); animation: mg-xq-warn 1.1s ease-in-out infinite; }
+    .mg-xq-scores {
+        display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px 12px; max-height: 92px; overflow: auto;
+        padding: 8px 11px; background: #f7f8fc; border: 1px solid #eceef5; border-radius: 10px;
+        font-size: 11px; color: #6f778b; font-variant-numeric: tabular-nums;
+    }
+    .mg-xq-score-cap { width: 100%; color: #9298aa; font-size: 10px; letter-spacing: .08em; }
+    .mg-xq-score-row { white-space: nowrap; }
+    .mg-xq-tip { font-size: 11px; color: #9298aa; text-align: center; }
+    .mg-xq-overlay {
+        position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 14px;
+        background: rgba(70, 46, 18, .38); backdrop-filter: blur(2px); border-radius: 10px;
+    }
+    .mg-xq-dialog {
+        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .97); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(60, 38, 12, .3);
+    }
+    .mg-xq-kicker { color: #8a5a1d; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-xq-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-xq-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    @@keyframes mg-xq-warn { 50% { filter: brightness(1.18); } }
 
     @@media (max-width: 720px) {
         .mg-ddz-played .mg-pcard { width: 30px; height: 42px; }
         .mg-ddz-hand .mg-pcard { width: 42px; height: 60px; }
         .mg-ddz-hand .mg-pcard + .mg-pcard { margin-left: -26px; }
         .mg-ddz-table { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .mg-race-road { height: clamp(280px, 52dvh, 460px); }
+        .mg-kart-dialog p { font-size: 11px; }
+        .mg-xq { width: 100%; }
     }
 
     /* ---------- 登山赛车 ---------- */
@@ -909,6 +972,101 @@
     .mg-hill-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
     .mg-hill-touch button:active { transform: translateY(1px); filter: brightness(.97); }
 
+    /* ---------- 五子棋 ---------- */
+    /* 棋盘：木色面板，交叉点用绝对定位 + 百分比摆放，落子区域正好压在 15×15 线交点上 */
+    .mg-gomoku-board {
+        position: relative; aspect-ratio: 1 / 1; margin-inline: auto; user-select: none;
+        width: min(100%, calc(100dvh - 260px), 640px);
+        background: linear-gradient(150deg, #f3dca9, #e9cb8d 55%, #ddb974);
+        border-radius: 10px; box-shadow: 0 6px 18px rgba(96, 62, 18, .18); touch-action: manipulation;
+    }
+    .mg-gomoku-thinking { cursor: progress; }
+    .mg-gomoku-lines {
+        position: absolute; inset: 0; border-radius: 4px; pointer-events: none;
+        box-shadow: inset 0 0 0 1.5px rgba(97, 62, 20, .62);
+        background-image:
+            repeating-linear-gradient(to right, rgba(97, 62, 20, .62) 0 1px, transparent 1px calc(100% / 14)),
+            repeating-linear-gradient(to bottom, rgba(97, 62, 20, .62) 0 1px, transparent 1px calc(100% / 14));
+    }
+    .mg-gomoku-star {
+        position: absolute; width: 2.6%; height: 2.6%; transform: translate(-50%, -50%);
+        border-radius: 50%; background: rgba(97, 62, 20, .8); pointer-events: none;
+    }
+    .mg-gomoku-cell {
+        position: absolute; width: calc(100% / 14); height: calc(100% / 14); transform: translate(-50%, -50%);
+        display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mg-gomoku-cell[disabled] { cursor: default; }
+    .mg-gomoku-stone {
+        width: 80%; height: 80%; border-radius: 50%; animation: mg-gomoku-pop .16s ease-out;
+        box-shadow: 0 2px 4px rgba(20, 14, 4, .35);
+    }
+    .mg-gomoku-stone-black { background: radial-gradient(circle at 34% 30%, #78787e 0%, #2a2b30 45%, #0b0b0e 90%); }
+    .mg-gomoku-stone-white { background: radial-gradient(circle at 34% 30%, #ffffff 0%, #f2f3f6 45%, #c8ccd6 92%); }
+    @@keyframes mg-gomoku-pop { from { transform: scale(.55); } to { transform: scale(1); } }
+    .mg-gomoku-last { position: relative; }
+    .mg-gomoku-last::after {
+        content: ""; position: absolute; left: 50%; top: 50%; width: 22%; height: 22%;
+        transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255, 77, 79, .95);
+    }
+    .mg-gomoku-playable .mg-gomoku-cell-empty:hover { background: rgba(255, 255, 255, .14); border-radius: 6px; }
+    .mg-gomoku-cell-win .mg-gomoku-stone { outline: 2px solid #ffb400; outline-offset: 1px; box-shadow: 0 0 10px 3px rgba(255, 180, 0, .55); }
+    .mg-gomoku-status { font-size: 15px; white-space: nowrap; }
+    .mg-gomoku-tip {
+        margin: 0; padding: 9px 11px; background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 8px; font-size: 11px; line-height: 1.7; color: #858c9f;
+    }
+
+    /* ---------- 坦克大战 ---------- */
+    .mg-tank { display: flex; flex-direction: column; gap: 10px; width: min(660px, 100%); margin-inline: auto; }
+    .mg-tank-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; }
+    .mg-tank-hud-text { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .mg-tank-badges { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+    .mg-tank-badge {
+        padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
+        font-variant-numeric: tabular-nums; background: #eef1f7; color: #44506b;
+    }
+    .mg-tank-badge.kill { background: #fff1e3; color: #c05621; }
+    .mg-tank-badge.life { background: #ffeceb; color: #bf4d4d; }
+    .mg-tank-badge.score { background: #eaf2ff; color: #3560b3; }
+    .mg-tank-badge.wave { background: #e9f8ee; color: #177b57; }
+    .mg-tank-scene {
+        position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
+        background: #0d1220; box-shadow: 0 6px 18px rgba(35, 41, 70, .16);
+    }
+    .mg-tank-svg { display: block; width: 100%; height: auto; aspect-ratio: 520 / 440; touch-action: none; }
+    .mg-tank-hurt { opacity: .25; }
+    .mg-tank-overlay {
+        position: absolute; inset: 0; display: grid; place-items: center; padding: 14px;
+        background: rgba(18, 24, 38, .5); backdrop-filter: blur(2px);
+    }
+    .mg-tank-dialog {
+        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(10, 27, 50, .3);
+    }
+    .mg-tank-kicker { color: #b4632a; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-tank-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-tank-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-tank-touch { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .mg-tank-pad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 5px; flex: 0 0 auto; }
+    .mg-tank-pad button.up { grid-row: 1; grid-column: 2; }
+    .mg-tank-pad button.left { grid-row: 2; grid-column: 1; }
+    .mg-tank-pad button.right { grid-row: 2; grid-column: 3; }
+    .mg-tank-pad button.down { grid-row: 3; grid-column: 2; }
+    .mg-tank-touch button {
+        border: 1px solid #d6dce6; border-radius: 10px; background: #fff; color: #334155;
+        font-size: 15px; font-weight: 600; line-height: 1; cursor: pointer;
+        touch-action: none; user-select: none; font-family: inherit;
+    }
+    .mg-tank-pad button { height: 44px; }
+    .mg-tank-touch button.fire {
+        flex: 0 1 150px; height: 74px; border-radius: 37px; border-color: #e7b77e;
+        background: #fff4e6; color: #9a5b12; font-size: 16px;
+    }
+    .mg-tank-touch button:active { transform: translateY(1px); filter: brightness(.96); }
+
     /* ---------- 动效（尊重系统 / 应用内减弱动效）---------- */
     .mg-motion-toggle {
         display: flex; align-items: center; gap: 6px;
@@ -921,16 +1079,17 @@
     .mg-ms-open { animation: mg-fadein .18s ease-out; }
 
     .mg-app.mg-reduce .mg-snake-food, .mg-app.mg-reduce .mg-ms-open,
-    .mg-app.mg-reduce .mg-race-car.hurt {
+    .mg-app.mg-reduce .mg-gomoku-stone,
+    .mg-app.mg-reduce .mg-xq-pt.royal .mg-xq-stone {
         animation: none !important;
     }
-    .mg-app.mg-reduce .mg-race-car { transition: none; }
+    .mg-app.mg-reduce .mg-xq-stone { transition: none; }
     @@media (prefers-reduced-motion: reduce) {
-        .mg-snake-food, .mg-ms-open,
-        .mg-race-car.hurt {
+        .mg-snake-food, .mg-ms-open, .mg-gomoku-stone,
+        .mg-xq-pt.royal .mg-xq-stone {
             animation: none !important;
         }
-        .mg-race-car { transition: none; }
+        .mg-xq-stone { transition: none; }
     }
 
     .mg-stage-side { padding: 6px 8px; gap: 6px; }

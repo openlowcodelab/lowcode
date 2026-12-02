@@ -1,0 +1,918 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+@* 中国象棋：玩家执红先行，黑方由「迭代加深 + alpha-beta + 吃子静态搜索」的搜索驱动。
+   规则齐全：马蹩腿、象塞眼、士象不越界、炮隔子吃、将帅不能照面；无合法着法即判负（绝杀 / 困毙）。 *@
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKeyDown" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@_ply</span><span class="mg-stat-label">手数</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@Advantage</span><span class="mg-stat-label">子力差</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_nodes</span><span class="mg-stat-label">搜索节点</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@TurnLabel</span><span class="mg-stat-label">行棋方</span></div>
+            </div>
+
+            <div class="mg-controls">
+                @if (_status == "ready")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Start">开始对局</button>
+                }
+                else if (_status == "playing")
+                {
+                    <button class="h-btn" disabled="@(_history.Count == 0)" @onclick="Undo">悔棋</button>
+                }
+                <button class="h-btn" @onclick="Restart">重新开始</button>
+            </div>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-xq">
+                <div class="mg-xq-status">
+                    <span class="mg-xq-turn @(RedToMove ? "red" : "black")">@(_status == "over" ? "终局" : RedToMove ? "红方行棋" : "黑方行棋")</span>
+                    @if (_inCheck && _status != "over")
+                    {
+                        <span class="mg-xq-check">@(_side == Black ? "将军！黑方需应将" : "被将军！快解将")</span>
+                    }
+                    <span class="mg-xq-material">红 @MaterialOf(Red) · 黑 @MaterialOf(Black)</span>
+                </div>
+
+                <div class="mg-xq-frame">
+                    <div class="mg-xq-board"
+                         style="@($"grid-template-columns:repeat({Cols}, minmax(0, 1fr));grid-template-rows:repeat({Rows}, minmax(0, 1fr))")">
+                        <svg class="mg-xq-lines" viewBox="0 0 900 1000" aria-label="象棋棋盘：九条纵线、十条横线，红方九宫在下方">
+                            <rect x="26" y="26" width="848" height="948" rx="8" />
+                            @for (var r = 0; r < Rows; r++)
+                            {
+                                var y = 50 + r * 100;
+                                <line x1="50" y1="@y" x2="850" y2="@y" />
+                            }
+                            @for (var c = 0; c < Cols; c++)
+                            {
+                                var x = 50 + c * 100;
+                                if (c == 0 || c == Cols - 1)
+                                {
+                                    <line x1="@x" y1="50" x2="@x" y2="950" />
+                                }
+                                else
+                                {
+                                    <line x1="@x" y1="50" x2="@x" y2="450" />
+                                    <line x1="@x" y1="550" x2="@x" y2="950" />
+                                }
+                            }
+                            <line class="mg-xq-palace" x1="350" y1="50" x2="550" y2="250" />
+                            <line class="mg-xq-palace" x1="550" y1="50" x2="350" y2="250" />
+                            <line class="mg-xq-palace" x1="350" y1="750" x2="550" y2="950" />
+                            <line class="mg-xq-palace" x1="550" y1="750" x2="350" y2="950" />
+                            <text class="mg-xq-river" x="235" y="536">楚 河</text>
+                            <text class="mg-xq-river" x="575" y="536">漢 界</text>
+                        </svg>
+
+                        @for (var r = 0; r < Rows; r++)
+                        {
+                            var row = r;
+                            for (var col = 0; col < Cols; col++)
+                            {
+                                var idx = row * Cols + col;
+                                var stone = _board[idx];
+                                <button type="button" class="@PointClass(idx)"
+                                        disabled="@(_status != "playing")"
+                                        @onclick="@(() => ClickPoint(idx))">
+                                    @if (stone != 0)
+                                    {
+                                        <span class="mg-xq-stone @(stone > 0 ? "red" : "black")">@StoneChar(stone)</span>
+                                    }
+                                </button>
+                            }
+                        }
+                    </div>
+
+                    @if (_status == "ready")
+                    {
+                        <div class="mg-xq-overlay">
+                            <div class="mg-xq-dialog">
+                                <span class="mg-xq-kicker">XIANGQI · 中国象棋</span>
+                                <h3>红先黑后，将死对方</h3>
+                                <p>点自己的棋子选中，再点要去的交叉点落子；不合规则的点点了不会动。规则都做了：马蹩腿、象塞眼、士不出九宫、炮隔子打车、将帅不能照面，无子可动即输。</p>
+                                <button class="h-btn h-btn-primary" @onclick="Start">开始对局</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "over")
+                    {
+                        <div class="mg-xq-overlay">
+                            <div class="mg-xq-dialog">
+                                <span class="mg-xq-kicker">@(_draw ? "DRAW" : _won ? "CHECKMATE" : "DEFEAT")</span>
+                                <h3>@_headline</h3>
+                                <p>@_detail</p>
+                                <button class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                @if (_moves.Count > 0)
+                {
+                    <div class="mg-xq-scores">
+                        <span class="mg-xq-score-cap">记谱</span>
+                        @foreach (var line in ScoreLines)
+                        {
+                            <span class="mg-xq-score-row">@line</span>
+                        }
+                    </div>
+                }
+
+                <div class="mg-xq-tip">点选棋子后再点落点 · U 悔棋 · R 重开</div>
+            </div>
+
+            @if (_notice is not null && _status != "over")
+            {
+                <div class="mg-notice @(_noticeWin ? "mg-notice-win" : "mg-notice-info")">@_notice</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Depth, int BudgetMs, int Slack, int Par);
+
+    /// <summary>
+    /// Depth 是迭代加深的层数上限，BudgetMs 是单次思考的时间上限（WASM 解释执行速度因机器差异极大，靠时限兜底），
+    /// Slack 是「允许偏离最佳着法的分值」，简单档据此选次优甚至送子的着法。
+    /// </summary>
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(2, 240, 420, 620),
+        GameDifficulty.Hard => new(6, 700, 0, 980),
+        _ => new(4, 420, 90, 800)
+    };
+
+    private const int Cols = 9;
+    private const int Rows = 10;
+    private const int Squares = Cols * Rows;
+    private const int Red = 1;
+    private const int Black = -1;
+    private const int Mate = 100000;
+
+    // 棋子序号：1 帅 / 2 仕 / 3 相 / 4 马 / 5 车 / 6 炮 / 7 兵，红为正、黑为负
+    private static readonly string[] RedNames = ["", "帥", "仕", "相", "馬", "車", "炮", "兵"];
+    private static readonly string[] BlackNames = ["", "將", "士", "象", "馬", "車", "砲", "卒"];
+    private static readonly int[] StoneValue = [0, 10000, 200, 220, 440, 960, 480, 100];
+    private static readonly int[] OrthDr = [-1, 1, 0, 0];
+    private static readonly int[] OrthDc = [0, 0, -1, 1];
+    private static readonly int[] HorseDr = [-2, -2, -1, -1, 1, 1, 2, 2];
+    private static readonly int[] HorseDc = [-1, 1, -2, 2, -2, 2, -1, 1];
+
+    private readonly int[] _board = new int[Squares];
+    private readonly List<Move> _rootMoves = [];
+    private readonly List<Move> _uiMoves = [];
+    private readonly List<string> _moves = [];
+    private readonly List<(int From, int To, int Piece, int Capture)> _history = [];
+    private readonly List<Move>[] _pool = new List<Move>[56];
+    private readonly Random _random = new();
+    private readonly System.Diagnostics.Stopwatch _watch = new();
+
+    private ElementReference focusTarget;
+    private GamePreset _conf = Preset(GameDifficulty.Normal);
+    private System.Threading.Timer? _aiTimer;
+    private bool _disposed;
+    private bool _won;
+    private bool _draw;
+    private bool _inCheck;
+    private bool _noticeWin;
+    private int _side = Red;
+    private int _ply;
+    private int _level;
+    private int _nodes;
+    private int _aborted;
+    private int _selected = -1;
+    private int _lastFrom = -1;
+    private int _lastTo = -1;
+    private int _takenRed;
+    private int _score;
+    private string _status = "ready";
+    private string? _notice = "点击红子开始";
+    private string _headline = string.Empty;
+    private string _detail = string.Empty;
+
+    private readonly struct Move
+    {
+        public Move(int from, int to, int piece, int capture)
+        {
+            From = from; To = to; Piece = piece; Capture = capture;
+        }
+
+        public int From { get; }
+        public int To { get; }
+        public int Piece { get; }
+        public int Capture { get; }
+    }
+
+    private bool RedToMove => _side == Red;
+    private string TurnLabel => _status == "over" ? "终局" : RedToMove ? "红" : "黑";
+    private int Advantage => MaterialOf(Red) - MaterialOf(Black);
+
+    /// <summary>记谱每两个半回合折一行：「1. 炮 b8→e8  馬 g9→f7」</summary>
+    private IEnumerable<string> ScoreLines
+    {
+        get
+        {
+            for (var i = 0; i < _moves.Count; i += 2)
+            {
+                var black = i + 1 < _moves.Count ? "  " + _moves[i + 1] : string.Empty;
+                yield return $"{i / 2 + 1}. {_moves[i]}{black}";
+            }
+        }
+    }
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+
+    protected override void OnInitialized()
+    {
+        _conf = Preset(Level);
+        Setup();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _aiTimer?.Dispose();
+        _aiTimer = null;
+        GC.SuppressFinalize(this);
+    }
+
+    // ---- 局面与生命周期 ----
+
+    private void Setup()
+    {
+        Array.Clear(_board);
+        int[] back = [5, 4, 3, 2, 1, 2, 3, 4, 5];
+        for (var c = 0; c < Cols; c++)
+        {
+            _board[c] = -back[c];
+            _board[(Rows - 1) * Cols + c] = back[c];
+        }
+        _board[2 * Cols + 1] = -6; _board[2 * Cols + 7] = -6;
+        _board[7 * Cols + 1] = 6; _board[7 * Cols + 7] = 6;
+        for (var c = 0; c < Cols; c += 2)
+        {
+            _board[3 * Cols + c] = -7;
+            _board[6 * Cols + c] = 7;
+        }
+
+        _side = Red;
+        _ply = 0;
+        _level = 0;
+        _nodes = 0;
+        _takenRed = 0;
+        _score = 0;
+        _won = false;
+        _draw = false;
+        _inCheck = false;
+        _noticeWin = false;
+        _selected = -1;
+        _lastFrom = _lastTo = -1;
+        _moves.Clear();
+        _history.Clear();
+        _uiMoves.Clear();
+        _status = "ready";
+        _notice = "点击红子开始";
+        MarkStart();
+    }
+
+    private void Restart()
+    {
+        _aiTimer?.Dispose();
+        _aiTimer = null;
+        Setup();
+        _ = RefocusAsync(focusTarget);
+    }
+
+    private void Start()
+    {
+        if (_status != "ready") return;
+        _status = "playing";
+        _notice = "红先：点一个红子，再点它的落点";
+        MarkStart();
+    }
+
+    private static int TypeOf(int stone) => Math.Abs(stone);
+    private static int ColorOf(int stone) => stone > 0 ? Red : stone < 0 ? Black : 0;
+    private static string StoneChar(int stone) => stone == 0 ? string.Empty : (stone > 0 ? RedNames[stone] : BlackNames[-stone]);
+    private static string FileOf(int idx) => ((char)('a' + idx % Cols)).ToString();
+    private static string PosOf(int idx) => $"{(char)('a' + idx % Cols)}{Rows - idx / Cols}";
+
+    private int MaterialOf(int color)
+    {
+        var sum = 0;
+        for (var i = 0; i < Squares; i++)
+            if (_board[i] != 0 && ColorOf(_board[i]) == color) sum += StoneValue[TypeOf(_board[i])];
+        return (sum - StoneValue[1]) / 10;
+    }
+
+    private string PointClass(int idx)
+    {
+        var cls = "mg-xq-pt";
+        if (_lastFrom == idx || _lastTo == idx) cls += " last";
+        if (_selected == idx) cls += " picked";
+        if (_inCheck && _status != "over" && TypeOf(_board[idx]) == 1 && ColorOf(_board[idx]) == _side) cls += " royal";
+        return cls;
+    }
+
+    // ---- 玩家操作 ----
+
+    private void ClickPoint(int idx)
+    {
+        if (_status != "playing" || _side != Red) return;
+
+        if (_selected >= 0)
+        {
+            for (var i = 0; i < _uiMoves.Count; i++)
+            {
+                if (_uiMoves[i].From != _selected || _uiMoves[i].To != idx) continue;
+                PlayMove(_uiMoves[i]);
+                if (_status == "playing") ScheduleAi();
+                StateHasChanged();
+                return;
+            }
+        }
+
+        var stone = _board[idx];
+        if (stone != 0 && ColorOf(stone) == Red)
+        {
+            GenLegal(_board, Red, _uiMoves);
+            _selected = idx;
+            _notice = $"已选中 {StoneChar(stone)} {PosOf(idx)}，点目标位置落子";
+            _noticeWin = false;
+            StateHasChanged();
+            return;
+        }
+
+        _selected = -1;
+        _notice = "该你走棋";
+        StateHasChanged();
+    }
+
+    private void PlayMove(Move m)
+    {
+        var mover = ColorOf(m.Piece);
+        var capture = _board[m.To];
+        _history.Add((m.From, m.To, m.Piece, capture));
+        _moves.Add($"{StoneChar(m.Piece)} {PosOf(m.From)}→{PosOf(m.To)}");
+
+        _board[m.To] = m.Piece;
+        _board[m.From] = 0;
+        _lastFrom = m.From;
+        _lastTo = m.To;
+        _selected = -1;
+        _ply++;
+
+        if (capture != 0 && mover == Red) _takenRed += StoneValue[TypeOf(capture)];
+
+        _side = -mover;
+        JudgePosition(mover, capture);
+    }
+
+    /// <summary>走完一步后判定将军 / 绝杀 / 困毙；终局就地结算分数</summary>
+    private void JudgePosition(int mover, int capture)
+    {
+        if (capture != 0 && TypeOf(capture) == 1)
+        {
+            _ = FinishAsync(mover == Red, mover == Red ? "生擒黑将" : "红帅失守");
+            return;
+        }
+
+        GenLegal(_board, _side, _uiMoves);
+        var kingSq = KingSquare(_board, _side);
+        var checkedSide = kingSq < 0 || IsAttacked(_board, kingSq, -_side);
+        _inCheck = checkedSide;
+
+        if (_uiMoves.Count == 0)
+        {
+            var reason = checkedSide
+                ? (_side == Black ? "绝杀黑方" : "被黑方绝杀")
+                : (_side == Black ? "困毙黑方" : "被困毙");
+            _ = FinishAsync(_side == Black, reason);
+            return;
+        }
+
+        if (_inCheck)
+        {
+            _notice = _side == Black ? "你把黑方将军了，等它应将" : "你被将军了，这一步必须解将";
+            _noticeWin = _side == Black;
+        }
+        else
+        {
+            _notice = _side == Black ? "轮到电脑" : "该你走棋";
+            _noticeWin = false;
+        }
+
+        if (_ply >= 240) _ = FinishAsync(false, "长局判和");
+    }
+
+    private void ScheduleAi()
+    {
+        if (_disposed || _status != "playing" || _side != Black) return;
+        _status = "thinking";
+        _notice = "电脑思考中…";
+        StateHasChanged();
+
+        _aiTimer?.Dispose();
+        _aiTimer = new System.Threading.Timer(_ =>
+        {
+            if (_disposed) return;
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed || _status != "thinking") return;
+                _status = "playing";
+                var best = BestMove();
+                if (best is null)
+                {
+                    JudgePosition(Red, 0);
+                }
+                else
+                {
+                    PlayMove(best.Value);
+                    if (_status == "playing")
+                    {
+                        _notice = $"电脑 {_lastText} · 该你走棋";
+                        _noticeWin = false;
+                    }
+                }
+                StateHasChanged();
+            });
+        }, null, 240, System.Threading.Timeout.Infinite);
+    }
+
+    private string _lastText => _lastFrom >= 0 ? $"{StoneChar(_board[_lastTo])} {PosOf(_lastFrom)}→{PosOf(_lastTo)}" : string.Empty;
+
+    private void Undo()
+    {
+        if (_status == "over" || _status == "thinking" || _history.Count == 0) return;
+
+        var steps = _side == Red && _history.Count >= 2 ? 2 : 1;
+        for (var s = 0; s < steps && _history.Count > 0; s++)
+        {
+            var last = _history[^1];
+            _history.RemoveAt(_history.Count - 1);
+            if (_moves.Count > 0) _moves.RemoveAt(_moves.Count - 1);
+
+            _board[last.From] = last.Piece;
+            _board[last.To] = last.Capture;
+            _side = ColorOf(last.Piece);
+            _ply = Math.Max(0, _ply - 1);
+            if (last.Piece > 0 && last.Capture != 0)
+                _takenRed = Math.Max(0, _takenRed - StoneValue[TypeOf(last.Capture)]);
+        }
+
+        RecomputeTaken();
+        _selected = -1;
+        _uiMoves.Clear();
+        _lastFrom = _lastTo = -1;
+        _status = "playing";
+        _notice = "已悔棋，重新落子";
+        _noticeWin = false;
+        _inCheck = IsAttacked(_board, KingSquare(_board, _side), -_side);
+        StateHasChanged();
+    }
+
+    private void RecomputeTaken()
+    {
+        var sum = 0;
+        foreach (var h in _history)
+            if (h.Piece > 0 && h.Capture != 0) sum += StoneValue[TypeOf(h.Capture)];
+        _takenRed = sum;
+        _score = EstimateScore(_won);
+    }
+
+    private int EstimateScore(bool won)
+    {
+        var lead = Math.Max(0, MaterialOf(Red) - MaterialOf(Black)) * 3;
+        var speed = won ? Math.Max(0, 160 - _ply * 2) : 0;
+        return won ? 420 + _takenRed / 10 + speed + lead
+                   : Math.Max(20, _takenRed / 26 + lead / 3);
+    }
+
+    private async Task FinishAsync(bool won, string reason)
+    {
+        if (_status == "over") return;
+        _aiTimer?.Dispose();
+        _aiTimer = null;
+        _status = "over";
+        _won = won;
+        _draw = reason == "长局判和";
+        _headline = _draw ? "🤝 和棋" : won ? "🏆 赢了这盘！" : "💀 棋差一着";
+        _score = EstimateScore(won && !_draw);
+        _detail = $"{reason} · 共 {_ply} 手 · 吃子分值 {_takenRed} · 子力差 {(Advantage >= 0 ? "+" : "")}{Advantage} · 本局 {_score} 分";
+        _notice = null;
+        await ReportAsync(_score, _draw ? GameResults.Draw : won ? GameResults.Win : GameResults.Lose, _detail);
+    }
+
+    // ---- 着法生成 ----
+
+    private static bool OnBoard(int r, int c) => r >= 0 && r < Rows && c >= 0 && c < Cols;
+    private static bool InPalace(int r, int c, int color) =>
+        OnBoard(r, c) && c >= 3 && c <= 5 && (color == Red ? r >= 7 : r <= 2);
+    private static bool OwnTerritory(int r, int color) => color == Red ? r >= 5 : r <= 4;
+
+    private static void AddMove(int[] b, List<Move> moves, int from, int to) =>
+        moves.Add(new Move(from, to, b[from], b[to]));
+
+    private static void GenPseudo(int[] b, int color, List<Move> moves)
+    {
+        moves.Clear();
+        for (var i = 0; i < Squares; i++)
+        {
+            var stone = b[i];
+            if (stone == 0 || ColorOf(stone) != color) continue;
+
+            var r = i / Cols;
+            var c = i % Cols;
+            switch (TypeOf(stone))
+            {
+                case 1: // 帅 / 将：九宫内直行一格（照面在 IsAttacked 里处理）
+                    for (var d = 0; d < 4; d++)
+                    {
+                        var nr = r + OrthDr[d]; var nc = c + OrthDc[d];
+                        if (InPalace(nr, nc, color) && ColorOf(b[nr * Cols + nc]) != color) AddMove(b, moves, i, nr * Cols + nc);
+                    }
+                    break;
+
+                case 2: // 仕 / 士：九宫内斜一格
+                    for (var dr = -1; dr <= 1; dr += 2)
+                        for (var dc = -1; dc <= 1; dc += 2)
+                        {
+                            var nr = r + dr; var nc = c + dc;
+                            if (InPalace(nr, nc, color) && ColorOf(b[nr * Cols + nc]) != color) AddMove(b, moves, i, nr * Cols + nc);
+                        }
+                    break;
+
+                case 3: // 相 / 象：田字，塞象眼、不可过河
+                    for (var dr = -2; dr <= 2; dr += 4)
+                        for (var dc = -2; dc <= 2; dc += 4)
+                        {
+                            var nr = r + dr; var nc = c + dc;
+                            if (!OnBoard(nr, nc) || !OwnTerritory(nr, color)) continue;
+                            if (b[(r + dr / 2) * Cols + (c + dc / 2)] != 0) continue;
+                            if (ColorOf(b[nr * Cols + nc]) != color) AddMove(b, moves, i, nr * Cols + nc);
+                        }
+                    break;
+
+                case 4: // 马：日字，蹩马腿
+                    for (var k = 0; k < 8; k++)
+                    {
+                        var nr = r + HorseDr[k]; var nc = c + HorseDc[k];
+                        if (!OnBoard(nr, nc)) continue;
+                        var legR = r + (Math.Abs(HorseDr[k]) == 2 ? HorseDr[k] / 2 : 0);
+                        var legC = c + (Math.Abs(HorseDc[k]) == 2 ? HorseDc[k] / 2 : 0);
+                        if (b[legR * Cols + legC] != 0) continue;
+                        if (ColorOf(b[nr * Cols + nc]) != color) AddMove(b, moves, i, nr * Cols + nc);
+                    }
+                    break;
+
+                case 5: // 车：直线任意距离
+                    for (var d = 0; d < 4; d++)
+                        for (int nr = r + OrthDr[d], nc = c + OrthDc[d]; OnBoard(nr, nc); nr += OrthDr[d], nc += OrthDc[d])
+                        {
+                            var t = b[nr * Cols + nc];
+                            if (t == 0) { AddMove(b, moves, i, nr * Cols + nc); continue; }
+                            if (ColorOf(t) != color) AddMove(b, moves, i, nr * Cols + nc);
+                            break;
+                        }
+                    break;
+
+                case 6: // 炮：平移走空格，隔一子吃
+                    for (var d = 0; d < 4; d++)
+                    {
+                        var screened = false;
+                        for (int nr = r + OrthDr[d], nc = c + OrthDc[d]; OnBoard(nr, nc); nr += OrthDr[d], nc += OrthDc[d])
+                        {
+                            var t = b[nr * Cols + nc];
+                            if (!screened)
+                            {
+                                if (t == 0) AddMove(b, moves, i, nr * Cols + nc);
+                                else screened = true;
+                            }
+                            else if (t != 0)
+                            {
+                                if (ColorOf(t) != color) AddMove(b, moves, i, nr * Cols + nc);
+                                break;
+                            }
+                        }
+                    }
+                    break;
+
+                default: // 兵 / 卒：直进，过河后可左右平移
+                    {
+                        var fwd = color == Red ? -1 : 1;
+                        var tr = r + fwd;
+                        if (OnBoard(tr, c) && ColorOf(b[tr * Cols + c]) != color) AddMove(b, moves, i, tr * Cols + c);
+                        if (!OwnTerritory(r, color))
+                            for (var dc = -1; dc <= 1; dc += 2)
+                            {
+                                var nc = c + dc;
+                                if (OnBoard(r, nc) && ColorOf(b[r * Cols + nc]) != color) AddMove(b, moves, i, r * Cols + nc);
+                            }
+                    }
+                    break;
+            }
+        }
+    }
+
+    /// <summary>剔除「走完后自家老将仍被攻击（含将帅照面）」的伪合法着法</summary>
+    private static void GenLegal(int[] b, int color, List<Move> buffer)
+    {
+        GenPseudo(b, color, buffer);
+        var king = KingSquare(b, color);
+        for (var i = buffer.Count - 1; i >= 0; i--)
+        {
+            var m = buffer[i];
+            var cap = b[m.To];
+            b[m.To] = m.Piece; b[m.From] = 0;
+            var target = king == m.From ? m.To : king;
+            var bad = IsAttacked(b, target, -color);
+            b[m.From] = m.Piece; b[m.To] = cap;
+            if (bad) buffer.RemoveAt(i);
+        }
+    }
+
+    private static int KingSquare(int[] b, int color)
+    {
+        var want = color == Red ? 1 : -1;
+        for (var i = 0; i < Squares; i++) if (b[i] == want) return i;
+        return -1;
+    }
+
+    /// <summary>倒推 sq 是否被 color 攻击：车与老将的直线（老将含照面）、炮的隔子、马的蹩腿反查、兵的反向吃点</summary>
+    private static bool IsAttacked(int[] b, int sq, int color)
+    {
+        if (sq < 0) return true;
+        var r = sq / Cols;
+        var c = sq % Cols;
+
+        for (var d = 0; d < 4; d++)
+        {
+            var screened = false;
+            for (int nr = r + OrthDr[d], nc = c + OrthDc[d]; OnBoard(nr, nc); nr += OrthDr[d], nc += OrthDc[d])
+            {
+                var t = b[nr * Cols + nc];
+                if (t == 0) continue;
+                if (!screened)
+                {
+                    if (ColorOf(t) == color && (TypeOf(t) == 5 || TypeOf(t) == 1)) return true;
+                    screened = true;
+                }
+                else
+                {
+                    if (ColorOf(t) == color && TypeOf(t) == 6) return true;
+                    break;
+                }
+            }
+        }
+
+        for (var k = 0; k < 8; k++)
+        {
+            var hr = r + HorseDr[k]; var hc = c + HorseDc[k];
+            if (!OnBoard(hr, hc) || b[hr * Cols + hc] != color * 4) continue;
+            var legR = hr + (Math.Abs(HorseDr[k]) == 2 ? -HorseDr[k] / 2 : 0);
+            var legC = hc + (Math.Abs(HorseDc[k]) == 2 ? -HorseDc[k] / 2 : 0);
+            if (b[legR * Cols + legC] == 0) return true;
+        }
+
+        // 兵：红兵在下方往上吃，黑兵在上方往下吃；过河兵还能从左右吃
+        var fwd = color == Red ? 1 : -1;
+        if (OnBoard(r + fwd, c) && b[(r + fwd) * Cols + c] == color * 7) return true;
+        if (!OwnTerritory(r, color))
+            for (var dc = -1; dc <= 1; dc += 2)
+                if (OnBoard(r, c + dc) && b[r * Cols + c + dc] == color * 7) return true;
+
+        return false;
+    }
+
+    // ---- 搜索 ----
+
+    private List<Move> Buffer()
+    {
+        var idx = Math.Min(_level, _pool.Length - 1);
+        return _pool[idx] ??= new List<Move>(96);
+    }
+
+    private Move? BestMove()
+    {
+        GenLegal(_board, Black, _rootMoves);
+        if (_rootMoves.Count == 0) return null;
+
+        _watch.Restart();
+        _nodes = 0;
+        _aborted = 0;
+
+        var ordered = OrderMoves(_rootMoves);
+        Move? best = ordered[0];
+
+        for (var depth = 1; depth <= _conf.Depth; depth++)
+        {
+            var scored = new List<(Move Move, int Score)>(ordered.Count);
+            var alpha = int.MinValue + 1;
+            var iterBest = (Move?)null;
+            var iterScore = int.MinValue;
+
+            foreach (var m in ordered)
+            {
+                var cap = _board[m.To];
+                _board[m.To] = m.Piece; _board[m.From] = 0;
+                var s = -Negamax(depth - 1, alpha, int.MaxValue - 1, Red, 1);
+                _board[m.From] = m.Piece; _board[m.To] = cap;
+                if (_aborted == 1) break;
+
+                scored.Add((m, s));
+                if (s > iterScore) { iterScore = s; iterBest = m; }
+                if (s > alpha) alpha = s;
+            }
+
+            if (_aborted == 1 || iterBest is null || scored.Count == 0) break;
+
+            ordered = scored.OrderByDescending(x => x.Score).Select(x => x.Move).ToList();
+            best = PickWithSlack(ordered, scored, iterBest.Value, iterScore);
+            if (Math.Abs(iterScore) > Mate / 2) break;
+        }
+
+        _watch.Stop();
+        return best;
+    }
+
+    /// <summary>简单 / 中等档在与最佳着法分差 Slack 以内的着法里随机挑一个，做出「会犯错」的棋力</summary>
+    private Move PickWithSlack(List<Move> ordered, List<(Move Move, int Score)> scored, Move iterBest, int iterScore)
+    {
+        if (_conf.Slack <= 0) return iterBest;
+
+        var pool = scored.Where(x => x.Score >= iterScore - _conf.Slack).Select(x => x.Move).ToList();
+        return pool.Count <= 1 ? iterBest : pool[_random.Next(pool.Count)];
+    }
+
+    private List<Move> OrderMoves(List<Move> moves) =>
+        moves.OrderByDescending(m => m.Capture == 0 ? 0 : StoneValue[TypeOf(m.Capture)] * 16 - StoneValue[TypeOf(m.Piece)])
+             .ToList();
+
+    private int Negamax(int depth, int alpha, int beta, int color, int ply)
+    {
+        if (((++_nodes) & 127) == 0 && _watch.ElapsedMilliseconds > _conf.BudgetMs) _aborted = 1;
+        if (_aborted == 1) return 0;
+
+        var moves = Buffer();
+        _level++;
+        var score = Search(depth, alpha, beta, color, ply, moves);
+        _level--;
+        return score;
+    }
+
+    private int Search(int depth, int alpha, int beta, int color, int ply, List<Move> moves)
+    {
+        GenLegal(_board, color, moves);
+        if (moves.Count == 0) return -Mate + ply;
+        if (depth <= 0) return Quiesce(alpha, beta, color, 4, ply);
+
+        moves.Sort((x, y) =>
+        {
+            var vx = x.Capture == 0 ? 0 : StoneValue[TypeOf(x.Capture)] * 16 - StoneValue[TypeOf(x.Piece)];
+            var vy = y.Capture == 0 ? 0 : StoneValue[TypeOf(y.Capture)] * 16 - StoneValue[TypeOf(y.Piece)];
+            return vy.CompareTo(vx);
+        });
+
+        foreach (var m in moves)
+        {
+            var cap = _board[m.To];
+            _board[m.To] = m.Piece; _board[m.From] = 0;
+            var s = -Negamax(depth - 1, -beta, -alpha, -color, ply + 1);
+            _board[m.From] = m.Piece; _board[m.To] = cap;
+            if (_aborted == 1) return 0;
+            if (s >= beta) return beta;
+            if (s > alpha) alpha = s;
+        }
+
+        return alpha;
+    }
+
+    /// <summary>静态搜索：只继续延伸吃子，避免叶节点「以为白吃一子」的 Horizon 误判</summary>
+    private int Quiesce(int alpha, int beta, int color, int depth, int ply)
+    {
+        if (((++_nodes) & 127) == 0 && _watch.ElapsedMilliseconds > _conf.BudgetMs) _aborted = 1;
+        if (_aborted == 1) return 0;
+
+        var stand = Evaluate(color);
+        if (stand >= beta) return stand;
+        if (stand > alpha) alpha = stand;
+        if (depth <= 0) return alpha;
+
+        var buffer = Buffer();
+        _level++;
+        try
+        {
+            var caps = CapturesOnly(buffer, color);
+            for (var i = 0; i < caps.Count; i++)
+            {
+                var m = caps[i];
+                // delta 剪枝：白吃一个小子也翻不了盘的着法不搜
+                if (stand + StoneValue[TypeOf(m.Capture)] + 120 < alpha) continue;
+
+                var cap = _board[m.To];
+                _board[m.To] = m.Piece; _board[m.From] = 0;
+                var illegal = IsAttacked(_board, KingAfter(m.From, m.To, color), -color);
+                var s = illegal ? int.MinValue + 1 : -Quiesce(-beta, -alpha, -color, depth - 1, ply + 1);
+                _board[m.From] = m.Piece; _board[m.To] = cap;
+                if (_aborted == 1) return 0;
+                if (illegal) continue;
+                if (s >= beta) return s;
+                if (s > alpha) alpha = s;
+            }
+
+            return alpha;
+        }
+        finally
+        {
+            _level--;
+        }
+    }
+
+    /// <summary>把 buffer 里的伪合法着法就地过滤成「吃子」并按战利品排序返回（不额外分配列表）</summary>
+    private List<Move> CapturesOnly(List<Move> buffer, int color)
+    {
+        GenPseudo(_board, color, buffer);
+        for (var i = buffer.Count - 1; i >= 0; i--)
+            if (buffer[i].Capture == 0) buffer.RemoveAt(i);
+
+        buffer.Sort((x, y) => StoneValue[TypeOf(y.Capture)].CompareTo(StoneValue[TypeOf(x.Capture)]));
+        return buffer;
+    }
+
+    private int KingAfter(int from, int to, int color)
+    {
+        var king = KingSquare(_board, color);
+        return king == from ? to : king;
+    }
+
+    private int Evaluate(int color)
+    {
+        var score = 0;
+        for (var i = 0; i < Squares; i++)
+        {
+            var stone = _board[i];
+            if (stone == 0) continue;
+
+            var type = TypeOf(stone);
+            var r = i / Cols;
+            var c = i % Cols;
+            var v = StoneValue[type];
+            var center = 4 - Math.Abs(c - 4);
+
+            switch (type)
+            {
+                case 4:
+                    v += 14 * center + 10 * Math.Max(0, 5 - Math.Abs(r - 5));
+                    break;
+                case 5:
+                    v += 10 * center + (stone > 0 ? Math.Max(0, 8 - r) : Math.Max(0, r - 1)) * 4;
+                    break;
+                case 6:
+                    v += 12 * center;
+                    if (KingSquare(_board, -ColorOf(stone)) / Cols == r) v += 40;
+                    break;
+                case 7:
+                    if (!OwnTerritory(r, stone > 0 ? Red : Black))
+                    {
+                        v += 70 + 6 * center;
+                        v += stone > 0 ? Math.Max(0, 5 - r) * 10 : Math.Max(0, r - 4) * 10;
+                    }
+                    break;
+                case 2:
+                case 3:
+                    v += 6;
+                    break;
+            }
+
+            score += stone > 0 ? v : -v;
+        }
+
+        return color == Red ? score : -score;
+    }
+
+    // ---- 输入 ----
+
+    private async Task HandleKeyDown(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "r" or "R":
+                Restart();
+                break;
+            case "u" or "U":
+                Undo();
+                break;
+            case "Enter" or " " when _status == "ready":
+                Start();
+                break;
+        }
+        await Task.CompletedTask;
+    }
+}

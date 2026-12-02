@@ -31,8 +31,12 @@ public static class GameScoreCatalog
         ["super-mario"] = new("超级玛丽", 8000, 11000, 13000),
         ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000),
         ["doudizhu"] = new("斗地主", 200, 360, 600),
-        ["racing"] = new("狂飙赛车", 3000, 5000, 8000),
-        ["hill-climb"] = new("登山赛车", 130, 160, 190)
+        // 狂飙赛车改成卡丁车环形赛道后，得分来源换成名次 + 漂移 + 金币
+        ["racing"] = new("卡丁飞车", 1500, 2200, 3000),
+        ["hill-climb"] = new("登山赛车", 130, 160, 190),
+        ["xiangqi"] = new("中国象棋", 620, 800, 980),
+        ["gomoku"] = new("五子棋", 240, 300, 380),
+        ["tank-battle"] = new("坦克大战", 4800, 7500, 10500)
     };
 
     public static (string Name, int Reference)? Find(string? code, string? difficulty)

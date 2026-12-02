@@ -1,0 +1,912 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+@* 卡丁车环形赛道（参考《QQ 飞车》的漂移集气 + 氮气喷射 + 道具箱玩法）：
+   俯视整条赛道，玩家是真实物理（车头角 / 速度角分离，漂移时甩尾），电脑沿中心线按曲率减速。 *@
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKeyDown" @onkeyup="HandleKeyUp" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@LapLabel</span><span class="mg-stat-label">圈数</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_rank</span><span class="mg-stat-label">名次 / @TotalRacers</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@SpeedKmh</span><span class="mg-stat-label">km/h</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_raceTime.ToString("0.0")</span><span class="mg-stat-label">秒 / @_conf.TimeLimit</span></div>
+            </div>
+
+            <div class="mg-controls">
+                @if (_status == "ready")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Start">绿灯起步</button>
+                }
+                else if (_status == "running")
+                {
+                    <button class="h-btn" @onclick="TogglePause">暂停</button>
+                    <button class="h-btn h-btn-primary" disabled="@(_n2o <= 0)" @onclick="UseN2o">氮气瓶 ×@_n2o</button>
+                }
+                else if (_status == "paused")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="TogglePause">继续</button>
+                }
+                <button class="h-btn" @onclick="Restart">重新开始</button>
+            </div>
+
+            <div class="mg-kart-keys">
+                <span>↑ / W 油门 · ↓ / S 刹车</span>
+                <span>← → / A D 转向</span>
+                <span>Shift / 空格 漂移集气，松手喷射</span>
+                <span>N 用氮气瓶 · P 暂停 · R 重开</span>
+            </div>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-kart">
+                <div class="mg-kart-hud">
+                    <span class="mg-kart-pos">第 @_rank 位</span>
+                    <span class="mg-kart-charge" title="漂移集气">
+                        <i style="@($"width:{Math.Min(100, _charge):0}%")"></i>
+                        <b>@(_charge <= 0 ? "漂移集气" : $"集气 {_charge:0}%")</b>
+                    </span>
+                    <span class="mg-kart-badges">
+                        @if (_chain > 1)
+                        {
+                            <span class="mg-kart-chain">连喷 ×@_chain</span>
+                        }
+                        @if (_boostLeft > 0)
+                        {
+                            <span class="mg-kart-boost">N₂O</span>
+                        }
+                        @if (_shieldLeft > 0)
+                        {
+                            <span class="mg-kart-shield">护盾</span>
+                        }
+                        <span title="金币">🪙 @_coins</span>
+                        <span title="氮气瓶">🧪 @_n2o</span>
+                    </span>
+                </div>
+
+                <div class="mg-kart-scene">
+                    <svg class="mg-kart-svg" viewBox="0 0 1000 660" preserveAspectRatio="xMidYMid meet"
+                         aria-label="卡丁车环形赛道，俯视整条赛道">
+                        <rect x="0" y="0" width="1000" height="660" fill="#7cb56a" />
+                        <g class="mg-kart-turf">
+                            @for (var i = 0; i < 26; i++)
+                            {
+                                var x = (i * 137) % 960 + 20;
+                                var y = (i * 233) % 620 + 20;
+                                <circle cx="@x" cy="@y" r="@(16 + i % 4 * 5)" />
+                            }
+                        </g>
+
+                        <path class="mg-kart-shoulder" d="@_trackPath" />
+                        <path class="mg-kart-curb" d="@_trackPath" />
+                        <path class="mg-kart-asphalt" d="@_trackPath" />
+                        <path class="mg-kart-center" d="@_trackPath" />
+
+                        @foreach (var cell in _startCells)
+                        {
+                            <rect x="@($"{cell.X:0.#}")" y="@($"{cell.Y:0.#}")" width="11" height="11"
+                                  fill="@(cell.Dark ? "#f4f6fb" : "#2b3245")" />
+                        }
+
+                        @foreach (var skid in _skids)
+                        {
+                            <line class="mg-kart-skid" x1="@($"{skid.X1:0.#}")" y1="@($"{skid.Y1:0.#}")"
+                                  x2="@($"{skid.X2:0.#}")" y2="@($"{skid.Y2:0.#}")" />
+                        }
+
+                        @foreach (var coin in _coinsList)
+                        {
+                            <circle class="mg-kart-coin" cx="@($"{coin.X:0.#}")" cy="@($"{coin.Y:0.#}")" r="7" />
+                        }
+
+                        @foreach (var box in _boxes)
+                        {
+                            if (!box.Taken)
+                            {
+                                <g transform="@($"translate({box.X:0.#},{box.Y:0.#})")">
+                                    <rect x="-11" y="-11" width="22" height="22" rx="4" fill="#ffd83d" stroke="#c58a00" stroke-width="2" />
+                                    <text x="0" y="5" text-anchor="middle" font-size="13">🎁</text>
+                                </g>
+                            }
+                        }
+
+                        @foreach (var r in _rivals)
+                        {
+                            var view = r.View;
+                            <g transform="@($"translate({view.X:0.#},{view.Y:0.#}) rotate({view.Heading * 57.2958:0.#})")">
+                                <ellipse cx="0" cy="10" rx="15" ry="4" fill="#1d3a22" opacity=".22" />
+                                <rect x="-9" y="-12" width="7" height="5" rx="2" fill="#20263a" />
+                                <rect x="3" y="-12" width="7" height="5" rx="2" fill="#20263a" />
+                                <rect x="-9" y="7" width="7" height="5" rx="2" fill="#20263a" />
+                                <rect x="3" y="7" width="7" height="5" rx="2" fill="#20263a" />
+                                <path d="M-10,-6 L7,-8 L13,0 L7,8 L-10,6 Z" fill="@r.Color" stroke="#20263a" stroke-width="1.6" />
+                                <circle cx="-1" cy="0" r="4" fill="#20263a" />
+                                <circle cx="-1" cy="0" r="2.2" fill="@r.Color" />
+                            </g>
+                        }
+
+                        <g transform="@($"translate({_px:0.#},{_py:0.#}) rotate({_heading * 57.2958:0.#})")">
+                            @if (_boostLeft > 0)
+                            {
+                                <path d="M-11,-4 L-26,0 L-11,4 Z" fill="#ff9f43" opacity=".9" />
+                                <path d="M-11,-2 L-19,0 L-11,2 Z" fill="#ffe066" />
+                            }
+                            <ellipse cx="0" cy="11" rx="16" ry="4" fill="#1d3a22" opacity=".25" />
+                            <rect x="-10" y="-13" width="8" height="6" rx="2" fill="#20263a" />
+                            <rect x="4" y="-13" width="8" height="6" rx="2" fill="#20263a" />
+                            <rect x="-10" y="7" width="8" height="6" rx="2" fill="#20263a" />
+                            <rect x="4" y="7" width="8" height="6" rx="2" fill="#20263a" />
+                            <path d="M-11,-7 L8,-9 L15,0 L8,9 L-11,7 Z" fill="#e0453a" stroke="#7d1f1f" stroke-width="2" />
+                            <path d="M-11,-7 L-13,-9 L-13,9 L-11,7 Z" fill="#39415a" />
+                            <circle cx="0" cy="0" r="4.6" fill="#20263a" />
+                            <circle cx="0" cy="0" r="2.6" fill="#f4f6fb" />
+                        </g>
+
+                    </svg>
+
+                    @if (_status is "countdown" or "ready")
+                    {
+                        <div class="mg-kart-count">@CountdownText</div>
+                    }
+
+                    @if (_status == "ready")
+                    {
+                        <div class="mg-kart-overlay">
+                            <div class="mg-kart-dialog">
+                                <span class="mg-kart-kicker">KART CIRCUIT · @_conf.Laps 圈</span>
+                                <h3>漂移集气，氮气冲线</h3>
+                                <p>按住 Shift / 空格配合转向就能甩尾漂移，集满气松手自动喷射；连续漂移会叠连喷倍率。🎁 道具箱随机给氮气、护盾或金币，冲出赛道会被草地拖慢。</p>
+                                <button class="h-btn h-btn-primary" @onclick="Start">上车起步</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "paused")
+                    {
+                        <div class="mg-kart-overlay">
+                            <div class="mg-kart-dialog">
+                                <span class="mg-kart-kicker">PAUSED</span>
+                                <h3>已暂停</h3>
+                                <p>按 P 或点按钮继续比赛。</p>
+                                <button class="h-btn h-btn-primary" @onclick="TogglePause">继续比赛</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "over")
+                    {
+                        <div class="mg-kart-overlay">
+                            <div class="mg-kart-dialog">
+                                <span class="mg-kart-kicker">@(_finished ? "FINISH" : "TIME UP")</span>
+                                <h3>@_headline</h3>
+                                <p>@_detail</p>
+                                <button class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mg-kart-touch">
+                    <button type="button" aria-label="向左转" @onpointerdown="@(() => SetSteer(-1))"
+                            @onpointerup="@(() => SetSteer(0))" @onpointerleave="@(() => SetSteer(0))"
+                            @onpointercancel="@(() => SetSteer(0))">◀</button>
+                    <button type="button" aria-label="刹车" @onpointerdown="@(() => SetBrake(true))"
+                            @onpointerup="@(() => SetBrake(false))" @onpointerleave="@(() => SetBrake(false))"
+                            @onpointercancel="@(() => SetBrake(false))">刹车</button>
+                    <button type="button" aria-label="漂移" class="drift" @onpointerdown="@(() => SetDrift(true))"
+                            @onpointerup="@(() => SetDrift(false))" @onpointerleave="@(() => SetDrift(false))"
+                            @onpointercancel="@(() => SetDrift(false))">漂移</button>
+                    <button type="button" aria-label="油门" class="gas" @onpointerdown="@(() => SetGas(true))"
+                            @onpointerup="@(() => SetGas(false))" @onpointerleave="@(() => SetGas(false))"
+                            @onpointercancel="@(() => SetGas(false))">油门</button>
+                    <button type="button" aria-label="向右转" @onpointerdown="@(() => SetSteer(1))"
+                            @onpointerup="@(() => SetSteer(0))" @onpointerleave="@(() => SetSteer(0))"
+                            @onpointercancel="@(() => SetSteer(0))">▶</button>
+                </div>
+            </div>
+
+            @if (_message is not null && _status == "running")
+            {
+                <div class="mg-notice mg-notice-info">@_message</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Laps, int Opponents, double AiSkill, double Grip, int TimeLimit, int Par);
+
+    /// <summary>圈数更多、对手更快更粘、抓地更低（更难控车），时限也压得更紧</summary>
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(2, 2, 0.62, 9.5, 200, 1500),
+        GameDifficulty.Hard => new(4, 4, 0.97, 7.4, 240, 3000),
+        _ => new(3, 3, 0.82, 8.6, 200, 2200)
+    };
+
+    private const int Samples = 220;
+    private const double HalfWidth = 46;
+    private const double Vmax = 300;          // 世界单位 / 秒
+    private const double TickSeconds = 1.0 / 50;
+    private const double DriftRate = 3.1;     // 漂移时车头转向速度
+    private const double SteerRate = 2.05;    // 正常转向速度
+    private static readonly string[] RivalColors = ["#3f7ad6", "#f0a02a", "#8e5cd6", "#2fa37a", "#d9544f"];
+
+    private readonly double[] _tx = new double[Samples];
+    private readonly double[] _ty = new double[Samples];
+    private readonly double[] _curv = new double[Samples];
+    private readonly Random _random = new();
+    private readonly List<(double X, double Y, bool Dark)> _startCells = [];
+    private readonly List<(double X, double Y)> _coinsList = [];
+    private readonly List<Box> _boxes = [];
+    private readonly List<(double X1, double Y1, double X2, double Y2)> _skids = [];
+    private readonly List<Rival> _rivals = [];
+
+    private ElementReference focusTarget;
+    private System.Threading.Timer? _timer;
+    private GamePreset _conf = Preset(GameDifficulty.Normal);
+    private string _trackPath = string.Empty;
+    private double _trackLen;
+    private double _segLen;
+    private int _ticking;
+    private bool _disposed;
+    private bool _finished;
+    private bool _gas;
+    private bool _brake;
+    private bool _driftKey;
+    private bool _drifting;
+    private bool _halfPassed;
+    private int _steer;
+    private int _hint;
+    private string _status = "ready";
+    private string? _message;
+    private string _headline = string.Empty;
+    private string _detail = string.Empty;
+
+    private double _px, _py, _heading, _velAngle, _speed, _total, _prevDist;
+    private double _charge, _boostLeft, _shieldLeft, _chainLeft, _countdown, _raceTime, _driftScore;
+    private int _chain;
+    private int _lap = 1;
+    private int _coins;
+    private int _n2o;
+    private int _rank = 1;
+    private DateTime _lastTick = DateTime.Now;
+
+    private record struct KartView(double X, double Y, double Heading);
+
+    private sealed class Rival
+    {
+        public required string Color { get; init; }
+        public double Skill { get; init; }
+        public double Wobble { get; init; }
+        public double Dist { get; set; }
+        public double Total { get; set; }
+        public double Speed { get; set; }
+        public double Heading { get; set; }
+        public KartView View { get; set; }
+    }
+
+    private sealed class Box
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+        public bool Taken { get; set; }
+        public double Respawn { get; set; }
+    }
+
+    private int TotalRacers => _rivals.Count + 1;
+    private int SpeedKmh => (int)Math.Round(Math.Max(0, _speed) * 0.42);
+    private string LapLabel => $"{Math.Min(_lap, _conf.Laps)}/{_conf.Laps}";
+    private string CountdownText => _status == "ready" ? "READY"
+        : _countdown > 2.0 ? "3" : _countdown > 1.0 ? "2" : _countdown > 0.15 ? "1" : "GO!";
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+
+    protected override void OnInitialized()
+    {
+        BuildTrack();
+        Reset();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        StopTimer();
+        GC.SuppressFinalize(this);
+    }
+
+    // ---- 赛道 ----
+
+    /// <summary>由带波动的椭圆采样，平滑后按等弧长重采样，索引与里程就能线性换算</summary>
+    private void BuildTrack()
+    {
+        var raw = new List<(double X, double Y)>(Samples * 4);
+        const int dense = Samples * 4;
+        for (var i = 0; i < dense; i++)
+        {
+            var a = 2 * Math.PI * i / dense;
+            var wob = 1 + 0.19 * Math.Sin(3 * a + 0.4) + 0.10 * Math.Cos(2 * a - 0.9);
+            raw.Add((500 + 340 * wob * Math.Cos(a), 330 + 195 * wob * Math.Sin(a)));
+        }
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var smoothed = new List<(double X, double Y)>(raw.Count);
+            for (var i = 0; i < raw.Count; i++)
+            {
+                var p = raw[(i - 1 + raw.Count) % raw.Count];
+                var q = raw[i];
+                var r = raw[(i + 1) % raw.Count];
+                smoothed.Add(((p.X + 2 * q.X + r.X) / 4, (p.Y + 2 * q.Y + r.Y) / 4));
+            }
+            raw = smoothed;
+        }
+
+        var cum = new double[raw.Count + 1];
+        for (var i = 0; i < raw.Count; i++)
+        {
+            var a = raw[i];
+            var b = raw[(i + 1) % raw.Count];
+            cum[i + 1] = cum[i] + Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+        }
+        _trackLen = cum[^1];
+        _segLen = _trackLen / Samples;
+
+        var src = 0;
+        for (var i = 0; i < Samples; i++)
+        {
+            var target = _segLen * i;
+            while (src < raw.Count - 1 && cum[src + 1] < target) src++;
+            var span = cum[src + 1] - cum[src];
+            var t = span <= 0 ? 0 : (target - cum[src]) / span;
+            var a = raw[src];
+            var b = raw[(src + 1) % raw.Count];
+            _tx[i] = a.X + (b.X - a.X) * t;
+            _ty[i] = a.Y + (b.Y - a.Y) * t;
+        }
+
+        for (var i = 0; i < Samples; i++)
+        {
+            var prev = (i - 1 + Samples) % Samples;
+            var next = (i + 1) % Samples;
+            var a1 = Math.Atan2(_ty[i] - _ty[prev], _tx[i] - _tx[prev]);
+            var a2 = Math.Atan2(_ty[next] - _ty[i], _tx[next] - _tx[i]);
+            _curv[i] = Math.Min(1, Math.Abs(AngleDelta(a2 - a1)) * 34);
+        }
+
+        var sb = new System.Text.StringBuilder("M");
+        for (var i = 0; i < Samples; i++)
+            sb.Append($"{_tx[i]:0.#},{_ty[i]:0.#} ");
+        _trackPath = sb + "Z";
+
+        BuildStartCells();
+
+        _coinsList.Clear();
+        for (var i = 0; i < 24; i++)
+        {
+            var dist = _trackLen * (i + 0.5) / 24;
+            var p = PointAt(dist, OffAt(dist, 0.5));
+            _coinsList.Add((p.X, p.Y));
+        }
+    }
+
+    private void BuildStartCells()
+    {
+        _startCells.Clear();
+        var tangent = TangentAt(0);
+        for (var i = 0; i < 8; i++)
+            for (var j = 0; j < 2; j++)
+            {
+                var lateral = -HalfWidth + (i + 0.5) * (2 * HalfWidth / 8);
+                var along = (j - 0.5) * 12;
+                var p = PointAt(0, lateral);
+                var x = p.X + Math.Cos(tangent) * along - 5.5;
+                var y = p.Y + Math.Sin(tangent) * along - 5.5;
+                _startCells.Add((x, y, (i + j) % 2 == 0));
+            }
+    }
+
+    private (double X, double Y) PointAt(double dist, double lateral)
+    {
+        var d = dist - Math.Floor(dist / _trackLen) * _trackLen;
+        var f = d / _segLen;
+        var i = (int)Math.Floor(f) % Samples;
+        var t = f - Math.Floor(f);
+        var j = (i + 1) % Samples;
+        var x = _tx[i] + (_tx[j] - _tx[i]) * t;
+        var y = _ty[i] + (_ty[j] - _ty[i]) * t;
+        var ang = Math.Atan2(_ty[j] - _ty[i], _tx[j] - _tx[i]);
+        return (x + Math.Cos(ang + Math.PI / 2) * lateral, y + Math.Sin(ang + Math.PI / 2) * lateral);
+    }
+
+    private double TangentAt(double dist)
+    {
+        var d = dist - Math.Floor(dist / _trackLen) * _trackLen;
+        var i = (int)Math.Floor(d / _segLen) % Samples;
+        var j = (i + 1) % Samples;
+        return Math.Atan2(_ty[j] - _ty[i], _tx[j] - _tx[i]);
+    }
+
+    private double CurvAhead(double dist, double window)
+    {
+        var worst = 0.0;
+        for (double s = 0; s <= window; s += _segLen * 2)
+        {
+            var i = (int)((dist + s) % _trackLen / _segLen) % Samples;
+            if (_curv[i] > worst) worst = _curv[i];
+        }
+        return worst;
+    }
+
+    private static double OffAt(double dist, double ratio) => (ratio - 0.5) * HalfWidth * 1.2;
+
+    private static double AngleDelta(double a)
+    {
+        while (a > Math.PI) a -= 2 * Math.PI;
+        while (a < -Math.PI) a += 2 * Math.PI;
+        return a;
+    }
+
+    // ---- 生命周期 ----
+
+    private void Reset()
+    {
+        StopTimer();
+        _conf = Preset(Level);
+        _rivals.Clear();
+        _skids.Clear();
+        _boxes.Clear();
+
+        var start = PointAt(_trackLen - 18, 0);
+        _px = start.X; _py = start.Y;
+        _heading = TangentAt(0);
+        _velAngle = _heading;
+        _speed = 0;
+        _total = 0;
+        _prevDist = _trackLen - 18;
+        _hint = Samples - 2;
+        _charge = 0;
+        _boostLeft = 0;
+        _shieldLeft = 0;
+        _chainLeft = 0;
+        _chain = 0;
+        _lap = 1;
+        _coins = 0;
+        _n2o = 1;
+        _rank = 1;
+        _raceTime = 0;
+        _countdown = 3.4;
+        _driftScore = 0;
+        _drifting = false;
+        _gas = _brake = _driftKey = false;
+        _steer = 0;
+        _finished = false;
+        _message = null;
+        _status = "ready";
+
+        for (var i = 0; i < _conf.Opponents; i++)
+        {
+            var dist = _trackLen - 18 - (i + 1) * 34;
+            var lateral = (i % 2 == 0 ? 1 : -1) * 20;
+            var p = PointAt(dist, lateral);
+            _rivals.Add(new Rival
+            {
+                Color = RivalColors[i % RivalColors.Length],
+                Skill = Math.Clamp(_conf.AiSkill - i * 0.045 + _random.NextDouble() * 0.05, 0.42, 1.05),
+                Wobble = _random.NextDouble() * 6.28,
+                Dist = dist < 0 ? dist + _trackLen : dist,
+                Total = 0,
+                Speed = 0,
+                Heading = TangentAt(dist),
+                View = new KartView(p.X, p.Y, TangentAt(dist))
+            });
+        }
+
+        for (var i = 0; i < 6; i++)
+        {
+            var p = PointAt(_trackLen * (0.07 + i * 0.155), OffAt(0, i % 3 == 0 ? 0.5 : 0.32));
+            _boxes.Add(new Box { X = p.X, Y = p.Y });
+        }
+
+        MarkStart();
+    }
+
+    private void Restart()
+    {
+        Reset();
+        _ = RefocusAsync(focusTarget);
+    }
+
+    private void Start()
+    {
+        if (_status != "ready") return;
+        _status = "countdown";
+        _countdown = 3.4;
+        _lastTick = DateTime.Now;
+        MarkStart();
+        StartTimer();
+    }
+
+    private void TogglePause()
+    {
+        if (_status == "running") { _status = "paused"; StopTimer(); }
+        else if (_status == "paused") { _status = "running"; _lastTick = DateTime.Now; StartTimer(); }
+    }
+
+    private void StartTimer()
+    {
+        StopTimer();
+        var ms = (int)(TickSeconds * 1000);
+        _timer = new System.Threading.Timer(OnTick, null, ms, ms);
+    }
+
+    private void StopTimer()
+    {
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void OnTick(object? state)
+    {
+        if (_disposed || Interlocked.Exchange(ref _ticking, 1) == 1) return;
+
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                Step();
+                if (!_disposed) StateHasChanged();
+            }
+            finally { Interlocked.Exchange(ref _ticking, 0); }
+        });
+    }
+
+    // ---- 每帧 ----
+
+    private void Step()
+    {
+        if (_status is not ("running" or "countdown")) return;
+
+        var now = DateTime.Now;
+        var dt = Math.Clamp((now - _lastTick).TotalSeconds, 0, 0.12);
+        _lastTick = now;
+        if (dt <= 0) return;
+
+        if (_status == "countdown")
+        {
+            _countdown -= dt;
+            if (_countdown <= 0.05) { _status = "running"; _message = "绿灯！按住油门，弯道漂移集气"; }
+            return;
+        }
+
+        _raceTime += dt;
+        _boostLeft = Math.Max(0, _boostLeft - dt);
+        _shieldLeft = Math.Max(0, _shieldLeft - dt);
+        _chainLeft = Math.Max(0, _chainLeft - dt);
+        if (_chainLeft <= 0) _chain = 0;
+
+        Drive(dt);
+        RunRivals(dt);
+        Pickups(dt);
+        Rank();
+
+        if (_lap > _conf.Laps) { _ = FinishAsync(true); return; }
+        if (_raceTime >= _conf.TimeLimit) _ = FinishAsync(false);
+    }
+
+    private void Drive(double dt)
+    {
+        var wantSpeed = _gas ? Vmax * (_boostLeft > 0 ? 1.32 : 1) : _brake ? -70 : 0;
+        var accel = _gas ? (_boostLeft > 0 ? 620 : 400) : _brake ? 720 : 210;
+        _speed += Math.Clamp(wantSpeed - _speed, -accel * dt, accel * dt);
+        if (!_gas && !_brake) _speed *= (float)Math.Max(0, 1 - 0.9 * dt);
+
+        var steering = _steer;
+        var drifting = _driftKey && steering != 0 && _speed > 120;
+
+        if (drifting)
+        {
+            if (!_drifting)
+            {
+                _drifting = true;
+                _message = "甩尾！松开漂移键就能喷射";
+            }
+
+            _heading += steering * DriftRate * dt;
+            var grip = _conf.Grip * 0.42;
+            _velAngle += AngleDelta(_heading - _velAngle) * Math.Min(1, grip * dt);
+            _charge = Math.Min(100, _charge + dt * (46 + 16 * _chain));
+            _speed *= Math.Max(0, 1 - 0.42 * dt);
+            PushSkid();
+        }
+        else
+        {
+            if (_drifting) ReleaseDrift();
+            var speedFactor = Math.Clamp(Math.Abs(_speed) / 150, 0, 1);
+            _heading += steering * SteerRate * speedFactor * dt * (_boostLeft > 0 ? 1.1 : 1);
+            _velAngle += AngleDelta(_heading - _velAngle) * Math.Min(1, _conf.Grip * dt);
+            if (_charge > 0) _charge = Math.Max(0, _charge - dt * 26);
+        }
+
+        var lateral = LateralOffset(out var onTrack);
+        if (!onTrack)
+        {
+            _speed *= Math.Max(0, 1 - 1.9 * dt);
+            _message = "压到草地，回到赛道!";
+            if (Math.Abs(lateral) > HalfWidth + 78) PullOntoTrack();
+        }
+
+        _px += Math.Cos(_velAngle) * _speed * dt;
+        _py += Math.Sin(_velAngle) * _speed * dt;
+
+        var dist = NearestDist();
+        var moved = dist - _prevDist;
+        if (moved > _trackLen * 0.5) moved -= _trackLen;
+        if (moved < -_trackLen * 0.5) moved += _trackLen;
+        if (moved > 0) _total += moved;
+
+        if (!_halfPassed && dist > _trackLen * 0.42 && dist < _trackLen * 0.62) _halfPassed = true;
+        if (_halfPassed && _prevDist > _trackLen * 0.9 && dist < _trackLen * 0.1)
+        {
+            _halfPassed = false;
+            _lap++;
+            if (_lap <= _conf.Laps) _message = $"进入第 {_lap} 圈";
+        }
+        if (moved < -8) _message = "方向反了，掉头回到赛道";
+
+        _prevDist = dist;
+
+        _driftScore += _boostLeft > 0 && _gas ? dt * 26 : 0;
+        if (_drifting) _driftScore += dt * 12;
+    }
+
+    private void ReleaseDrift()
+    {
+        _drifting = false;
+        if (_charge < 22)
+        {
+            _charge = 0;
+            _chain = 0;
+            return;
+        }
+
+        var power = _charge / 100;
+        _chain = _chainLeft > 0 ? _chain + 1 : 1;
+        _chainLeft = 1.6;
+        _boostLeft = Math.Min(3.4, 0.9 + power * 2.2 + (_chain - 1) * 0.35);
+        _driftScore += power * 120 * Math.Min(3, _chain);
+        _message = _chain > 1 ? $"连喷 ×{_chain}！喷射 {_boostLeft:0.0} 秒" : $"小喷！喷射 {_boostLeft:0.0} 秒";
+        _charge = 0;
+    }
+
+    private double LateralOffset(out bool onTrack)
+    {
+        var i = _hint;
+        var dx = _px - _tx[i];
+        var dy = _py - _ty[i];
+        var ang = TangentAt(i * _segLen);
+        var lateral = dx * Math.Cos(ang + Math.PI / 2) + dy * Math.Sin(ang + Math.PI / 2);
+        onTrack = Math.Abs(lateral) <= HalfWidth;
+        return lateral;
+    }
+
+    private void PullOntoTrack()
+    {
+        var dist = NearestDist();
+        var lateral = Math.Clamp(LateralOffset(out _), -HalfWidth, HalfWidth);
+        var p = PointAt(dist, lateral * 0.9);
+        _px = p.X; _py = p.Y;
+        _speed *= 0.55;
+    }
+
+    private double NearestDist()
+    {
+        var best = _hint;
+        var bestD = double.MaxValue;
+        for (var k = -10; k <= 10; k++)
+        {
+            var i = (_hint + k + Samples) % Samples;
+            var dx = _px - _tx[i];
+            var dy = _py - _ty[i];
+            var d = dx * dx + dy * dy;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        _hint = best;
+        return best * _segLen;
+    }
+
+    private void PushSkid()
+    {
+        if (_skids.Count > 90) _skids.RemoveAt(0);
+        var rear = _heading + Math.PI;
+        var lx = _px + Math.Cos(rear) * 10 + Math.Cos(rear + Math.PI / 2) * 8;
+        var ly = _py + Math.Sin(rear) * 10 + Math.Sin(rear + Math.PI / 2) * 8;
+        _skids.Add((lx, ly, lx - Math.Cos(_velAngle) * 9, ly - Math.Sin(_velAngle) * 9));
+    }
+
+    private void RunRivals(double dt)
+    {
+        foreach (var r in _rivals)
+        {
+            var corner = CurvAhead(r.Dist, 130);
+            var target = Vmax * (0.60 + 0.36 * r.Skill) * (1 - 0.46 * corner) + 34;
+            r.Speed += (target - r.Speed) * Math.Min(1, dt * 2.4);
+            r.Dist += r.Speed * dt;
+            r.Total += r.Speed * dt;
+            if (r.Dist >= _trackLen) r.Dist -= _trackLen;
+
+            var ideal = -Math.Sign(Math.Sin(r.Wobble + r.Dist * 0.004)) * HalfWidth * 0.45 * corner;
+            var lateral = ideal + Math.Sin(r.Wobble + r.Dist * 0.011) * 12;
+            var p = PointAt(r.Dist, lateral);
+            var ahead = PointAt(r.Dist + 26, lateral);
+            r.Heading = Math.Atan2(ahead.Y - p.Y, ahead.X - p.X);
+            r.View = new KartView(p.X, p.Y, r.Heading);
+
+            var dx = _px - p.X;
+            var dy = _py - p.Y;
+            if (dx * dx + dy * dy < 26 * 26) Bump(dx, dy);
+        }
+    }
+
+    private void Bump(double dx, double dy)
+    {
+        if (_shieldLeft > 0)
+        {
+            _shieldLeft = 0;
+            _message = "护盾挡下碰撞，速度没掉";
+            return;
+        }
+
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 0.01) len = 0.01;
+        _px += dx / len * 9;
+        _py += dy / len * 9;
+        _speed *= 0.82;
+        _charge = Math.Max(0, _charge - 14);
+        _message = "被撞！集气掉了一点";
+    }
+
+    private void Pickups(double dt)
+    {
+        for (var i = 0; i < _coinsList.Count; i++)
+        {
+            var c = _coinsList[i];
+            if (Near(c.X, c.Y, 16)) _coinsList.RemoveAt(i--);
+        }
+
+        for (var i = 0; i < _boxes.Count; i++)
+        {
+            var box = _boxes[i];
+            if (box.Taken)
+            {
+                box.Respawn -= dt;
+                if (box.Respawn <= 0) box.Taken = false;
+                continue;
+            }
+
+            if (!Near(box.X, box.Y, 22)) continue;
+            box.Taken = true;
+            box.Respawn = 7;
+            OpenBox();
+        }
+    }
+
+    private bool Near(double x, double y, double r)
+    {
+        var dx = _px - x;
+        var dy = _py - y;
+        return dx * dx + dy * dy < r * r;
+    }
+
+    private void OpenBox()
+    {
+        var roll = _random.NextDouble();
+        if (roll < 0.42)
+        {
+            _n2o++;
+            _message = "🧪 捡到氮气瓶，按 N 释放";
+        }
+        else if (roll < 0.72)
+        {
+            _charge = Math.Min(100, _charge + 34);
+            _message = "集气瓶！漂移气槽 +34";
+        }
+        else if (roll < 0.88)
+        {
+            _shieldLeft = 6;
+            _message = "🛡️ 护盾开启，可挡一次撞击";
+        }
+        else
+        {
+            _coins += 3;
+            _message = "🪙 金币 +3";
+        }
+    }
+
+    private void Rank()
+    {
+        var ahead = 0;
+        foreach (var r in _rivals) if (r.Total > _total + 1) ahead++;
+        _rank = ahead + 1;
+    }
+
+    private void UseN2o()
+    {
+        if (_status != "running" || _n2o <= 0) return;
+        _n2o--;
+        _boostLeft = Math.Max(_boostLeft, 2.6);
+        _driftScore += 90;
+        _message = "氮气瓶点着！2.6 秒狂飙";
+    }
+
+    private async Task FinishAsync(bool finished)
+    {
+        if (_status == "over") return;
+        _drifting = false;
+        StopTimer();
+        _status = "over";
+        _finished = finished;
+
+        var placeBonus = !finished ? 120 : _rank switch { 1 => 900, 2 => 640, 3 => 430, _ => 280 };
+        var timeBonus = finished ? Math.Max(0, (int)((_conf.TimeLimit - _raceTime) * 5)) : 0;
+        var score = placeBonus + (int)_driftScore + _coins * 25 + timeBonus;
+
+        _headline = !finished ? "⏱️ 时间到" : _rank == 1 ? "🥇 第一个冲线！" : _rank == 2 ? "🥈 站上领奖台" : "🏁 完赛";
+        _detail = !finished
+            ? $"未完赛 · 跑了 {_lap} / {_conf.Laps} 圈 · 漂移得分 {(int)_driftScore} · 金币 {_coins}"
+            : $"第 {_rank} 名冲线 · {_conf.Laps} 圈 · {_raceTime:0.0} 秒 · 漂移得分 {(int)_driftScore} · 金币 {_coins}";
+
+        await ReportAsync(score, finished && _rank == 1 ? GameResults.Win : finished ? GameResults.Complete : GameResults.Lose, _detail);
+    }
+
+    // ---- 输入 ----
+
+    private void SetGas(bool on)
+    {
+        if (_status == "ready" && on) Start();
+        _gas = on && _status is "running" or "countdown";
+    }
+
+    private void SetBrake(bool on) => _brake = on && _status == "running";
+
+    private void SetSteer(int dir)
+    {
+        if (_status == "ready" && dir != 0) Start();
+        _steer = _status is "running" or "countdown" ? dir : 0;
+    }
+
+    private void SetDrift(bool on)
+    {
+        _driftKey = on && _status == "running";
+        if (!_driftKey && _drifting) ReleaseDrift();
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowLeft" or "a" or "A": SetSteer(-1); break;
+            case "ArrowRight" or "d" or "D": SetSteer(1); break;
+            case "ArrowUp" or "w" or "W": SetGas(true); break;
+            case "ArrowDown" or "s" or "S": SetBrake(true); break;
+            case "Shift": SetDrift(true); break;
+            case " " when _status == "ready": Start(); break;
+            case " " when _status == "running": SetDrift(true); break;
+            case "n" or "N": UseN2o(); break;
+            case "p" or "P": TogglePause(); break;
+            case "r" or "R": Restart(); break;
+        }
+    }
+
+    private void HandleKeyUp(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowLeft" or "a" or "A": if (_steer < 0) SetSteer(0); break;
+            case "ArrowRight" or "d" or "D": if (_steer > 0) SetSteer(0); break;
+            case "ArrowUp" or "w" or "W": _gas = false; break;
+            case "ArrowDown" or "s" or "S": _brake = false; break;
+            case "Shift" or " ": SetDrift(false); break;
+        }
+    }
+}

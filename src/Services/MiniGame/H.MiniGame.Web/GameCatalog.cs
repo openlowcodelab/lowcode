@@ -51,15 +51,30 @@ public static class GameCatalog
             "先叫分（最高 3 分）定地主，地主独拿 3 张底牌。点击手牌选中、再点取消，空格出牌，Esc 不出，H 提示（挑战档关闭）。支持单张、对子、三带一 / 二、顺子、连对、飞机、四带二、炸弹与火箭；每个炸弹或火箭翻倍，春天再翻倍。",
             d => $"3 人局 · 17 张手牌 · 电脑{(DouDiZhuGame.Preset(d).AiSkill >= 80 ? "老手" : DouDiZhuGame.Preset(d).AiSkill >= 60 ? "熟手" : "新手")}", Fullscreen: true),
 
-        new("racing", "狂飙赛车", "🏎️", "竞速", GameDifficulty.Normal,
-            "多车道躲避车流，跑得越远、超车越多，得分越高。",
-            "← → / A D 变道，↑ 给一脚油门，↓ 点刹，捡到 ⚡ 后按空格放氮气，P 暂停，R 重开。撞到车辆损失一条命并有短暂无敌，压到油桶只会打滑掉速；跑完目标里程即冲线。",
-            d => $"{RacingGame.Preset(d).Lanes} 车道 · {RacingGame.Preset(d).Target} m · {RacingGame.Preset(d).Lives} 条命", Fullscreen: true),
+        new("racing", "卡丁飞车", "🏁", "竞速", GameDifficulty.Normal,
+            "环形赛道卡丁车：漂移集气、松手喷气、抢在对手之前冲线。",
+            "↑ / W 油门，↓ / S 刹车或倒车，← → / A D 转向。过弯时按住 Shift（或空格）配合方向键甩尾漂移，气槽攒够松手就自动喷射，接连再漂能叠连喷倍率。🎁 道具箱随机给氮气瓶（按 N 释放）、集气、护盾或金币；压出白线会被草地拖慢，撞车掉速还会掉气。跑完设定圈数按名次结算，用时超过时限算未完赛，P 暂停、R 重开。",
+            d => $"{KartRacingGame.Preset(d).Laps} 圈 · {KartRacingGame.Preset(d).Opponents} 名对手 · 时限 {KartRacingGame.Preset(d).TimeLimit} 秒", Fullscreen: true),
 
         new("hill-climb", "登山赛车", "⛰️", "竞速", GameDifficulty.Normal,
             "油门冲过起伏的山地，控制重心别翻车，耗尽燃料或翻覆即结束。",
             "→ / D 给油门冲坡，← / A 刹车或下坡倒车。上坡别失速，腾空时踩油门压车头、刹车抬车头，落地姿态差太多会翻车。沿途捡 🪙 加分、⛽ 补燃料，跑到终点即登顶。",
-            d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 坡度 ×{HillClimbGame.Preset(d).Rough:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}", Fullscreen: true)
+            d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 坡度 ×{HillClimbGame.Preset(d).Rough:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}", Fullscreen: true),
+
+        new("xiangqi", "中国象棋", "象", "棋牌", GameDifficulty.Normal,
+            "红先黑后的完整象棋对局，马蹩腿、象塞眼、炮翻山、将帅照面都按规矩算。",
+            "点自己的棋子选中，再点要去的交叉点落子，棋盘上不标落点，不合规则的点了没反应；再点一次别的子可换选。规则全做：马走日被腿别住、相走田被眼塞住、士不出九宫、炮要隔一个子才吃得着、将帅不能白脸照面；走子后若老将仍被攻击则该着法不让走。电脑用迭代加深 alpha-beta 加吃子静态搜索，按时间预算收手，简单档会故意挑次优着法。把黑方将死或困毙即获胜，U 悔棋（一次退两手）、R 重开。",
+            d => $"最深 {XiangqiGame.Preset(d).Depth} 层搜索 · 思考上限 {XiangqiGame.Preset(d).BudgetMs} ms", Fullscreen: true),
+
+        new("gomoku", "五子棋", "⚫", "棋牌", GameDifficulty.Normal,
+            "15 路棋盘抢先连成五子，三档棋力从随手下到能防双三。",
+            "点交叉点落子，你执黑先行，横、竖、斜任意方向先连成五子即胜，连珠的那几条线会高亮。电脑先抢自己成五、再堵你的成五点，也会做活三冲四，挑战档多算一层对手应对来防双三双四。U 悔棋一次退回你和电脑各一手，R 重开；结算后计分按手数快慢与悔棋次数增减。",
+            d => $"{GomokuGame.Preset(d).Size}×{GomokuGame.Preset(d).Size} 棋盘 · 看 {GomokuGame.Preset(d).Lookahead} 层 · 思考 {GomokuGame.Preset(d).ThinkMs} ms"),
+
+        new("tank-battle", "坦克大战", "🛡️", "动作", GameDifficulty.Normal,
+            "守住底部的老鹰基地，逐波清空来袭的敌方坦克。",
+            "↑ ↓ ← → / WASD 驾驶，按住会一直朝那个方向开，松手即停；空格 / J 开炮。砖墙能一层层打碎，钢墙打不动；水面挡坦克但炮弹能飞过，草地可以把车藏住。敌方坦克会巡游、对齐车道后朝你或基地开火，紫色重坦要吃两发。你的炮弹能和敌弹在空中对消，每波清空后进入下一波，基地被炸或生命耗尽即败，P 暂停、R 重开。",
+            d => $"{TankBattleGame.Preset(d).Waves} 波来袭 · 同屏最多 {TankBattleGame.Preset(d).EnemiesPerWave} 辆 · {TankBattleGame.Preset(d).Lives} 条命", Fullscreen: true)
     ];
 
     public static Entry? Find(string? code) =>
