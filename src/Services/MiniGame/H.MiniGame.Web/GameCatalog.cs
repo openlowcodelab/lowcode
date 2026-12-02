@@ -9,6 +9,10 @@ namespace H.MiniGame.Web;
 /// </summary>
 public static class GameCatalog
 {
+    /// <summary>
+    /// 目录条目。Fullscreen 决定是否提供游戏区全屏：只给「画面被容器尺寸卡住、放大后确实更好玩」的场景类
+    /// 与大桌面类游戏；2048、井字棋这类按固定格子算尺寸的棋盘，放大后只是多一圈留白，不给入口。
+    /// </summary>
     public sealed record Entry(
         string Code,
         string Name,
@@ -17,7 +21,8 @@ public static class GameCatalog
         string Difficulty,
         string Description,
         string HowToPlay,
-
+        Func<string, string> Brief,
+        bool Fullscreen = false);
 
     public static readonly Entry[] All =
     [
@@ -54,7 +59,7 @@ public static class GameCatalog
         new("super-mario", "超级玛丽", "M", "冒险", GameDifficulty.Normal,
             "原创像素风横版跳跃冒险，收集金币、躲避敌人并抵达城堡。",
             "← → / A D 移动，空格 / ↑ / W 跳跃，按住 Shift 加速，P 暂停，R 重开。踩敌人、顶问号砖块并收集金币，在时间结束前抵达城堡；挑战档会出现红色虚线激光干扰。",
-            d => $"{SuperMarioGame.Preset(d).Lives} 条生命 · {SuperMarioGame.Preset(d).Time} 秒 · {(SuperMarioGame.Preset(d).Lasers ? "激光干扰" : "经典闯关")}"),
+            d => $"{SuperMarioGame.Preset(d).Lives} 条生命 · {SuperMarioGame.Preset(d).Time} 秒 · {(SuperMarioGame.Preset(d).Lasers ? "激光干扰" : "经典闯关")}", Fullscreen: true),
 
         new("tetris", "俄罗斯方块", "🧱", "经典", GameDifficulty.Hard,
             "旋转、平移下落方块，填满一行即可消除。",
@@ -64,22 +69,22 @@ public static class GameCatalog
         new("doudizhu", "斗地主", "🀄", "棋牌", GameDifficulty.Normal,
             "三人斗地主：叫地主、拿底牌，先出完手牌的一方获胜。",
             "先叫分（最高 3 分）定地主，地主独拿 3 张底牌。点击手牌选中、再点取消，空格出牌，Esc 不出，H 提示（挑战档关闭）。支持单张、对子、三带一 / 二、顺子、连对、飞机、四带二、炸弹与火箭；每个炸弹或火箭翻倍，春天再翻倍。",
-            d => $"3 人局 · 17 张手牌 · 电脑{(DouDiZhuGame.Preset(d).AiSkill >= 80 ? "老手" : DouDiZhuGame.Preset(d).AiSkill >= 60 ? "熟手" : "新手")}"),
+            d => $"3 人局 · 17 张手牌 · 电脑{(DouDiZhuGame.Preset(d).AiSkill >= 80 ? "老手" : DouDiZhuGame.Preset(d).AiSkill >= 60 ? "熟手" : "新手")}", Fullscreen: true),
 
         new("spider", "蜘蛛纸牌", "🕷️", "棋牌", GameDifficulty.Normal,
             "经典蜘蛛纸牌：把同花色 K→A 依次接龙，收满八套即通关。",
             "点击一列末尾的同花色递减串即可整段搬走，目标是把牌接成同花色 K 到 A，凑满一整套自动收入右侧。牌堆共 5 组、每组 10 张，有空列时不能补牌。U 撤销、H 提示、D 补牌、N 新局。",
-            d => $"{SpiderSolitaireGame.Preset(d).Suits} 花色 · 104 张 · 10 列"),
+            d => $"{SpiderSolitaireGame.Preset(d).Suits} 花色 · 104 张 · 10 列", Fullscreen: true),
 
         new("racing", "狂飙赛车", "🏎️", "竞速", GameDifficulty.Normal,
             "多车道躲避车流，跑得越远、超车越多，得分越高。",
             "← → / A D 变道，↑ 给一脚油门，↓ 点刹，捡到 ⚡ 后按空格放氮气，P 暂停，R 重开。撞到车辆损失一条命并有短暂无敌，压到油桶只会打滑掉速；跑完目标里程即冲线。",
-            d => $"{RacingGame.Preset(d).Lanes} 车道 · {RacingGame.Preset(d).Target} m · {RacingGame.Preset(d).Lives} 条命"),
+            d => $"{RacingGame.Preset(d).Lanes} 车道 · {RacingGame.Preset(d).Target} m · {RacingGame.Preset(d).Lives} 条命", Fullscreen: true),
 
         new("hill-climb", "登山赛车", "⛰️", "竞速", GameDifficulty.Normal,
             "油门冲过起伏的山地，控制重心别翻车，耗尽燃料或翻覆即结束。",
             "→ / D 给油门冲坡，← / A 刹车或下坡倒车。上坡别失速，腾空时踩油门压车头、刹车抬车头，落地姿态差太多会翻车。沿途捡 🪙 加分、⛽ 补燃料，跑到终点即登顶。",
-            d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 坡度 ×{HillClimbGame.Preset(d).Rough:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}")
+            d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 坡度 ×{HillClimbGame.Preset(d).Rough:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}", Fullscreen: true)
     ];
 
     public static Entry? Find(string? code) =>

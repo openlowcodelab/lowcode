@@ -7,19 +7,8 @@
 
 <div class="mg-mario">
     <div class="mg-stage">
+        @* 得分 / 金币 / 计时 / 生命 / 关卡进度都由画布 HUD 绘制，这里只留画布给不了的操作与告警 *@
         <div class="mg-stage-side">
-            <div class="mg-stats">
-                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@coins</span><span class="mg-stat-label">金币</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@FormatTime()</span><span class="mg-stat-label">剩余</span></div>
-            </div>
-            <span class="mg-mario-life" aria-label="@lives 条生命">
-                <span class="mg-mario-life-label">生命</span>
-                @for (var i = 0; i < preset.Lives; i++)
-                {
-                    <i class="@(i < lives ? "on" : "")"></i>
-                }
-            </span>
             @if (HasLasers)
             {
                 <div class="mg-mario-laser @(laserActive ? "active" : laserWarning ? "warning" : "")">
@@ -108,15 +97,6 @@
                     <div class="mg-mario-toast">@message</div>
                 }
             </div>
-
-            <div class="mg-mario-progress" aria-label="关卡进度 @FormatProgress()">
-                <div class="mg-mario-progress-label">
-                    <span>起点</span>
-                    <strong>@FormatProgress()</strong>
-                    <span>城堡</span>
-                </div>
-                <div class="mg-mario-progress-track"><i style="width:@progress%"></i></div>
-            </div>
         </div>
 
 
@@ -169,8 +149,6 @@
         public string Status { get; set; } = "ready";
         public int Score { get; set; }
         public int Coins { get; set; }
-        public int Lives { get; set; } = 3;
-        public int Time { get; set; } = 180;
         public double Progress { get; set; }
         public string Message { get; set; } = string.Empty;
         public bool LaserWarning { get; set; }
@@ -202,8 +180,6 @@
     private string status = "ready";
     private int score;
     private int coins;
-    private int lives;
-    private int time;
     private double progress;
     private string message = string.Empty;
     private bool laserWarning;
@@ -271,8 +247,6 @@
         status = state.Status;
         score = state.Score;
         coins = state.Coins;
-        lives = state.Lives;
-        time = state.Time;
         progress = state.Progress;
         message = state.Message;
         laserWarning = state.LaserWarning;
@@ -329,7 +303,6 @@
         catch (Exception) { }
     }
 
-    private string FormatTime() => $"{time / 60}:{time % 60:D2}";
     private string FormatProgress() => $"{progress:0.#}%";
 
     public async ValueTask DisposeAsync()

@@ -5,6 +5,9 @@ const WORLD_WIDTH = 6200;
 const FINISH_X = 5980;
 const GRAVITY = 1750;
 
+// 像素心（7×6 个「1」格），画布 HUD 用它表示剩余生命
+const HEART = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"];
+
 const PRESETS = {
     "简单": { lives: 5, time: 240, speed: 215, enemySpeed: 34, enemyCount: 7, lasers: false },
     "中等": { lives: 3, time: 180, speed: 250, enemySpeed: 50, enemyCount: 10, lasers: false },
@@ -676,6 +679,21 @@ export function createSuperMario(canvas, options, callback) {
         ctx.globalAlpha = 1;
     }
 
+    function drawHeart(x, y, filled) {
+        ctx.fillStyle = filled ? "#ff5a5f" : "rgba(255, 255, 255, .26)";
+        for (let ry = 0; ry < HEART.length; ry++) {
+            for (let rx = 0; rx < 7; rx++) {
+                if (HEART[ry][rx] === "1") ctx.fillRect(x + rx * 2, y + ry * 2, 2, 2);
+            }
+        }
+    }
+
+    /** 计时按「分:秒」显示，凑整到秒后倒计时不会跳回上一秒 */
+    function formatClock() {
+        const total = Math.max(0, Math.ceil(game.time));
+        return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+    }
+
     function drawHud() {
         ctx.fillStyle = "rgba(20, 42, 72, .78)";
         ctx.fillRect(0, 0, WIDTH, 44);
@@ -683,15 +701,37 @@ export function createSuperMario(canvas, options, callback) {
         ctx.font = "bold 17px monospace";
         ctx.textAlign = "left";
         ctx.fillText("SUPER MARIO", 20, 28);
+
+        ctx.font = "bold 14px monospace";
+        ctx.fillText("生命", 152, 28);
+        for (let i = 0; i < preset.lives; i++) drawHeart(192 + i * 20, 16, i < game.lives);
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 17px monospace";
         ctx.textAlign = "center";
         ctx.fillText("WORLD 1-1", WIDTH / 2, 28);
         ctx.textAlign = "right";
-        ctx.fillText(`SCORE ${String(game.score).padStart(6, "0")}   COIN ${String(game.coins).padStart(2, "0")}   TIME ${Math.ceil(game.time)}`, WIDTH - 20, 28);
+        ctx.fillText(`得分 ${String(game.score).padStart(6, "0")}  金币 ${String(game.coins).padStart(2, "0")}  计时 ${formatClock()}`, WIDTH - 20, 28);
         if (game.time <= 30 && game.status === "playing") {
             ctx.fillStyle = "#ffcf66";
             ctx.textAlign = "center";
-            ctx.fillText("HURRY!", WIDTH / 2, 70);
+            ctx.fillText("时间不足", WIDTH / 2, 70);
         }
+        drawProgress();
+    }
+
+    /** 关卡进度收成右下角的一小段条，压在泥地上也看得清 */
+    function drawProgress() {
+        const w = 180, h = 6, x = WIDTH - 20 - w, y = HEIGHT - 42;
+        const ratio = Math.max(0, Math.min(1, player.x / FINISH_X));
+        ctx.fillStyle = "rgba(20, 42, 72, .55)";
+        ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
+        ctx.fillStyle = "rgba(255, 255, 255, .3)";
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = "#ffd83d";
+        ctx.fillRect(x, y, w * ratio, h);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x + w * ratio - 1, y - 3, 3, h + 6);
     }
 
     function draw() {
@@ -737,8 +777,6 @@ export function createSuperMario(canvas, options, callback) {
             Status: game.status,
             Score: game.score,
             Coins: game.coins,
-            Lives: game.lives,
-            Time: Math.ceil(game.time),
             Progress: Math.max(0, Math.min(100, Math.round(player.x / FINISH_X * 1000) / 10)),
             Message: game.message,
             LaserWarning: preset.lasers && lasers.some(l => laserState(l) === "warning"),

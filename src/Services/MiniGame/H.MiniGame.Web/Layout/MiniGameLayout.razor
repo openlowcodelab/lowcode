@@ -422,6 +422,38 @@
     .mg-stage-side .mg-controls, .mg-stage-side .mg-dpad, .mg-stage-side .mg-tt-pieces { margin: 0; }
     .mg-stage-side .mg-play-hint { display: none; }
 
+    /* ---------- 全屏：只有游戏画面铺满屏幕，工具栏不进全屏 ---------- */
+    /* 只有 GameCatalog 里登记了 Fullscreen 的玩法才会渲染这两个按钮 */
+    .mg-fs-btn { font-size: 12px; }
+    .mg-fs-exit {
+        position: absolute; z-index: 3; top: 10px; right: 12px; display: none;
+        height: 29px; padding-inline: 11px; font-size: 12px;
+        color: #5b6577; background: rgba(255, 255, 255, .92); border-color: var(--mg-line);
+        box-shadow: 0 2px 8px rgba(35, 41, 70, .1);
+    }
+    /* 全屏元素可能被 UA 强制成黑底，不用 !important 抢不回白卡配色 */
+    .mg-play-right:fullscreen { box-sizing: border-box; padding: 12px 14px; border-radius: 0; background: #fff !important; }
+    /* 画面优先：退出按钮平时不占位，鼠标移进画面才浮出；触屏没有 hover，常驻 */
+    .mg-play-right:fullscreen:hover .mg-fs-exit { display: inline-flex; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-play-right:fullscreen .mg-fs-exit { display: inline-flex; }
+    }
+    /* 全屏换来的空间要真的落到画面上，否则只是换了块背景的白卡 */
+    .mg-play-right:fullscreen .mg-stage-main, .mg-play-right:fullscreen .mg-stage-side { width: min(1280px, 100%); }
+    .mg-play-right:fullscreen .mg-ddz { width: min(1240px, 100%); }
+    .mg-play-right:fullscreen .mg-spider { width: min(1280px, 100%); }
+    .mg-play-right:fullscreen .mg-race { width: min(760px, 100%); }
+    .mg-play-right:fullscreen .mg-race-road { height: clamp(340px, 82dvh, 900px); }
+    .mg-play-right:fullscreen .mg-hill { width: min(1440px, 100%); }
+
+    /* 超级玛丽：画布自带 HUD，全屏只留画布本身，按 16:9 铺满整屏（非 16:9 屏幕留黑边） */
+    .mg-play-right:fullscreen:has(.mg-mario) { padding: 0; background: #0b0e14 !important; }
+    .mg-play-right:fullscreen .mg-mario .mg-stage-side { display: none; }
+    .mg-play-right:fullscreen .mg-mario .mg-stage-main { display: grid; place-items: center; width: 100%; }
+    .mg-play-right:fullscreen .mg-mario-frame {
+        max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none;
+        width: min(100dvw, calc(100dvh * 16 / 9)); height: min(100dvh, calc(100dvw * 9 / 16));
+    }
     .mg-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 13px; }
     .mg-stat {
         flex: 1 1 62px; min-width: 62px; box-sizing: border-box;
@@ -746,18 +778,9 @@
         max-width: 90%; padding: 8px 16px; border-radius: 7px; pointer-events: none;
         background: rgba(20, 42, 72, .9); color: #fff; font-size: 13px; white-space: nowrap;
     }
-    .mg-mario-progress { margin-top: 12px; padding: 0 2px; }
-    .mg-mario-progress-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; color: var(--h-text-3, #86909c); font-size: 11px; }
-    .mg-mario-progress-label strong { color: var(--h-primary, #165dff); font-size: 12px; font-variant-numeric: tabular-nums; }
-    .mg-mario-progress-track { height: 7px; overflow: hidden; border-radius: 5px; background: #e5eaf2; }
-    .mg-mario-progress-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #55b966, #ffd83d); transition: width .12s linear; }
     .mg-mario-status-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
-    .mg-mario-life { display: inline-flex; gap: 7px; align-items: center; }
     .mg-stage-side .mg-mario-status-row, .mg-stage-side .mg-mario-laser,
     .mg-stage-side .mg-mario-touch-controls { margin: 0; }
-    .mg-mario-life-label { color: #7a8194; font-size: 11px; }
-    .mg-mario-life i { width: 11px; height: 11px; transform: rotate(45deg); border-radius: 2px; background: #d9dee7; }
-    .mg-mario-life i.on { background: #e5484d; box-shadow: 0 0 0 2px #ffe3e4 inset; }
     .mg-mario-laser { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; padding: 10px 11px; border: 1px solid #dce3ec; border-radius: 7px; background: #fff; color: #6b7789; font-size: 11px; }
     .mg-mario-laser strong { color: #475569; font-size: 12px; }
     .mg-mario-laser.warning { border-color: #ffc27d; background: #fff7e8; color: #a65b12; }
@@ -774,7 +797,6 @@
     .mg-mario-touch-row .mg-mario-jump { border-color: #9dbcff; background: #edf3ff; color: #165dff; }
     .mg-mario .mg-play-hint p { margin: 0 0 7px; }
     .mg-mario .mg-play-hint p:last-child { margin-bottom: 0; }
-    .mg-app.mg-reduce .mg-mario-progress-track i { transition: none; }
     @@container (max-width: 520px) {
         .mg-mario-overlay { padding: 8px; }
         .mg-mario-dialog { padding: 12px 16px; border-radius: 8px; }
@@ -1110,9 +1132,6 @@
     .mg-ttt-board .mg-ttt-cell { font-size: clamp(24px, 13cqw, 42px); }
     .mg-ms-board .mg-ms-cell { font-size: clamp(11px, 4cqw, 17px); }
     .mg-guess-panel { width: min(420px, 100%); }
-    .mg-stage-side .mg-mario-life { margin: 0; gap: 5px; }
-    .mg-stage-side .mg-mario-life-label { font-size: 10px; }
-    .mg-stage-side .mg-mario-life i { width: 9px; height: 9px; }
     .mg-stage-side .mg-mario-laser { flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 5px 8px; }
     .mg-stage-side .mg-mario-laser strong, .mg-stage-side .mg-mario-laser span { font-size: 10px; }
     .mg-stage > .mg-dpad, .mg-stage > .mg-mario-touch-controls { display: none; }

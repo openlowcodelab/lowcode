@@ -1,6 +1,7 @@
 @page "/mini-game/play/{Code}"
 
 @layout MiniGameLayout
+@implements IAsyncDisposable
 @inject IMiniGameAppService GameService
 @inject IJSRuntime JS
 @inject NavigationManager Nav
@@ -34,11 +35,21 @@ else
                                 @onclick="@(() => SelectDifficulty(level))">@level</button>
                     }
                 </div>
+                @if (game.Fullscreen)
+                {
+                    <button class="h-btn mg-fs-btn" title="游戏画面全屏（Esc 或右上角按钮退出）"
+                            @onclick="ToggleFullscreenAsync">全屏</button>
+                }
                 <button class="h-btn" @onclick="OpenMore">更多</button>
             </div>
         </header>
 
-        <section class="mg-play-right">
+        <section class="mg-play-right" @ref="stageArea">
+            @* 全屏后工具栏不在画面里，退出入口只能浮在游戏区角落 *@
+            @if (game.Fullscreen)
+            {
+                <button class="h-btn mg-fs-exit" title="退出全屏（Esc）" @onclick="ToggleFullscreenAsync">退出全屏</button>
+            }
             <div class="mg-stage-wrap">
                 @* 难度变化时通过 @key 重建组件，套用新预设并开始新一局 *@
                 <div @key="@(game.Code + ":" + selectedDifficulty)">
@@ -162,7 +173,32 @@ else
     private int bestScore;
     private bool showMore;
 
+    private ElementReference stageArea;
+    private IJSObjectReference? fullscreenModule;
+
     private void OpenMore() => showMore = true;
+
+    private async Task ToggleFullscreenAsync()
+    {
+        try
+        {
+            fullscreenModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/H.MiniGame.Web/js/mini-game.js");
+            await fullscreenModule.InvokeAsync<bool>("toggleFullscreen", stageArea);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // 元素全屏需要受信任的用户手势，个别浏览器（iOS Safari）压根不支持，交给键盘兜底
+            Toast.Warning("当前浏览器不支持游戏区全屏，可按 F11");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (fullscreenModule is null) return;
+        try { await fullscreenModule.DisposeAsync(); }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException) { }
+        GC.SuppressFinalize(this);
+    }
 
     private void SetMoreVisible(bool visible) => showMore = visible;
 
