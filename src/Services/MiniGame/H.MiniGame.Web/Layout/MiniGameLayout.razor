@@ -300,15 +300,10 @@
     .mg-card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--card-accent) 35%, #fff); box-shadow: 0 14px 30px rgba(35, 41, 70, .09); }
     .mg-card:hover::after { opacity: 1; }
     .mg-tone-snake { --card-accent: #159a78; --card-soft: #e4f7f0; }
-    .mg-tone-2048 { --card-accent: #d78a22; --card-soft: #fff2dc; }
-    .mg-tone-memory { --card-accent: #8557cf; --card-soft: #f1e9ff; }
-    .mg-tone-ttt { --card-accent: #df6674; --card-soft: #ffebee; }
-    .mg-tone-guess { --card-accent: #3976d8; --card-soft: #e8f1ff; }
     .mg-tone-mines { --card-accent: #64738d; --card-soft: #edf0f6; }
     .mg-tone-tetris { --card-accent: #d26845; --card-soft: #fff0e8; }
     .mg-tone-mario { --card-accent: #cf4436; --card-soft: #ffe9e4; }
     .mg-tone-ddz { --card-accent: #2f7d5c; --card-soft: #e2f4ea; }
-    .mg-tone-spider { --card-accent: #4d5fa8; --card-soft: #e9ecfa; }
     .mg-tone-racing { --card-accent: #1f7a9a; --card-soft: #e2f3f9; }
     .mg-tone-hill { --card-accent: #5a8f3c; --card-soft: #eaf5df; }
     .mg-card-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 12px; }
@@ -441,7 +436,6 @@
     /* 全屏换来的空间要真的落到画面上，否则只是换了块背景的白卡 */
     .mg-play-right:fullscreen .mg-stage-main, .mg-play-right:fullscreen .mg-stage-side { width: min(1280px, 100%); }
     .mg-play-right:fullscreen .mg-ddz { width: min(1240px, 100%); }
-    .mg-play-right:fullscreen .mg-spider { width: min(1280px, 100%); }
     .mg-play-right:fullscreen .mg-race { width: min(760px, 100%); }
     .mg-play-right:fullscreen .mg-race-road { height: clamp(340px, 82dvh, 900px); }
     .mg-play-right:fullscreen .mg-hill { width: min(1440px, 100%); }
@@ -560,106 +554,6 @@
     .mg-snake-body { background: #4080ff; border-radius: 3px; }
     .mg-snake-head { background: #165dff; border-radius: 4px; }
     .mg-snake-food { background: #ff7d00; border-radius: 50%; font-size: 11px; }
-
-    /* 2048 */
-    .mg-tile {
-        width: calc(var(--mg-cell) * var(--mg-scale));
-        height: calc(var(--mg-cell) * var(--mg-scale));
-        border-radius: 6px;
-        font-size: 22px; font-weight: 700; color: #4e5969;
-        display: flex; align-items: center; justify-content: center;
-        background: #eee; transition: background .1s;
-        box-sizing: border-box;
-    }
-    .mg-v0 { background: #cdcce4; color: #cdcce4; }
-    .mg-v2 { background: #eee4da; color: #776e65; }
-    .mg-v4 { background: #ede0c8; color: #776e65; }
-    .mg-v8 { background: #f2b179; color: #f9f6f2; }
-    .mg-v16 { background: #f59563; color: #f9f6f2; }
-    .mg-v32 { background: #f67c5f; color: #f9f6f2; }
-    .mg-v64 { background: #f65e3b; color: #f9f6f2; }
-    .mg-v128 { background: #edcf72; color: #f9f6f2; font-size: 19px; }
-    .mg-v256 { background: #edcc61; color: #f9f6f2; font-size: 19px; }
-    .mg-v512 { background: #edc850; color: #f9f6f2; font-size: 19px; }
-    .mg-v1024 { background: #edc53f; color: #f9f6f2; font-size: 16px; }
-    .mg-v2048 { background: #3c3a32; color: #f9f6f2; font-size: 16px; }
-    .mg-vbig { background: #3c3a32; color: #f9f6f2; font-size: 15px; }
-
-    /* 记忆翻牌 */
-    .mg-flip {
-        width: calc(var(--mg-cell) * var(--mg-scale));
-        height: calc(var(--mg-cell) * var(--mg-scale));
-        border: 1px solid transparent; border-radius: 8px;
-        font-size: 28px; cursor: pointer; font-family: inherit;
-        background: linear-gradient(135deg, #4080ff, #722ed1);
-        color: #fff; transition: transform .15s, background .15s;
-        box-sizing: border-box;
-    }
-    .mg-flip:hover:not(:disabled) { transform: scale(1.04); }
-    .mg-flip-open { background: #fff; border: 1px solid var(--h-border-2, #e5e6eb); }
-    .mg-flip-matched { background: #e8ffea; border: 1px solid #b7ebc0; }
-    .mg-flip:disabled { cursor: default; }
-
-    /* 井字棋 */
-    .mg-ttt-cell {
-        width: calc(var(--mg-cell) * var(--mg-scale));
-        height: calc(var(--mg-cell) * var(--mg-scale));
-        border: 1px solid var(--h-border-2, #e5e6eb);
-        border-radius: 8px; background: #fff; font-size: 38px; line-height: 1;
-        cursor: pointer; font-family: inherit; color: #1d2129;
-        box-sizing: border-box;
-    }
-    .mg-ttt-cell:hover:not(:disabled) { background: #f2f7ff; border-color: var(--h-primary, #165dff); }
-    .mg-ttt-cell:disabled { cursor: default; }
-    .mg-ttt-x { color: #165dff; }
-    .mg-ttt-o { color: #f53f3f; }
-    .mg-ttt-cell.mg-ttt-win {
-        background: #fff4e0; border-color: #ff9a3c;
-        box-shadow: 0 0 0 3px #ffcf8f inset;
-    }
-    .mg-series {
-        font-size: 13px; font-weight: 600; color: #1d2129;
-        background: var(--h-fill-1, #f7f8fa); border-radius: 6px;
-        padding: 7px 10px; margin-bottom: 12px;
-    }
-    .mg-firstmove { display: inline-flex; border: 1px solid var(--h-border-2, #e5e6eb); border-radius: 6px; overflow: hidden; }
-    .mg-firstmove .h-btn { border: 0; border-radius: 0; }
-
-    /* 猜数字：没有棋盘，用固定宽度的输入卡撑起主区，与棋盘类玩法保持同样的左右比重 */
-    .mg-guess-panel {
-        width: 340px; max-width: 100%; box-sizing: border-box;
-        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
-        border-radius: 10px; padding: 16px;
-    }
-    .mg-guess-input { display: flex; gap: 8px; align-items: center; }
-    .mg-guess-input input { flex: 1; min-width: 0; font-size: 16px; }
-    .mg-guess-history {
-        margin-top: 12px; display: flex; flex-direction: column; gap: 6px;
-        max-height: 260px; overflow-y: auto;
-    }
-    .mg-guess-row {
-        display: flex; align-items: center; gap: 10px; font-size: 13px;
-        padding: 7px 12px; border-radius: 6px; background: var(--h-fill-1, #f7f8fa);
-        color: var(--h-text-2, #4e5969);
-    }
-    .mg-guess-num { font-weight: 600; color: #1d2129; min-width: 42px; }
-    .mg-guess-range { margin-bottom: 14px; }
-    .mg-range-track {
-        position: relative; height: 14px; border-radius: 7px;
-        background: var(--h-fill-2, #f2f3f5); overflow: hidden;
-    }
-    .mg-range-window {
-        position: absolute; top: 0; bottom: 0;
-        background: linear-gradient(90deg, #bedaff, #9ec5ff);
-        border-left: 2px solid var(--h-primary, #165dff);
-        border-right: 2px solid var(--h-primary, #165dff);
-        transition: left .25s ease, width .25s ease;
-    }
-    .mg-range-scale {
-        display: flex; justify-content: space-between; margin-top: 4px;
-        font-size: 12px; color: var(--h-text-3, #86909c);
-    }
-    .mg-range-cur { color: var(--h-primary, #165dff); font-weight: 600; }
 
     /* ---------- 排行榜 ---------- */
     .mg-difficulty-switch {
@@ -817,7 +711,7 @@
         .mg-mario-warning { margin-bottom: 6px; padding: 4px 6px; font-size: 9px; line-height: 1.4; }
     }
 
-    /* ---------- 扑克牌面值（斗地主 / 蜘蛛纸牌共用）---------- */
+    /* ---------- 扑克牌面值（斗地主用）---------- */
     .mg-pcard {
         position: relative; box-sizing: border-box; flex: 0 0 auto;
         width: 48px; height: 68px; padding: 0;
@@ -915,54 +809,6 @@
     .mg-ddz-hand .mg-pcard:hover:not(:disabled) { transform: translateY(-8px); }
     .mg-ddz-hand .mg-pcard-picked { transform: translateY(-16px); }
 
-    /* ---------- 蜘蛛纸牌 ---------- */
-    .mg-spider {
-        box-sizing: border-box; width: min(1000px, 100%); min-width: 480px; margin-inline: auto;
-        display: flex; flex-direction: column; gap: 10px; padding: 12px;
-        border-radius: 14px; background: linear-gradient(160deg, #146952, #0e4b41);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 6px 18px rgba(16, 60, 48, .18);
-    }
-    .mg-spider-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
-    .mg-spider-foundation { display: flex; align-items: center; gap: 4px; min-height: 40px; }
-    .mg-spider-slot {
-        padding: 7px 11px; border: 1px dashed rgba(255, 255, 255, .45); border-radius: 8px;
-        color: rgba(255, 255, 255, .78); font-size: 11px; white-space: nowrap;
-    }
-    .mg-spider-done {
-        position: relative; width: 24px; height: 34px; border-radius: 4px;
-        border: 1px solid rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .14);
-        display: grid; place-items: center; color: #fff; font-size: 15px;
-    }
-    .mg-spider-done + .mg-spider-done { margin-left: -12px; }
-    .mg-spider-stock { display: flex; align-items: flex-end; gap: 9px; }
-    .mg-spider-slot-name { color: rgba(255, 255, 255, .7); font-size: 10.5px; }
-    .mg-spider-stock-pile {
-        display: flex; min-height: 34px; padding: 2px; cursor: pointer; border-radius: 6px;
-        transition: background .15s ease;
-    }
-    .mg-spider-stock-pile:hover { background: rgba(255, 255, 255, .1); }
-    .mg-spider-empty { color: rgba(255, 255, 255, .5); font-size: 11px; align-self: center; }
-    .mg-spider-cols { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; align-items: start; }
-    .mg-spider-col {
-        position: relative; container-type: inline-size;
-        display: flex; flex-direction: column; min-height: 110px; border-radius: 8px;
-    }
-    .mg-spider-col.is-source { box-shadow: 0 0 0 2px rgba(255, 209, 102, .85); }
-    .mg-spider-col.is-hint { box-shadow: 0 0 0 2px rgba(120, 235, 180, .8); }
-    .mg-spider-col .mg-pcard { width: 100%; height: auto; aspect-ratio: 5 / 7; border-radius: 5px; }
-    .mg-spider-col .mg-pcard + .mg-pcard { margin-top: -112%; }
-    .mg-spider-col .mg-pcard-rank { font-size: 15cqw; }
-    .mg-spider-col .mg-pcard-suit { font-size: 12cqw; }
-    .mg-spider-col .mg-pcard-center { font-size: 36cqw; }
-    .mg-spider-col .mg-pcard-corner { top: 3%; left: 5%; }
-    .mg-spider-col .mg-pcard-corner-br { bottom: 3%; right: 5%; left: auto; top: auto; }
-    .mg-spider-col .mg-pcard-picked { transform: none; z-index: 3; box-shadow: 0 0 0 2px #ffd166, 0 6px 14px rgba(0, 0, 0, .3); }
-    .mg-spider-emptycol {
-        display: block; width: 100%; aspect-ratio: 5 / 7; box-sizing: border-box;
-        border: 1px dashed rgba(255, 255, 255, .35); border-radius: 5px; cursor: pointer;
-    }
-    .mg-spider-emptycol:hover { border-color: #ffd166; background: rgba(255, 209, 102, .08); }
-
     /* ---------- 狂飙赛车 ---------- */
     .mg-race { display: flex; flex-direction: column; gap: 10px; width: min(560px, 100%); margin-inline: auto; }
     .mg-race-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; }
@@ -1025,7 +871,6 @@
         .mg-ddz-hand .mg-pcard { width: 42px; height: 60px; }
         .mg-ddz-hand .mg-pcard + .mg-pcard { margin-left: -26px; }
         .mg-ddz-table { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .mg-spider { min-width: 420px; padding: 8px; }
         .mg-race-road { height: clamp(280px, 52dvh, 460px); }
     }
 
@@ -1068,26 +913,19 @@
         display: flex; align-items: center; gap: 6px;
         font-size: 12px; color: var(--h-text-3, #86909c); cursor: pointer; user-select: none;
     }
-    @@keyframes mg-pop { 0% { transform: scale(.55); opacity: .3; } 60% { transform: scale(1.1); } 100% { transform: scale(1); opacity: 1; } }
     @@keyframes mg-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }
-    @@keyframes mg-flash { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.55); } }
     @@keyframes mg-fadein { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 
     .mg-snake-food { animation: mg-pulse 1.1s ease-in-out infinite; }
-    .mg-tile-new { animation: mg-pop .18s ease-out; }
-    .mg-flip-peek { animation: mg-pop .3s ease-out; }
-    .mg-flip-matched { animation: mg-pop .32s ease-out; }
     .mg-ms-open { animation: mg-fadein .18s ease-out; }
-    .mg-ttt-win { animation: mg-flash .8s ease-in-out infinite; }
 
-    .mg-app.mg-reduce .mg-snake-food, .mg-app.mg-reduce .mg-tile-new, .mg-app.mg-reduce .mg-flip-peek,
-    .mg-app.mg-reduce .mg-flip-matched, .mg-app.mg-reduce .mg-ms-open, .mg-app.mg-reduce .mg-ttt-win,
+    .mg-app.mg-reduce .mg-snake-food, .mg-app.mg-reduce .mg-ms-open,
     .mg-app.mg-reduce .mg-race-car.hurt {
         animation: none !important;
     }
     .mg-app.mg-reduce .mg-race-car { transition: none; }
     @@media (prefers-reduced-motion: reduce) {
-        .mg-snake-food, .mg-tile-new, .mg-flip-peek, .mg-flip-matched, .mg-ms-open, .mg-ttt-win,
+        .mg-snake-food, .mg-ms-open,
         .mg-race-car.hurt {
             animation: none !important;
         }
@@ -1104,7 +942,6 @@
     .mg-stage-side .mg-stat-label { font-size: 10px; }
     .mg-stage-side .mg-controls { margin: 0 0 0 auto; gap: 5px; }
     .mg-stage-side .mg-controls .h-btn { height: 28px; padding-inline: 9px; font-size: 11px; }
-    .mg-stage-side .mg-series { margin: 0; padding: 5px 8px; font-size: 11px; white-space: nowrap; }
     .mg-game-options { position: relative; }
     .mg-game-options-panel {
         position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: 218px;
@@ -1119,19 +956,14 @@
     .mg-stage-side .mg-tt-preview-label { margin: 0; font-size: 10px; }
     .mg-stage-side .mg-tt-mini-row { gap: 2px; }
     .mg-stage-side .mg-tt-next-cell { width: 9px; height: 9px; }
-    .mg-snake-board, .mg-2048-board, .mg-memory-board, .mg-ttt-board, .mg-ms-board, .mg-tt-board {
+    .mg-snake-board, .mg-ms-board, .mg-tt-board {
         box-sizing: border-box; max-width: 100%; container-type: inline-size;
     }
-    .mg-snake-board, .mg-2048-board, .mg-ttt-board, .mg-ms-board { aspect-ratio: 1; }
-    .mg-snake-board .mg-snake-cell, .mg-2048-board .mg-tile, .mg-memory-board .mg-flip,
-    .mg-ttt-board .mg-ttt-cell, .mg-ms-board .mg-ms-cell, .mg-tt-board .mg-cell {
+    .mg-snake-board, .mg-ms-board { aspect-ratio: 1; }
+    .mg-snake-board .mg-snake-cell, .mg-ms-board .mg-ms-cell, .mg-tt-board .mg-cell {
         width: 100%; height: 100%; min-width: 0; min-height: 0;
     }
-    .mg-2048-board .mg-tile { font-size: clamp(16px, 7cqw, 28px); }
-    .mg-memory-board .mg-flip { font-size: clamp(18px, 10cqw, 36px); }
-    .mg-ttt-board .mg-ttt-cell { font-size: clamp(24px, 13cqw, 42px); }
     .mg-ms-board .mg-ms-cell { font-size: clamp(11px, 4cqw, 17px); }
-    .mg-guess-panel { width: min(420px, 100%); }
     .mg-stage-side .mg-mario-laser { flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 5px 8px; }
     .mg-stage-side .mg-mario-laser strong, .mg-stage-side .mg-mario-laser span { font-size: 10px; }
     .mg-stage > .mg-dpad, .mg-stage > .mg-mario-touch-controls { display: none; }
@@ -1154,9 +986,6 @@
     @@media (max-width: 720px) {
         /* 只缩放变量，网格列宽与格子尺寸同步变化，不会错位 */
         .mg-board { --mg-scale: .82; }
-        .mg-tile { font-size: 18px; }
-        .mg-flip { font-size: 24px; }
-        .mg-ttt-cell { font-size: 32px; }
         .mg-ms-cell { font-size: 13px; }
         .mg-stage { gap: 16px; flex-wrap: wrap; }
         .mg-stage-side { flex: 1 1 100%; max-width: 100%; }
@@ -1170,7 +999,6 @@
         .mg-more-content .mg-play-settings { grid-column: auto; grid-row: auto; }
         .mg-filter-count { margin-left: 0; }
         .mg-filter-row { gap: 6px; }
-        .mg-guess-panel { width: 100%; }
         .mg-stage-side { padding: 12px; }
 
         /* 宿主默认侧栏固定 220px，窄屏会把内容区挤到 170px、棋盘被裁。

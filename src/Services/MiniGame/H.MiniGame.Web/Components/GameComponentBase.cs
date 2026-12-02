@@ -46,7 +46,7 @@ public abstract class GameComponentBase : ComponentBase
 
     /// <summary>
     /// 把本游戏本难度的原始分归一到 0–1000。各组件用自己的难度参照值重写；
-    /// 未重写时按上限截断，避免原始分（如 2048 可达数万）直接冲进排行榜。
+    /// 未重写时按上限截断，避免量纲不同的原始分（部分游戏可达数万）直接冲进排行榜。
     /// </summary>
     protected virtual int NormalizeScore(int raw) => Math.Clamp(raw, 0, GameScore.Max);
 
@@ -67,6 +67,6 @@ public abstract class GameComponentBase : ComponentBase
         });
     }
 
-    /// <summary>达标后继续挑战（如 2048）时重新武装结算，续玩结束能再次上报最终成绩</summary>
+    /// <summary>达标后继续挑战的玩法用这个重新武装结算，续玩结束能再次上报最终成绩</summary>
     protected void AllowResettle() => reported = false;
 }

@@ -26,15 +26,10 @@ public static class GameScoreCatalog
     private static readonly Dictionary<string, Definition> Definitions = new(StringComparer.OrdinalIgnoreCase)
     {
         ["snake"] = new("贪吃蛇", 250, 500, 1000),
-        ["2048"] = new("2048", 6000, 12000, 20000),
-        ["memory"] = new("记忆翻牌", 200, 200, 200),
-        ["tic-tac-toe"] = new("井字棋", 80, 120, 160),
-        ["guess-number"] = new("猜数字", 100, 300, 500),
         ["minesweeper"] = new("扫雷", 290, 670, 1100),
         ["super-mario"] = new("超级玛丽", 5000, 7000, 9000),
         ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000),
         ["doudizhu"] = new("斗地主", 200, 360, 600),
-        ["spider"] = new("蜘蛛纸牌", 3000, 4000, 5000),
         ["racing"] = new("狂飙赛车", 3000, 5000, 8000),
         ["hill-climb"] = new("登山赛车", 130, 160, 190)
     };
