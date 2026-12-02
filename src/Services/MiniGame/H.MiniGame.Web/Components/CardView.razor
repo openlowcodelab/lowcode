@@ -1,0 +1,77 @@
+@namespace H.MiniGame.Web.Components
+
+@* 通用扑克牌面值：斗地主与蜘蛛纸牌共用，只负责「怎么显示 / 怎么点」，不关心玩法规则。
+   牌的实际宽高由宿主游戏容器（.mg-ddz-hand / .mg-spider-col）通过 CSS 决定。 *@
+<button type="button" class="@CssClass" style="@Style" disabled="@Disabled" title="@Title"
+        aria-label="@AriaLabel" @onclick="HandleClick">
+    @if (FaceDown)
+    {
+        <span class="mg-pcard-back" aria-hidden="true"></span>
+    }
+    else
+    {
+        <span class="mg-pcard-corner">
+            <span class="mg-pcard-rank">@RankText</span>
+            <span class="mg-pcard-suit">@SuitText</span>
+        </span>
+        <span class="mg-pcard-center" aria-hidden="true">@CenterTextValue</span>
+        <span class="mg-pcard-corner mg-pcard-corner-br" aria-hidden="true">
+            <span class="mg-pcard-rank">@RankText</span>
+            <span class="mg-pcard-suit">@SuitText</span>
+        </span>
+    }
+</button>
+
+@code {
+    /// <summary>牌面点数文字，如 A / 10 / 王</summary>
+    [Parameter] public string RankText { get; set; } = string.Empty;
+
+    /// <summary>花色符号 ♠♥♦♣，或大小王的 ☆★</summary>
+    [Parameter] public string SuitText { get; set; } = string.Empty;
+
+    /// <summary>红桃 / 方块 / 大王为红色</summary>
+    [Parameter] public bool Red { get; set; }
+
+    /// <summary>背面朝上（未翻开 / 对手手牌）</summary>
+    [Parameter] public bool FaceDown { get; set; }
+
+    /// <summary>已选中：手牌抬高、纸牌源列高亮</summary>
+    [Parameter] public bool Selected { get; set; }
+
+    /// <summary>不可参与本次操作，压暗提示</summary>
+    [Parameter] public bool Dimmed { get; set; }
+
+    /// <summary>提示 / 可放置高亮</summary>
+    [Parameter] public bool Marked { get; set; }
+
+    /// <summary>中央大图案，默认用花色符号；大小王可传「王」</summary>
+    [Parameter] public string? CenterText { get; set; }
+
+    /// <summary>附加行内样式，用于叠牌位移、宽度等</summary>
+    [Parameter] public string? Style { get; set; }
+
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public EventCallback OnClicked { get; set; }
+
+    private string? CenterTextValue => string.IsNullOrEmpty(CenterText) ? SuitText : CenterText;
+
+    private string CssClass => "mg-pcard"
+        + (FaceDown ? " mg-pcard-down" : Red ? " mg-pcard-red" : " mg-pcard-black")
+        + (Selected ? " mg-pcard-picked" : string.Empty)
+        + (Dimmed ? " mg-pcard-dim" : string.Empty)
+        + (Marked ? " mg-pcard-mark" : string.Empty);
+
+    private string AriaLabel
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(Title)) return Title;
+            return FaceDown ? "背面朝上的牌" : RankText + SuitText;
+        }
+    }
+
+    private Task HandleClick() => OnClicked.HasDelegate ? OnClicked.InvokeAsync() : Task.CompletedTask;
+}

@@ -32,7 +32,11 @@ public static class GameScoreCatalog
         ["guess-number"] = new("猜数字", 100, 300, 500),
         ["minesweeper"] = new("扫雷", 290, 670, 1100),
         ["super-mario"] = new("超级玛丽", 5000, 7000, 9000),
-        ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000)
+        ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000),
+        ["doudizhu"] = new("斗地主", 200, 360, 600),
+        ["spider"] = new("蜘蛛纸牌", 3000, 4000, 5000),
+        ["racing"] = new("狂飙赛车", 3000, 5000, 8000),
+        ["hill-climb"] = new("登山赛车", 130, 160, 190)
     };
 
     public static (string Name, int Reference)? Find(string? code, string? difficulty)

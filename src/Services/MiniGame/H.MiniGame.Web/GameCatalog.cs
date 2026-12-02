@@ -17,7 +17,7 @@ public static class GameCatalog
         string Difficulty,
         string Description,
         string HowToPlay,
-        Func<string, string> Brief);
+
 
     public static readonly Entry[] All =
     [
@@ -59,7 +59,27 @@ public static class GameCatalog
         new("tetris", "俄罗斯方块", "🧱", "经典", GameDifficulty.Hard,
             "旋转、平移下落方块，填满一行即可消除。",
             "← → 平移，↑ 旋转，↓ 加速下落，空格直接落底，P 暂停。每消除一行加分，方块堆到顶则结算。",
-            d => $"{TetrisGame.Preset(d).Rows}×{TetrisGame.Preset(d).Cols} 棋盘 · {TetrisGame.Preset(d).TickMs}ms")
+            d => $"{TetrisGame.Preset(d).Rows}×{TetrisGame.Preset(d).Cols} 棋盘 · {TetrisGame.Preset(d).TickMs}ms"),
+
+        new("doudizhu", "斗地主", "🀄", "棋牌", GameDifficulty.Normal,
+            "三人斗地主：叫地主、拿底牌，先出完手牌的一方获胜。",
+            "先叫分（最高 3 分）定地主，地主独拿 3 张底牌。点击手牌选中、再点取消，空格出牌，Esc 不出，H 提示（挑战档关闭）。支持单张、对子、三带一 / 二、顺子、连对、飞机、四带二、炸弹与火箭；每个炸弹或火箭翻倍，春天再翻倍。",
+            d => $"3 人局 · 17 张手牌 · 电脑{(DouDiZhuGame.Preset(d).AiSkill >= 80 ? "老手" : DouDiZhuGame.Preset(d).AiSkill >= 60 ? "熟手" : "新手")}"),
+
+        new("spider", "蜘蛛纸牌", "🕷️", "棋牌", GameDifficulty.Normal,
+            "经典蜘蛛纸牌：把同花色 K→A 依次接龙，收满八套即通关。",
+            "点击一列末尾的同花色递减串即可整段搬走，目标是把牌接成同花色 K 到 A，凑满一整套自动收入右侧。牌堆共 5 组、每组 10 张，有空列时不能补牌。U 撤销、H 提示、D 补牌、N 新局。",
+            d => $"{SpiderSolitaireGame.Preset(d).Suits} 花色 · 104 张 · 10 列"),
+
+        new("racing", "狂飙赛车", "🏎️", "竞速", GameDifficulty.Normal,
+            "多车道躲避车流，跑得越远、超车越多，得分越高。",
+            "← → / A D 变道，↑ 给一脚油门，↓ 点刹，捡到 ⚡ 后按空格放氮气，P 暂停，R 重开。撞到车辆损失一条命并有短暂无敌，压到油桶只会打滑掉速；跑完目标里程即冲线。",
+            d => $"{RacingGame.Preset(d).Lanes} 车道 · {RacingGame.Preset(d).Target} m · {RacingGame.Preset(d).Lives} 条命"),
+
+        new("hill-climb", "登山赛车", "⛰️", "竞速", GameDifficulty.Normal,
+            "油门冲过起伏的山地，控制重心别翻车，耗尽燃料或翻覆即结束。",
+            "→ / D 给油门冲坡，← / A 刹车或下坡倒车。上坡别失速，腾空时踩油门压车头、刹车抬车头，落地姿态差太多会翻车。沿途捡 🪙 加分、⛽ 补燃料，跑到终点即登顶。",
+            d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 坡度 ×{HillClimbGame.Preset(d).Rough:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}")
     ];
 
     public static Entry? Find(string? code) =>

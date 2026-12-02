@@ -1,0 +1,962 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKey" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@RoleText</span><span class="mg-stat-label">你的身份</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@(_bid > 0 ? _bid.ToString() : "—")</span><span class="mg-stat-label">底分</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">×@_doubles</span><span class="mg-stat-label">倍数</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_hand[0].Count</span><span class="mg-stat-label">剩余手牌</span></div>
+            </div>
+
+            <div class="mg-controls">
+                @if (!_over && _turn == 0 && _phase == "playing")
+                {
+                    @if (_conf.AllowHint)
+                    {
+                        <button class="h-btn" @onclick="ShowHint">提示</button>
+                    }
+                    @if (MustFollow)
+                    {
+                        <button class="h-btn" @onclick="HumanPassAsync">不出</button>
+                    }
+                    <button class="h-btn h-btn-primary" disabled="@(_currentSelection is null)" @onclick="HumanPlayAsync">出牌</button>
+                }
+                @if (!_over && _turn == 0 && _phase == "bidding")
+                {
+                    <button class="h-btn" @onclick="@(() => HumanBidAsync(0))">不叫</button>
+                    @foreach (var score in BidOptions)
+                    {
+                        <button class="h-btn h-btn-primary" @onclick="@(() => HumanBidAsync(score))">@score 分</button>
+                    }
+                }
+                <button class="h-btn" @onclick="Restart">重新发牌</button>
+            </div>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-ddz">
+                <div class="mg-ddz-ais">
+                    @for (var seat = 2; seat >= 1; seat--)
+                    {
+                        var s = seat;
+                        <div class="mg-ddz-seat @(s == _turn && !_over ? "is-turn" : "")">
+                            <div class="mg-ddz-seat-head">
+                                <span class="mg-ddz-avatar" aria-hidden="true">@SeatAvatar(s)</span>
+                                <span class="mg-ddz-seat-name">@SeatName(s)</span>
+                                @if (_landlord == s)
+                                {
+                                    <span class="mg-ddz-role">地主</span>
+                                }
+                                else if (_landlord >= 0)
+                                {
+                                    <span class="mg-ddz-role mg-ddz-role-farmer">农民</span>
+                                }
+                                <span class="mg-ddz-count">@_hand[s].Count 张</span>
+                            </div>
+                            <div class="mg-ddz-backs" aria-label="@($"{SeatName(s)}手里 {_hand[s].Count} 张牌")">
+                                @for (var i = 0; i < Math.Min(_hand[s].Count, 17); i++)
+                                {
+                                    var offset = i;
+                                    <span class="mg-ddz-back" style="@($"z-index:{10 + offset}")"></span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mg-ddz-table">
+                    <div class="mg-ddz-bottom">
+                        <span class="mg-ddz-slot-name">底牌</span>
+                        <div class="mg-ddz-played">
+                            @* 叫分阶段底牌必须扣着，否则玩家能看着底牌决定要不要叫地主 *@
+                            @if (_phase == "bidding")
+                            {
+                                <span class="mg-ddz-back tiny"></span>
+                                <span class="mg-ddz-back tiny"></span>
+                                <span class="mg-ddz-back tiny"></span>
+                            }
+                            else
+                            {
+                                @foreach (var card in _bottom)
+                                {
+                                    <CardView @key="@card.Id" RankText="@card.RankText" SuitText="@card.SuitText" Red="@card.Red" />
+                                }
+                            }
+                        </div>
+                    </div>
+
+                    @for (var seat = 2; seat >= 0; seat--)
+                    {
+                        var s = seat;
+                        <div class="mg-ddz-slot @(s == _turn && !_over ? "is-turn" : "")">
+                            <span class="mg-ddz-slot-name">@SeatName(s)</span>
+                            @if (_over)
+                            {
+                                <span class="mg-ddz-silent">本局结束</span>
+                            }
+                            else if (_showThinking[s])
+                            {
+                                <span class="mg-ddz-silent">思考中…</span>
+                            }
+                            else if (_passed[s])
+                            {
+                                <span class="mg-ddz-silent">不要</span>
+                            }
+                            else if (_played[s] is { } combo)
+                            {
+                                <div class="mg-ddz-played">
+                                    @foreach (var card in combo.Cards)
+                                    {
+                                        <CardView @key="@card.Id" RankText="@card.RankText" SuitText="@card.SuitText" Red="@card.Red" />
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="mg-ddz-silent">等待出牌</span>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="mg-ddz-message">@_message</div>
+
+                <div class="mg-ddz-hand">
+                    @foreach (var card in _hand[0])
+                    {
+                        <CardView @key="@card.Id"
+                                  RankText="@card.RankText" SuitText="@card.SuitText" Red="@card.Red"
+                                  Selected="@_selected.Contains(card.Id)" Dimmed="@IsBlocked(card)"
+                                  Title="@card.Name"
+                                  OnClicked="@(() => ToggleCard(card))" />
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int AiSkill, int ThinkMs, bool AllowHint, int Par);
+
+    /// <summary>AiSkill 0–100：越低越容易漏牌、越舍不得用炸弹，越高越会压牌与收尾</summary>
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(38, 520, true, 200),
+        GameDifficulty.Hard => new(92, 240, false, 600),
+        _ => new(66, 380, true, 360)
+    };
+
+    private enum ComboKind
+    {
+        Single, Pair, Triple, TripleOne, TripleTwo,
+        Straight, PairChain, PlaneSingle, PlanePair,
+        FourTwo, FourTwoPair, Bomb, Rocket
+    }
+
+    private sealed class Card
+    {
+        public Card(int id, int rank, int suit)
+        {
+            Id = id;
+            Rank = rank;
+            Suit = suit;
+        }
+
+        /// <summary>3..14 = 3~A，15 = 2，16 = 小王，17 = 大王</summary>
+        public int Id { get; }
+        public int Rank { get; }
+        public int Suit { get; }
+
+        public string RankText => Rank switch
+        {
+            >= 16 => "王",
+            <= 10 => Rank.ToString(),
+            11 => "J",
+            12 => "Q",
+            13 => "K",
+            14 => "A",
+            _ => "2"
+        };
+
+        public string SuitText => Rank switch
+        {
+            16 => "☆",
+            17 => "★",
+            _ => Suit switch { 0 => "♠", 1 => "♥", 2 => "♣", _ => "♦" }
+        };
+
+        public bool Red => Rank == 17 || (Rank < 16 && Suit is 1 or 3);
+
+        public string Name => Rank switch { 16 => "小王", 17 => "大王", _ => SuitText + RankText };
+    }
+
+    private sealed class Combo
+    {
+        public Combo(ComboKind kind, int value, int length, List<Card> cards)
+        {
+            Kind = kind;
+            Value = value;
+            Length = length;
+            Cards = cards;
+        }
+
+        public ComboKind Kind { get; }
+        public int Value { get; }
+
+        /// <summary>连张类牌型的长度（顺子张数 / 连对与飞机的组数），其余恒为 1</summary>
+        public int Length { get; }
+        public List<Card> Cards { get; }
+    }
+
+    private static readonly string[] SeatNames = ["你", "电脑 · 下家", "电脑 · 上家"];
+    private static readonly string[] SeatAvatars = ["🙂", "🤖", "👾"];
+
+    private readonly Random _random = new();
+    private readonly List<Card>[] _hand = [new(), new(), new()];
+    private readonly HashSet<int> _selected = [];
+    private readonly Combo?[] _played = new Combo?[3];
+    private readonly bool[] _passed = new bool[3];
+    private readonly bool[] _showThinking = new bool[3];
+    private readonly int[] _playCount = new int[3];
+    private List<Card> _bottom = [];
+    private ElementReference focusTarget;
+    private GamePreset _conf = Preset(GameDifficulty.Normal);
+    private bool _over;
+    private bool _busy;
+    private bool _disposed;
+    private bool _started;
+    private int _generation;
+    private int _dealAttempts;
+    private int _bid;
+    private int _bidRaised;
+    private int _bidTaken;
+    private int _landlord = -1;
+    private int _doubles = 1;
+    private int _passes;
+    private int _turn;
+    private string _phase = "bidding";
+    private string _message = "正在发牌…";
+    private Combo? _pending;
+    private int _pendingSeat = -1;
+
+    private string RoleText => _landlord switch
+    {
+        -1 => _phase == "bidding" ? "叫分中" : "—",
+        0 => "地主",
+        _ => "农民"
+    };
+
+    /// <summary>轮到玩家、且桌上有一手需要压过的牌</summary>
+    private bool MustFollow => _phase == "playing" && !_over && _turn == 0 && _pending is not null && _pendingSeat != 0;
+
+    private IEnumerable<int> BidOptions
+    {
+        get
+        {
+            for (var score = Math.Max(1, _bidRaised + 1); score <= 3; score++) yield return score;
+        }
+    }
+
+    /// <summary>当前选中的牌若能组成合法牌型则返回该牌型，否则为 null（出牌按钮随之禁用）</summary>
+    private Combo? _currentSelection => BuildCombo(_hand[0].Where(c => _selected.Contains(c.Id)).ToList());
+
+    protected override void OnInitialized() => Deal();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _started = true;
+        await RefocusAsync(focusTarget);
+        await RunAsync();
+    }
+
+    private static string SeatName(int seat) => SeatNames[seat];
+    private static string SeatAvatar(int seat) => SeatAvatars[seat];
+
+    private void Restart()
+    {
+        _generation++;
+        _dealAttempts = 0;
+        _busy = false;
+        Deal();
+        if (_started) _ = RunAsync();
+    }
+
+    private void Deal()
+    {
+        _conf = Preset(Level);
+        var deck = new List<Card>();
+        var id = 0;
+        for (var rank = 3; rank <= 15; rank++)
+            for (var suit = 0; suit < 4; suit++)
+                deck.Add(new Card(id++, rank, suit));
+        deck.Add(new Card(id++, 16, 0));
+        deck.Add(new Card(id++, 17, 0));
+
+        for (var i = deck.Count - 1; i > 0; i--)
+        {
+            var j = _random.Next(i + 1);
+            (deck[i], deck[j]) = (deck[j], deck[i]);
+        }
+
+        for (var seat = 0; seat < 3; seat++)
+            _hand[seat] = SortHand(deck.Skip(seat * 17).Take(17));
+        _bottom = deck.Skip(51).OrderBy(c => c.Rank).ToList();
+
+        _phase = "bidding";
+        _over = false;
+        _bid = 0;
+        _bidRaised = 0;
+        _bidTaken = 0;
+        _landlord = -1;
+        _doubles = 1;
+        _passes = 0;
+        _pending = null;
+        _pendingSeat = -1;
+        _selected.Clear();
+        Array.Clear(_played, 0, 3);
+        Array.Clear(_passed, 0, 3);
+        Array.Clear(_showThinking, 0, 3);
+        Array.Clear(_playCount, 0, 3);
+        _turn = _random.Next(3);
+        _message = $"叫地主：由{SeatNames[_turn]}先叫，最高可叫 3 分";
+        MarkStart();
+    }
+
+    private static List<Card> SortHand(IEnumerable<Card> cards) =>
+        cards.OrderByDescending(c => c.Rank).ThenByDescending(c => c.Suit).ToList();
+
+    // ---- 牌型识别 ----
+
+    /// <summary>把任意一组牌判成一个合法牌型，不合法返回 null</summary>
+    private static Combo? BuildCombo(List<Card> cards)
+    {
+        var n = cards.Count;
+        if (n == 0) return null;
+
+        var groups = cards.GroupBy(c => c.Rank).OrderByDescending(g => g.Key)
+                          .Select(g => (Rank: g.Key, Cards: g.ToList())).ToArray();
+        var counts = groups.Select(g => g.Cards.Count).OrderByDescending(x => x).ToArray();
+
+        if (n == 1) return new Combo(ComboKind.Single, groups[0].Rank, 1, cards);
+
+        if (n == 2 && cards.Any(c => c.Rank == 16) && cards.Any(c => c.Rank == 17))
+            return new Combo(ComboKind.Rocket, 100, 2, cards);
+
+        if (groups.Length == 1)
+        {
+            var rank = groups[0].Rank;
+            return counts[0] switch
+            {
+                2 => new Combo(ComboKind.Pair, rank, 1, cards),
+                3 => new Combo(ComboKind.Triple, rank, 1, cards),
+                4 => new Combo(ComboKind.Bomb, rank, 1, cards),
+                _ => null
+            };
+        }
+
+        // 三带一 / 三带二：只允许一组三张，其余为散牌 / 一对
+        if ((n == 4 || n == 5) && counts[0] == 3 && counts.Skip(1).All(x => x == 1 || (n == 5 && x == 2)))
+        {
+            var triple = groups.First(g => g.Cards.Count == 3);
+            var rest = groups.Where(g => g.Rank != triple.Rank).SelectMany(g => g.Cards).ToList();
+            if (rest.Count != n - 3) return null;
+            if (n == 4) return new Combo(ComboKind.TripleOne, triple.Rank, 1, cards);
+            return groups.Any(g => g.Rank != triple.Rank && g.Cards.Count == 2)
+                ? new Combo(ComboKind.TripleTwo, triple.Rank, 1, cards)
+                : null;
+        }
+
+        // 顺子：至少 5 张连续单牌，最大到 A
+        if (n >= 5 && counts.All(x => x == 1))
+        {
+            var ranks = groups.Select(g => g.Rank).ToArray();
+            if (ranks.All(r => r is >= 3 and <= 14) && ranks.Max() - ranks.Min() + 1 == n)
+                return new Combo(ComboKind.Straight, ranks.Max(), n, cards);
+            return null;
+        }
+
+        // 连对：至少 3 对连续，最大到 AA
+        if (n >= 6 && n % 2 == 0 && counts.All(x => x == 2))
+        {
+            var ranks = groups.Select(g => g.Rank).ToArray();
+            var pairs = ranks.Length;
+            if (ranks.All(r => r is >= 3 and <= 14) && pairs >= 3 && ranks.Max() - ranks.Min() + 1 == pairs)
+                return new Combo(ComboKind.PairChain, ranks.Max(), pairs, cards);
+            return null;
+        }
+
+        // 四带二 / 四带两对
+        var quad = groups.FirstOrDefault(g => g.Cards.Count == 4);
+        if (quad.Cards is not null)
+        {
+            var restGroups = groups.Where(g => g.Rank != quad.Rank).ToArray();
+            var rest = restGroups.SelectMany(g => g.Cards).ToList();
+            if (rest.Count == 2) return new Combo(ComboKind.FourTwo, quad.Rank, 1, cards);
+            if (rest.Count == 4 && restGroups.Length == 2 && restGroups.All(g => g.Cards.Count == 2))
+                return new Combo(ComboKind.FourTwoPair, quad.Rank, 1, cards);
+            return null;
+        }
+
+        return BuildPlane(cards, groups);
+    }
+
+    /// <summary>飞机：至少 2 组连续三张（最大 AAA），带等量散牌或等量对子</summary>
+    private static Combo? BuildPlane(List<Card> cards, (int Rank, List<Card> Cards)[] groups)
+    {
+        var tripleRanks = groups.Where(g => g.Cards.Count >= 3 && g.Rank is >= 3 and <= 14)
+                                .Select(g => g.Rank).OrderBy(x => x).ToList();
+        if (tripleRanks.Count < 2) return null;
+
+        var best = new List<int>();
+        for (var i = 0; i < tripleRanks.Count; i++)
+        {
+            var run = new List<int> { tripleRanks[i] };
+            for (var j = i + 1; j < tripleRanks.Count && tripleRanks[j] == run[^1] + 1; j++) run.Add(tripleRanks[j]);
+            if (run.Count > best.Count) best = run;
+        }
+        if (best.Count < 2) return null;
+
+        var inPlane = best.ToHashSet();
+        var body = new List<Card>();
+        foreach (var rank in inPlane) body.AddRange(groups.First(g => g.Rank == rank).Cards.Take(3));
+
+        var rest = new List<Card>();
+        foreach (var group in groups)
+        {
+            var spare = group.Cards.Count - (inPlane.Contains(group.Rank) ? 3 : 0);
+            if (spare > 0) rest.AddRange(group.Cards.TakeLast(spare));
+        }
+
+        if (rest.Count != cards.Count - body.Count) return null;
+        if (rest.Count == best.Count) return new Combo(ComboKind.PlaneSingle, best.Max(), best.Count, cards);
+
+        if (rest.Count == best.Count * 2 && rest.GroupBy(c => c.Rank).All(g => g.Count() % 2 == 0))
+            return new Combo(ComboKind.PlanePair, best.Max(), best.Count, cards);
+
+        return null;
+    }
+
+    private static string ComboName(ComboKind kind) => kind switch
+    {
+        ComboKind.Single => "单张",
+        ComboKind.Pair => "对子",
+        ComboKind.Triple => "三张",
+        ComboKind.TripleOne => "三带一",
+        ComboKind.TripleTwo => "三带二",
+        ComboKind.Straight => "顺子",
+        ComboKind.PairChain => "连对",
+        ComboKind.PlaneSingle => "飞机带单",
+        ComboKind.PlanePair => "飞机带对",
+        ComboKind.FourTwo => "四带二",
+        ComboKind.FourTwoPair => "四带两对",
+        ComboKind.Bomb => "炸弹",
+        _ => "火箭"
+    };
+
+    /// <summary>cand 能否压过 last：同型同长更大，炸弹压一切非炸弹，火箭最大</summary>
+    private static bool Beats(Combo cand, Combo last)
+    {
+        if (last.Kind == ComboKind.Rocket) return false;
+        if (cand.Kind == ComboKind.Rocket) return true;
+        if (cand.Kind == ComboKind.Bomb) return last.Kind != ComboKind.Bomb || cand.Value > last.Value;
+        if (last.Kind == ComboKind.Bomb) return false;
+        if (cand.Kind != last.Kind) return false;
+
+        return cand.Kind switch
+        {
+            ComboKind.Straight or ComboKind.PairChain or ComboKind.PlaneSingle or ComboKind.PlanePair
+                => cand.Length == last.Length && cand.Value > last.Value,
+            _ => cand.Value > last.Value
+        };
+    }
+
+    // ---- 候选出牌枚举（提示与 AI 共用） ----
+
+    private static List<Combo> CandidateMoves(IReadOnlyList<Card> hand, Combo? target)
+    {
+        var byRank = new SortedDictionary<int, List<Card>>();
+        foreach (var card in hand)
+        {
+            if (!byRank.TryGetValue(card.Rank, out var list)) byRank[card.Rank] = list = [];
+            list.Add(card);
+        }
+        int CountOf(int rank) => byRank.TryGetValue(rank, out var l) ? l.Count : 0;
+
+        var result = new List<Combo>();
+
+        // 炸弹与火箭任何时候都列出来，交给 Beats 过滤
+        foreach (var (rank, cards) in byRank)
+            if (cards.Count == 4)
+                result.Add(new Combo(ComboKind.Bomb, rank, 1, cards));
+        if (CountOf(16) == 1 && CountOf(17) == 1)
+            result.Add(new Combo(ComboKind.Rocket, 100, 2, [byRank[16][0], byRank[17][0]]));
+
+        if (target?.Kind == ComboKind.Rocket) return [];
+
+        var needKind = target?.Kind ?? ComboKind.Single;
+        var following = target is not null;
+        // 只有顺子 / 连对 / 飞机需要严格等长，其余牌型比大小即可
+        var wantLength = target is { Kind: ComboKind.Straight or ComboKind.PairChain or ComboKind.PlaneSingle or ComboKind.PlanePair }
+            ? target.Length
+            : 0;
+        if (following && wantLength == 0 && needKind is not (ComboKind.Single or ComboKind.Pair or ComboKind.Triple
+                                                          or ComboKind.TripleOne or ComboKind.TripleTwo or ComboKind.Bomb))
+            return result.Where(c => Beats(c, target!)).ToList();
+
+        // 单 / 对 / 三 + 带牌
+        if (!following || needKind is ComboKind.Single or ComboKind.Pair or ComboKind.Triple
+                                   or ComboKind.TripleOne or ComboKind.TripleTwo)
+        {
+            foreach (var (rank, cards) in byRank)
+            {
+                if (following && rank <= target!.Value) continue;
+
+                if (!following || needKind == ComboKind.Single)
+                    result.Add(new Combo(ComboKind.Single, rank, 1, [cards[0]]));
+
+                if (cards.Count >= 2 && (!following || needKind == ComboKind.Pair))
+                    result.Add(new Combo(ComboKind.Pair, rank, 1, cards.Take(2).ToList()));
+
+                if (cards.Count < 3) continue;
+                var triple = cards.Take(3).ToList();
+                if (!following || needKind == ComboKind.Triple)
+                    result.Add(new Combo(ComboKind.Triple, rank, 1, triple));
+
+                var kickSingle = byRank.FirstOrDefault(k => k.Key != rank).Value;
+                var kickPair = byRank.FirstOrDefault(k => k.Key != rank && k.Value.Count >= 2).Value;
+
+                if ((!following || needKind == ComboKind.TripleOne) && kickSingle is not null)
+                    result.Add(new Combo(ComboKind.TripleOne, rank, 1, [.. triple, kickSingle[0]]));
+                if ((!following || needKind == ComboKind.TripleTwo) && kickPair is not null)
+                    result.Add(new Combo(ComboKind.TripleTwo, rank, 1, [.. triple, .. kickPair.Take(2)]));
+            }
+        }
+
+        // 顺子
+        if (!following || needKind == ComboKind.Straight)
+        {
+            var from = following ? wantLength : 5;
+            var to = following ? wantLength : 12;
+            for (var len = from; len <= to; len++)
+                for (var start = 3; start + len - 1 <= 14; start++)
+                {
+                    var cards = new List<Card>();
+                    for (var rank = start; rank < start + len; rank++)
+                    {
+                        if (CountOf(rank) < 1) { cards.Clear(); break; }
+                        cards.Add(byRank[rank][0]);
+                    }
+                    if (cards.Count == len) result.Add(new Combo(ComboKind.Straight, start + len - 1, len, cards));
+                }
+        }
+
+        // 连对
+        if (!following || needKind == ComboKind.PairChain)
+        {
+            var from = following ? wantLength : 3;
+            var to = following ? wantLength : 10;
+            for (var len = from; len <= to; len++)
+                for (var start = 3; start + len - 1 <= 14; start++)
+                {
+                    var cards = new List<Card>();
+                    for (var rank = start; rank < start + len; rank++)
+                    {
+                        if (CountOf(rank) < 2) { cards.Clear(); break; }
+                        cards.AddRange(byRank[rank].Take(2));
+                    }
+                    if (cards.Count == len * 2) result.Add(new Combo(ComboKind.PairChain, start + len - 1, len, cards));
+                }
+        }
+
+        return following ? result.Where(c => Beats(c, target!)).ToList() : result;
+    }
+
+    // ---- 流程驱动 ----
+
+    /// <summary>把牌局推进到玩家需要操作的时刻；期间由 AI 依次叫分 / 出牌</summary>
+    private async Task RunAsync()
+    {
+        if (_busy || _disposed || _over) return;
+        _busy = true;
+        var generation = _generation;
+
+        try
+        {
+            while (!_over && generation == _generation && _turn != 0)
+            {
+                _showThinking[_turn] = true;
+                await InvokeAsync(StateHasChanged);
+                await Task.Delay(_conf.ThinkMs);
+                if (_disposed || generation != _generation) return;
+                _showThinking[_turn] = false;
+
+                if (_phase == "bidding") AiBid(_turn);
+                else await AiPlayAsync(_turn);
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        finally
+        {
+            if (generation == _generation) _busy = false;
+        }
+    }
+
+    /// <summary>一次动作结束后交接给下一家；一轮无人能压时由上一个出牌者重新领出</summary>
+    private void RotateTurn()
+    {
+        if (_over) return;
+        if (_phase == "bidding")
+        {
+            _turn = (_turn + 1) % 3;
+            return;
+        }
+
+        if (_pending is not null && _passes >= 2)
+        {
+            _passes = 0;
+            _pending = null;
+            _turn = _pendingSeat;
+            Array.Clear(_passed, 0, 3);
+            _message = $"{SeatNames[_turn]} 重新领出";
+            return;
+        }
+        _turn = (_turn + 1) % 3;
+    }
+
+    private void AiBid(int seat)
+    {
+        var value = AiBidValue(seat);
+        if (value > _bidRaised)
+        {
+            _bidRaised = value;
+            _bid = value;
+            _landlord = seat;
+            _message = $"{SeatNames[seat]} 叫了 {value} 分";
+        }
+        else
+        {
+            _message = $"{SeatNames[seat]} 不叫";
+        }
+
+        _bidTaken++;
+
+        if (_bidRaised >= 3) { StartPlay(); return; }
+        if (_bidTaken < 3) { RotateTurn(); return; }
+        if (_landlord >= 0) StartPlay();
+        else RedealOrForce();
+    }
+
+    private async Task HumanBidAsync(int value)
+    {
+        if (_over || _phase != "bidding" || _turn != 0) return;
+
+        if (value > _bidRaised)
+        {
+            _bidRaised = value;
+            _bid = value;
+            _landlord = 0;
+            _message = $"你叫了 {value} 分";
+        }
+        else
+        {
+            _message = "你不叫";
+        }
+        _bidTaken++;
+
+        if (_bidRaised >= 3) StartPlay();
+        else if (_bidTaken < 3) RotateTurn();
+        else if (_landlord >= 0) StartPlay();
+        else RedealOrForce();
+
+        await InvokeAsync(StateHasChanged);
+        await RunAsync();
+    }
+
+    /// <summary>三家都不叫：重新发牌，连发三次仍无人叫则由牌力最强的一家当地主</summary>
+    private void RedealOrForce()
+    {
+        if (_dealAttempts < 2)
+        {
+            _dealAttempts++;
+            Deal();
+            _message = "三家都不叫，重新发牌";
+            return;
+        }
+
+        var best = 0;
+        var strength = -1;
+        for (var seat = 0; seat < 3; seat++)
+        {
+            var value = HandStrength(seat);
+            if (value > strength) { strength = value; best = seat; }
+        }
+        _landlord = best;
+        _bid = 1;
+        _bidRaised = 1;
+        StartPlay();
+    }
+
+    private void StartPlay()
+    {
+        _phase = "playing";
+        _hand[_landlord] = SortHand([.. _hand[_landlord], .. _bottom]);
+        _turn = _landlord;
+        _pending = null;
+        _pendingSeat = _landlord;
+        _passes = 0;
+        Array.Clear(_played, 0, 3);
+        Array.Clear(_passed, 0, 3);
+        _message = $"{SeatNames[_landlord]} 成为地主，底牌已亮出（底分 {_bid}）";
+    }
+
+    private int HandStrength(int seat)
+    {
+        var hand = _hand[seat];
+        var value = hand.Count(c => c.Rank == 17) * 5 + hand.Count(c => c.Rank == 16) * 4
+                  + hand.Count(c => c.Rank == 15) * 3 + hand.Count(c => c.Rank == 14);
+        if (hand.Any(c => c.Rank == 16) && hand.Any(c => c.Rank == 17)) value += 4;
+        value += hand.GroupBy(c => c.Rank).Count(g => g.Count() == 4) * 7;
+        return value;
+    }
+
+    private int AiBidValue(int seat)
+    {
+        var strength = HandStrength(seat);
+        var greedy = 1 - _conf.AiSkill / 100.0;
+
+        if (strength >= 13 - greedy * 4) return 3;
+        if (strength >= 9 - greedy * 3) return _random.NextDouble() < 0.45 + greedy ? 2 : 1;
+        if (strength >= 5 - greedy * 2) return 1;
+        return 0;
+    }
+
+    private async Task AiPlayAsync(int seat)
+    {
+        var leading = _pending is null || _pendingSeat == seat;
+        var move = ChooseMove(seat, leading ? null : _pending);
+
+        if (move is null)
+        {
+            _passed[seat] = true;
+            _played[seat] = null;
+            _passes++;
+            _message = $"{SeatNames[seat]} 不要";
+        }
+        else
+        {
+            PlayCombo(seat, move);
+            _message = $"{SeatNames[seat]} 打出 {ComboName(move.Kind)}";
+        }
+
+        if (_hand[seat].Count == 0) await FinishAsync(seat);
+        else RotateTurn();
+    }
+
+    private void PlayCombo(int seat, Combo combo)
+    {
+        var ids = combo.Cards.Select(c => c.Id).ToHashSet();
+        _hand[seat] = _hand[seat].Where(c => !ids.Contains(c.Id)).ToList();
+        _played[seat] = combo;
+        _passed[seat] = false;
+        _playCount[seat]++;
+        _passes = 0;
+        _pending = combo;
+        _pendingSeat = seat;
+        if (combo.Kind is ComboKind.Bomb or ComboKind.Rocket) _doubles *= 2;
+        if (seat == 0) _selected.Clear();
+    }
+
+    /// <summary>AI 选牌：能一手出完优先；领出偏向「多牌低价」，跟牌偏向「最小压牌」</summary>
+    private Combo? ChooseMove(int seat, Combo? target)
+    {
+        var hand = _hand[seat];
+        var moves = CandidateMoves(hand, target);
+        if (moves.Count == 0) return null;
+
+        var finisher = moves.FirstOrDefault(m => m.Cards.Count == hand.Count);
+        if (finisher is not null) return finisher;
+
+        var skill = _conf.AiSkill / 100.0;
+
+        if (target is null)
+            return moves.OrderBy(m => LeadCost(m, hand)).ThenBy(_ => _random.Next()).First();
+
+        // 农民之间不互压：队友出大牌时让一手，低难度更容易「客气」过头
+        var teammate = seat != 0 && _pendingSeat != 0;
+        if (teammate && target.Value >= 14 && _random.NextDouble() < 0.6) return null;
+
+        var cheap = moves.Where(m => m.Kind is not (ComboKind.Bomb or ComboKind.Rocket)).ToList();
+        if (cheap.Count > 0)
+        {
+            if (_random.NextDouble() > skill && target.Value <= 14) return null;
+            return cheap.OrderBy(m => FollowCost(m)).ThenBy(_ => _random.Next()).First();
+        }
+
+        // 只剩炸弹可用：对手快跑光或牌风激进才舍得炸
+        var threat = _hand[0].Count <= 3 || _hand[_pendingSeat].Count <= 4;
+        return (threat || skill > 0.85) && _random.NextDouble() < skill
+            ? moves.OrderBy(m => FollowCost(m)).First()
+            : null;
+    }
+
+    private static int LeadCost(Combo move, List<Card> hand)
+    {
+        var cost = move.Value * 12 - move.Cards.Count * 30;
+        if (move.Kind is ComboKind.Bomb or ComboKind.Rocket) cost += 900;
+        // 手里只剩几张时，先把大牌走掉，避免留一张炸不掉
+        if (hand.Count <= 4 && move.Value >= 15) cost -= 80;
+        return cost;
+    }
+
+    private static int FollowCost(Combo move)
+    {
+        var cost = move.Value * 12 - move.Cards.Count * 12;
+        if (move.Kind is ComboKind.Bomb or ComboKind.Rocket) cost += 500;
+        return cost;
+    }
+
+    private async Task HumanPlayAsync()
+    {
+        if (_over || _phase != "playing" || _turn != 0) return;
+
+        var combo = _currentSelection;
+        if (combo is null)
+        {
+            _message = "选中的牌不成牌型";
+            return;
+        }
+        if (MustFollow && !Beats(combo, _pending!))
+        {
+            _message = $"压不过对面的{ComboName(_pending!.Kind)}，换一手或选择不出";
+            return;
+        }
+
+        PlayCombo(0, combo);
+        _message = $"你打出 {ComboName(combo.Kind)}";
+        await InvokeAsync(StateHasChanged);
+
+        if (_hand[0].Count == 0) await FinishAsync(0);
+        else { RotateTurn(); await RunAsync(); }
+    }
+
+    private async Task HumanPassAsync()
+    {
+        if (!MustFollow) return;
+
+        _passed[0] = true;
+        _played[0] = null;
+        _passes++;
+        _selected.Clear();
+        _message = "你选择不出";
+        await InvokeAsync(StateHasChanged);
+        RotateTurn();
+        await RunAsync();
+    }
+
+    private void ToggleCard(Card card)
+    {
+        if (_over || _phase != "playing" || _turn != 0) return;
+        if (!_selected.Remove(card.Id)) _selected.Add(card.Id);
+    }
+
+    /// <summary>跟牌时把压不过桌面的小牌压暗，减少无效尝试（炸弹与火箭始终可用）</summary>
+    private bool IsBlocked(Card card)
+    {
+        if (!MustFollow || _selected.Contains(card.Id)) return false;
+        var pending = _pending!;
+        if (card.Rank >= 16 || _hand[0].Count(c => c.Rank == card.Rank) == 4) return false;
+        return pending.Kind switch
+        {
+            ComboKind.Bomb or ComboKind.Rocket => true,
+            ComboKind.Straight or ComboKind.PairChain or ComboKind.PlaneSingle or ComboKind.PlanePair => false,
+            _ => card.Rank <= pending.Value
+        };
+    }
+
+    private void ShowHint()
+    {
+        if (_over || _phase != "playing" || _turn != 0) return;
+
+        var leading = _pending is null || _pendingSeat == 0;
+        var moves = CandidateMoves(_hand[0], leading ? null : _pending);
+        if (moves.Count == 0)
+        {
+            _message = leading ? "没有可出的合法牌型" : "这一手压不过，建议不出";
+            return;
+        }
+
+        var pick = leading
+            ? moves.OrderBy(m => LeadCost(m, _hand[0])).First()
+            : moves.OrderBy(m => FollowCost(m)).First();
+
+        _selected.Clear();
+        foreach (var card in pick.Cards) _selected.Add(card.Id);
+        _message = $"提示：{ComboName(pick.Kind)}";
+    }
+
+    private async Task FinishAsync(int winner)
+    {
+        _over = true;
+        _phase = "over";
+        Array.Clear(_showThinking, 0, 3);
+
+        var landlordWon = winner == _landlord;
+        var bid = Math.Max(1, _bid);
+        var doubles = _doubles;
+        var spring = string.Empty;
+
+        // 春天：地主出完且两家农民一张未出；反春：农民出完且地主只出过头一张
+        var farmers = new[] { 0, 1, 2 }.Where(seat => seat != _landlord).ToArray();
+        if (landlordWon && farmers.All(f => _playCount[f] == 0)) { doubles *= 2; spring = " · 春天"; }
+        else if (!landlordWon && _playCount[_landlord] <= 1) { doubles *= 2; spring = " · 反春"; }
+
+        var won = _landlord == 0 ? landlordWon : !landlordWon;
+        var opponentRemaining = _landlord == 0 ? _hand[1].Count + _hand[2].Count : _hand[_landlord].Count;
+        var score = won
+            ? bid * doubles * 20 + Math.Max(0, 17 - opponentRemaining) * 5
+            : bid * doubles * 5 + _playCount[0] * 2;
+
+        _message = won
+            ? $"🎉 {(landlordWon ? "地主" : "农民")}获胜，你拿下这一局！底分 {bid} × {doubles} 倍{spring}"
+            : $"😤 {(landlordWon ? "地主" : "农民")}获胜，这局输了。底分 {bid} × {doubles} 倍{spring}";
+
+        await ReportAsync(score, won ? GameResults.Win : GameResults.Lose,
+            $"{(landlordWon ? "地主" : "农民")}获胜 · {bid} 分 × {doubles} 倍 · 你剩 {_hand[0].Count} 张{spring}");
+    }
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+
+    private async Task HandleKey(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case " " or "Enter":
+                if (_phase == "playing") await HumanPlayAsync();
+                break;
+            case "Escape" or "0":
+                if (_phase == "playing") await HumanPassAsync();
+                break;
+            case "h" or "H":
+                if (_conf.AllowHint) ShowHint();
+                break;
+            case "r" or "R":
+                Restart();
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _generation++;
+        GC.SuppressFinalize(this);
+    }
+}
