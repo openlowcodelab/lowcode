@@ -1,25 +1,26 @@
+using H.Education.Application.Speech;
 using Microsoft.AspNetCore.Mvc;
 using Volo.Abp;
 
-namespace H.AI.Application.Controllers;
+namespace H.Education.Application.Controllers;
 
 /// <summary>
-/// 语音合成取音频（GET /api/ai/speech?text=要朗读的文本）。
-/// 音频由服务端转发而不是直接把百炼的地址给浏览器：那条临时链是 http 的，
-/// https 页面里放会被混合内容拦下，而且 24 小时就过期。
+/// 朗读语音合成（GET /api/education/speech?text=要朗读的文本）。
+/// 合成由服务端代跑 Edge 在线朗读，而不是让浏览器直连：一是浏览器侧没有可用的英文神经音色，
+/// 二是音频要按文本落盘缓存，同一句不该反复打远端（那边按 IP 限速）。
 /// </summary>
-[Route("api/ai")]
-public class AiSpeechController : Controller
+[Route("api/education")]
+public class SpeechController : Controller
 {
-    private readonly AiSpeechService _speech;
+    private readonly SpeechService _speech;
 
-    public AiSpeechController(AiSpeechService speech)
+    public SpeechController(SpeechService speech)
     {
         _speech = speech;
     }
 
     /// <summary>
-    /// 朗读文本，返回 wav。voice 留空用配置的默认音色，language 留空按文本自动判定中英文。
+    /// 朗读文本，返回 mp3。voice 留空按文本语种挑配置的默认音色，language 留空按有没有汉字判定中英文。
     /// 音频内容只由文本与音色决定，同一句在浏览器里也缓存一小时，重复播放不再走服务端。
     /// </summary>
     [HttpGet("speech")]
@@ -37,6 +38,6 @@ public class AiSpeechController : Controller
             return BadRequest(ex.Message);
         }
 
-        return new FileContentResult(audio, "audio/wav") { EnableRangeProcessing = true };
+        return new FileContentResult(audio, "audio/mpeg") { EnableRangeProcessing = true };
     }
 }

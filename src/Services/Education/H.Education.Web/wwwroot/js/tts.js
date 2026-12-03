@@ -1,6 +1,6 @@
 // 听力与对话练习的朗读。
-// 首选服务端用百炼 Qwen-TTS 合成的人声音频（playAudio）；
-// 服务端不可用（没配模型、断网）或被自动播放策略拦下时，才退回浏览器本地合成（speak）。
+// 首选服务端用 Edge 在线朗读（微软神经音色）合成的人声音频（playAudio）；
+// 服务端不可用（微软改了接口、断网）或被自动播放策略拦下时，才退回浏览器本地合成（speak）。
 let voices = [];
 let audio = null;
 let pending = null;
@@ -105,13 +105,14 @@ export async function playAudio(url, rate) {
         el.onplaying = () => finish('ok');
         el.onended = () => finish('ok');
         el.onerror = () => finish('error');
-        // 远端偶发挂住时不能让播放按钮一直灰着：12 秒没开声就掐掉这条请求，退回本地合成
+        // 远端偶发挂住时不能让播放按钮一直灰着：22 秒没开声就掐掉这条请求，退回本地合成
+        // （服务端合成超时是 20 秒，留一点余量让服务端的错误先回来）
         watchdog = setTimeout(() => {
             el.pause();
             el.removeAttribute('src');
             el.load();
             finish('error');
-        }, 12000);
+        }, 22000);
         el.play().catch(err => finish(err && err.name === 'NotAllowedError' ? 'blocked' : 'error'));
     });
 }

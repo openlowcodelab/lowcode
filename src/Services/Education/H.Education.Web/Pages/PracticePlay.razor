@@ -798,7 +798,7 @@ else if (outcome is not null)
     private void ToggleScript() => showScript = !showScript;
 
     /// <summary>
-    /// 朗读：先放服务端百炼 Qwen-TTS 合成的人声，浏览器本地合成只在合成失败时兜底。
+    /// 朗读：先放服务端 Edge 在线朗读合成的人声，浏览器本地合成只在合成失败时兜底。
     /// 很多机器只装了中文桌面音色，英文交给它会念得洋腔洋调，所以本地合成不作首选；
     /// 自动播放被浏览器策略拦下时也不兜底，等孩子自己点播放。
     /// </summary>
@@ -813,7 +813,7 @@ else if (outcome is not null)
             ttsModule ??= await JS.InvokeAsync<IJSObjectReference>(
                 "import", "./_content/H.Education.Web/js/tts.js");
 
-            var url = Nav.ToAbsoluteUri($"/api/ai/speech?text={Uri.EscapeDataString(text)}").ToString();
+            var url = Nav.ToAbsoluteUri($"/api/education/speech?text={Uri.EscapeDataString(text)}").ToString();
             var status = await ttsModule.InvokeAsync<string>("playAudio", url, slow ? 0.7 : 1.0);
             if (status == "error")
             {
