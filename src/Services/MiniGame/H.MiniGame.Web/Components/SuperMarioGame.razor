@@ -22,6 +22,7 @@
                 {
                     <button class="h-btn" @onclick="TogglePauseAsync">暂停</button>
                 }
+                <button class="h-btn" disabled="@(!loaded)" @onclick="ToggleMuteAsync">音效：@(muted ? "关" : "开")</button>
                 <button class="h-btn" disabled="@(!loaded)" @onclick="RestartAsync">重新开始</button>
             </div>
         </div>
@@ -29,7 +30,7 @@
         <div class="mg-stage-main">
             <div class="mg-mario-frame">
                 <canvas width="960" height="540" tabindex="0" @ref="canvas"
-                        aria-label="超级玛丽游戏区。方向键或 WASD 移动，空格跳跃，S 或下箭头下蹲，Shift 加速，P 暂停，R 重开。站在带开口的绿色管道顶部按住下蹲可进入密室。"
+                        aria-label="超级玛丽游戏区，共 8 世界 32 关。方向键或 WASD 移动，空格跳跃（水底按住可连续划水），S 或下箭头下蹲，Shift 加速，X 或 J 发射火球，P 暂停，R 重开。站在带开口的绿色管道顶部按住下蹲可进入密室或传送区。"
                         @onclick="Refocus"></canvas>
 
                 @if (!string.IsNullOrEmpty(loadError))
@@ -59,8 +60,13 @@
                         <div class="mg-mario-dialog">
                             <span class="mg-mario-kicker">WORLD 1-1 · @Level</span>
                             <h3>向城堡出发</h3>
+                            <p>全程 8 个世界共 @preset.Stages 关，过关后自动接下一关，生命与分数一路带走；打完 8-4 才算通关。</p>
                             <p>顶问号砖块拿蘑菇变大，大形态能顶碎砖块；踩扁栗子怪、踢飞龟壳，在时间结束前抵达城堡。</p>
                             <p>按住 <strong>↓ / S</strong> 下蹲，可钻过矮洞；站在带黑洞的管道顶部按住 <strong>↓ / S</strong> 约半秒，能进入管道另一头的金币密室。</p>
+                            <p>跑得越快跳得越高，高速掉头会先打滑；拿到火焰花后按 <strong>X / J</strong> 发射火球。小心管道里探头的食人花，顶砖块能掀翻站在上面的敌人。</p>
+                            <p>场地会换玩法：地下要摸清管道，水底靠按住 <strong>空格</strong> 连续划水，高台多是移动平台，城堡里会转着喷火的火柱，坑里是熔岩。</p>
+                            <p>每个世界的第 4 关是库巴王座厅：踩过熔岩上的吊桥，摸到对面的 <strong>斧子</strong> 就能抽掉吊桥把库巴掀进熔岩；火球对它没用，掉进熔岩或被打中一样掉命。</p>
+                            <p>最后的 8-4 要连打 <strong>三场</strong> 库巴，一场比一场凶（第三场会一次喷两发），三道闸门按顺序开；打完最后一场才能见到公主。</p>
                             @if (HasLasers)
                             {
                                 <div class="mg-mario-warning">挑战档已启用红色虚线激光干扰，请留意橙色预警。</div>
@@ -85,10 +91,25 @@
                 {
                     <div class="mg-mario-overlay">
                         <div class="mg-mario-dialog">
-                            <span class="mg-mario-kicker">@(status == "won" ? "COURSE CLEAR" : "GAME OVER")</span>
-                            <h3>@(status == "won" ? "成功抵达城堡！" : "本次冒险结束")</h3>
-                            <p>本局 @score 分 · 金币 @coins · 进度 @FormatProgress()</p>
-                            <button class="h-btn h-btn-primary" @onclick="RestartAsync">再玩一次</button>
+                            <span class="mg-mario-kicker">@(status == "won" ? "THANK YOU MARIO!" : "GAME OVER")</span>
+                            <h3>@(status == "won" ? "公主得救了" : $"止步 WORLD {stage}")</h3>
+                            <p>本局 @score 分 · 金币 @coins · 关卡 @stageIndex/@stageTotal · 进度 @FormatProgress()</p>
+                            @if (status == "won")
+                            {
+                                <p>八个世界、三十二关，最后连打三场库巴 —— 你的冒险到此结束，蘑菇王国从此交给你守护。</p>
+                            }
+                            @if (status == "lost")
+                            {
+                                <p>分数保留，可以从 WORLD @stageWorld-1 继续挑战，不必从头再来。</p>
+                                <div class="mg-controls">
+                                    <button class="h-btn h-btn-primary" @onclick="ContinueAsync">从 @stageWorld-1 继续</button>
+                                    <button class="h-btn" @onclick="RestartAsync">从头开始</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <button class="h-btn h-btn-primary" @onclick="RestartAsync">再玩一次</button>
+                            }
                         </div>
                     </div>
                 }
@@ -138,19 +159,26 @@
                             @onpointercancel="@(() => SetInputAsync("down", false))"
                             @onpointerleave="@(() => SetInputAsync("down", false))"
                             @onpointerdown:preventDefault>下蹲 · 进管道</button>
+                    <button type="button" class="mg-mario-fire" aria-label="发射火球，火焰形态才有效" disabled="@(!loaded)"
+                            @onpointerdown="@(() => SetInputAsync("fire", true))"
+                            @onpointerup="@(() => SetInputAsync("fire", false))"
+                            @onpointercancel="@(() => SetInputAsync("fire", false))"
+                            @onpointerleave="@(() => SetInputAsync("fire", false))"
+                            @onpointerdown:preventDefault>火球</button>
                 </div>
             </div>
     </div>
 </div>
 
 @code {
-    public sealed record GamePreset(int Lives, int Time, int Speed, int EnemySpeed, int Enemies, int Par, bool Lasers);
+    public sealed record GamePreset(int Lives, int Time, int Speed, int EnemySpeed, int Stages, int Par, bool Lasers);
 
+    // 现在是 8 世界 × 4 关连续推进，一局分数为全程累计，参照分按「打完大部分世界」定
     public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
     {
-        GameDifficulty.Easy => new(5, 240, 215, 34, 7, 8000, false),
-        GameDifficulty.Hard => new(3, 150, 285, 76, 13, 13000, true),
-        _ => new(3, 180, 250, 50, 10, 11000, false)
+        GameDifficulty.Easy => new(5, 240, 215, 34, 32, 150000, false),
+        GameDifficulty.Hard => new(3, 150, 285, 76, 32, 230000, true),
+        _ => new(3, 180, 250, 50, 32, 190000, false)
     };
 
     public sealed class MarioGameState
@@ -160,6 +188,10 @@
         public int Coins { get; set; }
         public double Progress { get; set; }
         public string Message { get; set; } = string.Empty;
+        public string Stage { get; set; } = "1-1";
+        public string Theme { get; set; } = string.Empty;
+        public int StageIndex { get; set; } = 1;
+        public int StageTotal { get; set; } = 32;
         public bool LaserWarning { get; set; }
         public bool LaserActive { get; set; }
     }
@@ -174,6 +206,8 @@
 
     [CascadingParameter] public MiniGameLayout? Layout { get; set; }
 
+    private const string MuteKey = "miniGameMarioMuted";
+
     private GamePreset preset => Preset(Level);
     private bool HasLasers => preset.Lasers;
     private ElementReference canvas;
@@ -185,12 +219,17 @@
     private bool reported;
     private bool runStarted;
     private bool appliedReduceMotion;
+    private bool muted;
     private string? loadError;
     private string status = "ready";
     private int score;
     private int coins;
     private double progress;
     private string message = string.Empty;
+    private string stage = "1-1";
+    private string theme = string.Empty;
+    private int stageIndex = 1;
+    private int stageTotal = 32;
     private bool laserWarning;
     private bool laserActive;
 
@@ -200,6 +239,15 @@
     {
         if (firstRender)
         {
+            try
+            {
+                muted = await JS.InvokeAsync<string?>("localStorage.getItem", MuteKey) == "1";
+            }
+            catch (Exception)
+            {
+                // 隐私模式下 localStorage 可能不可用，静音偏好只对当前这一局生效
+            }
+
             await InitializeAsync();
             return;
         }
@@ -224,7 +272,8 @@
             controller = await module.InvokeAsync<IJSObjectReference>("createSuperMario", canvas, new
             {
                 difficulty = Level,
-                reducedMotion = Layout?.ReduceMotion ?? false
+                reducedMotion = Layout?.ReduceMotion ?? false,
+                muted
             }, callback);
             appliedReduceMotion = Layout?.ReduceMotion ?? false;
             loaded = true;
@@ -258,6 +307,10 @@
         coins = state.Coins;
         progress = state.Progress;
         message = state.Message;
+        stage = state.Stage;
+        theme = state.Theme;
+        stageIndex = state.StageIndex;
+        stageTotal = state.StageTotal;
         laserWarning = state.LaserWarning;
         laserActive = state.LaserActive;
         return InvokeAsync(StateHasChanged);
@@ -292,10 +345,36 @@
         await Refocus();
     }
 
+    /** 官方续关：保留分数，从当前世界的第一关再来一次，因此还要允许再次结算 */
+    private async Task ContinueAsync()
+    {
+        if (controller is null) return;
+        reported = false;
+        runStarted = false;
+        AllowResettle();
+        await controller.InvokeVoidAsync("continueFromWorld");
+        await Refocus();
+    }
+
     private async Task TogglePauseAsync()
     {
         if (controller is null) return;
         await controller.InvokeVoidAsync("togglePause");
+        await Refocus();
+    }
+
+    private async Task ToggleMuteAsync()
+    {
+        muted = !muted;
+        if (controller is not null) await controller.InvokeVoidAsync("setMuted", muted);
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", MuteKey, muted ? "1" : "0");
+        }
+        catch (Exception)
+        {
+            // 隐私模式下 localStorage 可能不可用，设置只对当前这一局生效
+        }
         await Refocus();
     }
 
@@ -313,6 +392,9 @@
     }
 
     private string FormatProgress() => $"{progress:0.#}%";
+
+    // stage 形如 "3-2"，续关要落在第 3 世界的第一关
+    private string stageWorld => stage.Split('-') is [var world, ..] ? world : "1";
 
     public async ValueTask DisposeAsync()
     {
