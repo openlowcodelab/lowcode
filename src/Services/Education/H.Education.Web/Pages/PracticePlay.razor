@@ -231,7 +231,13 @@ else if (stage == Stage.Playing && current is not null)
                 <div class="edu-feedback @(feedback.IsCorrect ? "edu-feedback-right" : "edu-feedback-wrong")">
                     @if (feedback.IsCorrect)
                     {
-                        <div>回答正确！当前连对 @feedback.Combo 题</div>
+                        <div>
+                            回答正确！当前连对 @feedback.Combo 题
+                            @if (autoAdvancePending)
+                            {
+                                <span class="edu-auto-next">@(index + 1 >= questions.Count ? "即将看成绩" : "即将进入下一题")…</span>
+                            }
+                        </div>
                     }
                     else
                     {
@@ -393,6 +399,12 @@ else if (outcome is not null)
         white-space: pre-wrap;
         line-height: 1.8;
     }
+
+    .edu-auto-next {
+        margin-left: 8px;
+        font-size: 13px;
+        opacity: .75;
+    }
 </style>
 
 @code {
@@ -479,6 +491,11 @@ else if (outcome is not null)
     private int elapsedSeconds;
     private System.Threading.Timer? timer;
     private PracticeResultDto? outcome;
+
+    /// <summary>答对后留一段时间让孩子看清反馈，再自动跳到下一题</summary>
+    private const int AutoAdvanceDelayMs = 900;
+    private bool autoAdvancePending;
+    private bool disposed;
 
     private IJSObjectReference? ttsModule;
     private bool showScript;
@@ -714,6 +731,12 @@ else if (outcome is not null)
             {
                 combo = feedback.Combo;
                 correctCount = feedback.CorrectCount;
+
+                // 作文要孩子读完 AI 点评，答错要留下正确答案可看，这两种都不自动跳
+                if (feedback.IsCorrect && current.InputType != PracticeInputTypeEnum.Composition)
+                {
+                    ScheduleAutoNext();
+                }
             }
         }
         catch (Exception ex)
@@ -726,8 +749,36 @@ else if (outcome is not null)
         }
     }
 
+    private void ScheduleAutoNext()
+    {
+        autoAdvancePending = true;
+        _ = AutoAdvanceAsync();
+    }
+
+    /// <summary>延迟挂在事件循环之外，靠「反馈还在不在」作废：期间手动翻页、重开一局、离开页面都不再跳转</summary>
+    private async Task AutoAdvanceAsync()
+    {
+        try
+        {
+            await Task.Delay(AutoAdvanceDelayMs);
+            if (disposed) return;
+
+            await InvokeAsync(async () =>
+            {
+                if (stage != Stage.Playing || feedback is not { IsCorrect: true }) return;
+
+                await Next();
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+        }
+    }
+
     private async Task Next()
     {
+        autoAdvancePending = false;
         feedback = null;
         typingAnswer = string.Empty;
         showScript = false;
@@ -857,6 +908,7 @@ else if (outcome is not null)
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         timer?.Dispose();
         timer = null;
 
