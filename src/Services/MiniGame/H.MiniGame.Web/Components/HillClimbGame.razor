@@ -1,214 +1,383 @@
 @namespace H.MiniGame.Web.Components
 @inherits GameComponentBase
 @implements IDisposable
+@inject IMiniGameAppService GameService
+@inject HToastService Toast
 
 <div class="mg-focus" tabindex="0" @ref="focusTarget"
      @onkeydown="HandleKeyDown" @onkeyup="HandleKeyUp" @onclick="@(() => RefocusAsync(focusTarget))">
-    <div class="mg-stage">
-        <div class="mg-stage-side">
-            <div class="mg-stats">
-                <div class="mg-stat"><span class="mg-stat-value">@Meters</span><span class="mg-stat-label">里程 / @_conf.Target m</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@SpeedKmh</span><span class="mg-stat-label">km/h</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@_coins</span><span class="mg-stat-label">金币</span></div>
-                <div class="mg-stat"><span class="mg-stat-value">@((int)_fuel)</span><span class="mg-stat-label">燃料</span></div>
-            </div>
+    <div class="mg-hill">
+        @if (_status == "ready")
+        {
+            <div class="mg-hill-setup">
+                <span class="mg-hill-group">
+                    <span class="mg-hill-group-label">场地</span>
+                    @foreach (var m in HillClimbContent.Maps)
+                    {
+                        var map = m;
+                        var unlocked = HillClimbContent.MapUnlocked(map, _cleared);
+                        <button type="button" class="mg-hill-chip @(map.Code == _map.Code ? "active" : "")"
+                                disabled="@(!unlocked)"
+                                title="@(unlocked ? map.Hint : $"需先在「{HillClimbContent.Map(map.RequiresMap).Name}」登顶")"
+                                @onclick="() => SelectMap(map)">@map.Icon @map.Name</button>
+                    }
+                </span>
 
-            <div class="mg-controls">
-                @if (_status == "ready")
-                {
-                    <button class="h-btn h-btn-primary" @onclick="Start">出发</button>
-                }
-                else if (_status == "running")
-                {
-                    <button class="h-btn" @onclick="TogglePause">暂停</button>
-                }
-                else if (_status == "paused")
-                {
-                    <button class="h-btn h-btn-primary" @onclick="TogglePause">继续</button>
-                }
-                <button class="h-btn" @onclick="Restart">重新开始</button>
-            </div>
-        </div>
+                <span class="mg-hill-group">
+                    <span class="mg-hill-group-label">车型</span>
+                    @foreach (var v in HillClimbContent.Vehicles)
+                    {
+                        var veh = v;
+                        var owned = _unlocked.Contains(veh.Code, StringComparer.OrdinalIgnoreCase);
+                        <button type="button" class="mg-hill-chip @(veh.Code == _veh.Code ? "active" : "")"
+                                title="@(owned ? veh.Blurb : $"售价 {veh.Price} 金币 · {veh.Blurb}")"
+                                @onclick="() => SelectOrBuyVehicleAsync(veh)">
+                            @veh.Icon @veh.Name
+                            @if (!owned)
+                            {
+                                <span class="mg-hill-chip-price">@veh.Price</span>
+                            }
+                        </button>
+                    }
+                </span>
 
-        <div class="mg-stage-main">
-            <div class="mg-hill">
+                <span class="mg-hill-group mg-hill-group-right">
+                    <span class="mg-hill-pill" title="金币余额，跨局保存在服务端">🪙 @_coinsBank</span>
+                    <span class="mg-hill-pill" title="@_map.Name 的最佳里程">最佳 @_bestMeters m</span>
+                    <button type="button" class="h-btn" @onclick="OpenGarage">车库 · 配件</button>
+                </span>
+            </div>
+        }
+
+        <div class="mg-hill-scene">
+            @if (_status == "running")
+            {
                 <div class="mg-hill-hud">
-                    <span class="mg-hill-fuel"><i style="@($"width:{_fuel / _conf.Fuel * 100:0.#}%")"></i></span>
+                    <span class="mg-hill-fuel" title="燃料"><i style="@($"width:{FuelPercent:0.#}%")"></i></span>
+                    <span class="mg-hill-nitro" title="氮气，按 N / Shift 释放"><i style="@($"width:{NitroPercent:0.#}%")"></i></span>
                     <span class="mg-hill-hud-text">@Meters / @_conf.Target m</span>
-                    <span class="mg-hill-badges">
-                        <span title="金币">🪙 @_coins</span>
-                        @if (!_onGround && _status == "running")
-                        {
-                            <span class="mg-hill-air">空中</span>
-                        }
+                    <span class="mg-hill-hud-chip">@SpeedKmh km/h</span>
+                    <span class="mg-hill-hud-chip">🪙 @_coins</span>
+                    @if (_flips > 0)
+                    {
+                        <span class="mg-hill-hud-chip">🌀 @_flips</span>
+                    }
+                    @if (!_onGround)
+                    {
+                        <span class="mg-hill-air">空中</span>
+                    }
+                    <span class="mg-hill-hud-actions">
+                        <button type="button" class="h-btn" @onclick="TogglePause">暂停</button>
+                        <button type="button" class="h-btn" @onclick="Restart">重新开始</button>
                     </span>
                 </div>
+            }
 
-                <div class="mg-hill-scene">
-                    <svg viewBox="0 0 1000 560" class="mg-hill-svg" preserveAspectRatio="xMidYMid slice"
-                         aria-label="登山赛车：油门冲上坡，别翻车">
-                        <defs>
-                            <linearGradient id="hillSky" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#8ec9ff" />
-                                <stop offset="100%" stop-color="#dff1ff" />
-                            </linearGradient>
-                            <linearGradient id="hillGround" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#6bbf59" />
-                                <stop offset="100%" stop-color="#3c7d3a" />
-                            </linearGradient>
-                        </defs>
+            <svg viewBox="0 0 1000 560" class="mg-hill-svg" preserveAspectRatio="xMidYMid slice"
+                 aria-label="@($"{_map.Name}：开{_veh.Name}冲过起伏地形，捡金币与燃料，别翻车")">
+                <defs>
+                    <linearGradient id="hillSky" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="@_map.SkyTop" />
+                        <stop offset="100%" stop-color="@_map.SkyBottom" />
+                    </linearGradient>
+                    <linearGradient id="hillGround" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="@_map.GroundTop" />
+                        <stop offset="100%" stop-color="@_map.GroundBottom" />
+                    </linearGradient>
+                </defs>
 
-                        <rect x="0" y="0" width="1000" height="560" fill="url(#hillSky)" />
-                        <circle cx="@(_sunX)" cy="90" r="34" fill="#ffe066" opacity=".9" />
-                        @foreach (var h in _hills)
-                        {
-                            <ellipse cx="@h.X" cy="@h.Y" rx="@h.R" ry="@(h.R * 0.5)" fill="#bfe3c0" opacity=".7" />
-                        }
+                <rect x="0" y="0" width="1000" height="560" fill="url(#hillSky)" />
+                <circle cx="@(_sunX)" cy="90" r="34" fill="#ffe066" opacity=".85" />
+                @foreach (var h in _hills)
+                {
+                    <ellipse cx="@h.X" cy="@h.Y" rx="@h.R" ry="@(h.R * 0.5)"
+                             fill="@_map.SkyBottom" stroke="@_map.Edge" stroke-opacity=".2" stroke-width="2" />
+                }
+                @foreach (var d in _decos)
+                {
+                    if (d.X > _camX - 60 && d.X < _camX + 1060)
+                    {
+                        <g><text x="@Sx(d.X)" y="@(Sy(HeightAt(d.X)) - 10)" font-size="26" text-anchor="middle">@d.Glyph</text></g>
+                    }
+                }
 
-                        <path d="@TerrainPath()" fill="url(#hillGround)" stroke="#2f6b2e" stroke-width="3" />
+                <path d="@TerrainPath()" fill="url(#hillGround)" stroke="@_map.Edge" stroke-width="3" />
 
-                        @* 终点旗 *@
-                        @if (_finishVisible)
-                        {
-                            var fx = Sx(_conf.TrackLen);
-                            <line x1="@fx" y1="@Sy(HeightAt(_conf.TrackLen))" x2="@fx" y2="@(Sy(HeightAt(_conf.TrackLen)) - 90)"
-                                  stroke="#333" stroke-width="3" />
-                            <rect x="@fx" y="@(Sy(HeightAt(_conf.TrackLen)) - 90)" width="34" height="22" fill="#fff" stroke="#333" />
-                            <rect x="@fx" y="@(Sy(HeightAt(_conf.TrackLen)) - 90)" width="17" height="11" fill="#111" />
-                            <rect x="@(fx + 17)" y="@(Sy(HeightAt(_conf.TrackLen)) - 79)" width="17" height="11" fill="#111" />
-                        }
+                @* 终点旗 *@
+                @if (_finishVisible)
+                {
+                    var fx = Sx(TrackLen);
+                    <line x1="@fx" y1="@Sy(HeightAt(TrackLen))" x2="@fx" y2="@(Sy(HeightAt(TrackLen)) - 90)"
+                          stroke="#333" stroke-width="3" />
+                    <rect x="@fx" y="@(Sy(HeightAt(TrackLen)) - 90)" width="34" height="22" fill="#fff" stroke="#333" />
+                    <rect x="@fx" y="@(Sy(HeightAt(TrackLen)) - 90)" width="17" height="11" fill="#111" />
+                    <rect x="@(fx + 17)" y="@(Sy(HeightAt(TrackLen)) - 79)" width="17" height="11" fill="#111" />
+                }
 
-                        @foreach (var c in _coinItems)
-                        {
-                            if (c.X > _camX - 30 && c.X < _camX + 1030)
-                            {
-                                <circle cx="@Sx(c.X)" cy="@Sy(c.Y)" r="10" fill="#ffd23f" stroke="#c99700" stroke-width="2" />
-                            }
-                        }
-                        @foreach (var f in _fuelItems)
-                        {
-                            if (f.X > _camX - 30 && f.X < _camX + 1030)
-                            {
-                                <g transform="@($"translate({Sx(f.X)},{Sy(f.Y)})")">
-                                    <rect x="-9" y="-11" width="18" height="22" rx="3" fill="#e05a4a" stroke="#8f2f24" stroke-width="2" />
-                                    <text x="0" y="4" text-anchor="middle" font-size="13" fill="#fff">⛽</text>
-                                </g>
-                            }
-                        }
-
-                        @* 世界 y 轴向上、SVG y 轴向下，故渲染时把姿态角取反 *@
-                        <g transform="@($"translate({Sx(_x)},{Sy(_y)}) rotate({-_angle * 57.2958:0.#})")">
-                            <rect x="-34" y="-16" width="68" height="20" rx="6" fill="#d23f3f" stroke="#7d1f1f" stroke-width="2" />
-                            <rect x="-6" y="-30" width="26" height="16" rx="4" fill="#e8615f" stroke="#7d1f1f" stroke-width="2" />
-                            <rect x="2" y="-27" width="14" height="10" rx="2" fill="#bfe3ff" />
-                            <circle cx="-20" cy="6" r="@WheelR" fill="#22262e" stroke="#0d0f13" stroke-width="2" />
-                            <circle cx="22" cy="6" r="@WheelR" fill="#22262e" stroke="#0d0f13" stroke-width="2" />
-                            <line x1="-20" y1="6" x2="@(-20 + WheelR * Math.Cos(_wheelSpin))" y2="@(6 + WheelR * Math.Sin(_wheelSpin))" stroke="#8a929e" stroke-width="2" />
-                            <line x1="22" y1="6" x2="@(22 + WheelR * Math.Cos(_wheelSpin))" y2="@(6 + WheelR * Math.Sin(_wheelSpin))" stroke="#8a929e" stroke-width="2" />
+                @foreach (var c in _coinItems)
+                {
+                    if (c.X > _camX - 30 && c.X < _camX + 1030)
+                    {
+                        <circle cx="@Sx(c.X)" cy="@Sy(c.Y)" r="10" fill="#ffd23f" stroke="#c99700" stroke-width="2" />
+                    }
+                }
+                @foreach (var f in _fuelItems)
+                {
+                    if (f.X > _camX - 30 && f.X < _camX + 1030)
+                    {
+                        <g transform="@($"translate({Sx(f.X)},{Sy(f.Y)})")">
+                            <rect x="-9" y="-11" width="18" height="22" rx="3" fill="#e05a4a" stroke="#8f2f24" stroke-width="2" />
+                            <text x="0" y="4" text-anchor="middle" font-size="13" fill="#fff">⛽</text>
                         </g>
-                    </svg>
-
-                    @if (_status == "ready")
-                    {
-                        <div class="mg-hill-overlay">
-                            <div class="mg-hill-dialog">
-                                <span class="mg-hill-kicker">HILL CLIMB · @_conf.Target m</span>
-                                <h3>冲上山巅</h3>
-                                <p>→ / D 给油门，← / A 刹车或倒车。上坡别失速，腾空时靠油门压车头、刹车抬车头，翻车或燃油耗尽就结束。</p>
-                                <button class="h-btn h-btn-primary" @onclick="Start">踩油门出发</button>
-                            </div>
-                        </div>
                     }
-                    else if (_status == "paused")
+                }
+                @foreach (var n in _nitroItems)
+                {
+                    if (n.X > _camX - 30 && n.X < _camX + 1030)
                     {
-                        <div class="mg-hill-overlay">
-                            <div class="mg-hill-dialog">
-                                <span class="mg-hill-kicker">PAUSED</span>
-                                <h3>已暂停</h3>
-                                <p>按 P 或点击按钮继续。</p>
-                                <button class="h-btn h-btn-primary" @onclick="TogglePause">继续</button>
-                            </div>
-                        </div>
+                        <g transform="@($"translate({Sx(n.X)},{Sy(n.Y)})")">
+                            <rect x="-9" y="-11" width="18" height="22" rx="3" fill="#3aa0e8" stroke="#1c5f8f" stroke-width="2" />
+                            <text x="0" y="5" text-anchor="middle" font-size="13" fill="#fff">⚡</text>
+                        </g>
                     }
-                    else if (_status == "over")
+                }
+
+                @* 世界 y 轴向上、SVG y 轴向下，故渲染时把姿态角取反；两轮各自按悬挂压缩量上下移动 *@
+                <g transform="@($"translate({Sx(_x):0.#},{Sy(_y):0.#}) rotate({-_angle * 57.2958:0.#})")">
+                    @if (_nitroOn)
                     {
-                        <div class="mg-hill-overlay">
-                            <div class="mg-hill-dialog">
-                                <span class="mg-hill-kicker">@(_won ? "SUMMIT" : (_flipped ? "FLIPPED" : "OUT OF FUEL"))</span>
-                                <h3>@(_won ? "🏔️ 成功登顶！" : _flipped ? "🙃 车辆翻覆" : "⛽ 燃料耗尽")</h3>
-                                <p>@Meters m · 金币 @_coins · 时速 @SpeedKmh km/h</p>
-                                <button class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
-                            </div>
-                        </div>
+                        var tail = -_wheelBase / 2 - 6;
+                        <path d="@($"M{tail} -5 L{tail - 20} 0 L{tail} 5 Z")" fill="#ff9d3c" opacity=".9" />
                     }
-                </div>
+                    <line x1="@(-_wheelBase / 2)" y1="@WheelY(_rearTravel)" x2="@(_wheelBase / 2)" y2="@WheelY(_frontTravel)"
+                          stroke="#2b3140" stroke-width="4" />
+                    <rect x="@(-_wheelBase / 2 - 6)" y="-18" width="@(_wheelBase + 12)" height="20" rx="5"
+                          fill="@_veh.Body" stroke="@_veh.Trim" stroke-width="2" />
+                    <rect x="-4" y="-30" width="@(_wheelBase / 2 + 2)" height="14" rx="4" fill="@_veh.Trim" />
+                    <rect x="-1" y="-27" width="@(_wheelBase / 2 - 6)" height="9" rx="2" fill="#cfe6ff" />
+                    <circle cx="@(-_wheelBase / 2)" cy="@WheelY(_rearTravel)" r="@_wheelRadius" fill="#22262e" stroke="#0d0f13" stroke-width="2" />
+                    <circle cx="@(_wheelBase / 2)" cy="@WheelY(_frontTravel)" r="@_wheelRadius" fill="#22262e" stroke="#0d0f13" stroke-width="2" />
+                    <line x1="@(-_wheelBase / 2)" y1="@WheelY(_rearTravel)"
+                          x2="@(-_wheelBase / 2 + _wheelRadius * Math.Cos(_wheelSpin))" y2="@(WheelY(_rearTravel) + _wheelRadius * Math.Sin(_wheelSpin))"
+                          stroke="#8a929e" stroke-width="2" />
+                    <line x1="@(_wheelBase / 2)" y1="@WheelY(_frontTravel)"
+                          x2="@(_wheelBase / 2 + _wheelRadius * Math.Cos(_wheelSpin))" y2="@(WheelY(_frontTravel) + _wheelRadius * Math.Sin(_wheelSpin))"
+                          stroke="#8a929e" stroke-width="2" />
+                </g>
+            </svg>
 
-                <div class="mg-hill-touch">
-                    <button type="button" aria-label="刹车 / 倒车" @onpointerdown="@(() => SetBrake(true))"
-                            @onpointerup="@(() => SetBrake(false))" @onpointerleave="@(() => SetBrake(false))"
-                            @onpointercancel="@(() => SetBrake(false))">◀ 刹车</button>
-                    <button type="button" class="gas" aria-label="油门" @onpointerdown="@(() => SetGas(true))"
-                            @onpointerup="@(() => SetGas(false))" @onpointerleave="@(() => SetGas(false))"
-                            @onpointercancel="@(() => SetGas(false))">油门 ▶</button>
-                </div>
-            </div>
-
-            @if (_message is not null && _status == "running")
+            @if (_status == "ready")
             {
-                <div class="mg-notice mg-notice-info">@_message</div>
+                <div class="mg-hill-overlay">
+                    <div class="mg-hill-dialog">
+                        <span class="mg-hill-kicker">@_map.Icon @_map.Name · @_conf.Target m · @_veh.Icon @_veh.Name</span>
+                        <h3>@(_bestMeters > 0 ? $"最佳 {_bestMeters} m" : "冲上山巅")</h3>
+                        <p>@_map.Hint → / D 给油门，← / A 刹车或倒车；N / Shift 放氮气。腾空时踩油门压车头、刹车抬车头，转满一圈算一次翻转（+5 金币并回充氮气）；每 100 m 有里程碑奖励。🪙 加分、⛽ 补燃料、⚡ 补氮气，落地姿态差太多会翻车。P 暂停、R 重开。</p>
+                        <button type="button" class="h-btn h-btn-primary" @onclick="Start">踩油门出发</button>
+                    </div>
+                </div>
+            }
+            else if (_status == "paused")
+            {
+                <div class="mg-hill-overlay">
+                    <div class="mg-hill-dialog">
+                        <span class="mg-hill-kicker">PAUSED</span>
+                        <h3>已暂停</h3>
+                        <p>按 P 或点击按钮继续。</p>
+                        <button type="button" class="h-btn h-btn-primary" @onclick="TogglePause">继续</button>
+                    </div>
+                </div>
+            }
+            else if (_status == "over")
+            {
+                <div class="mg-hill-overlay">
+                    <div class="mg-hill-dialog">
+                        <span class="mg-hill-kicker">@(_won ? "SUMMIT" : _flipped ? "FLIPPED" : "OUT OF FUEL")</span>
+                        <h3>@(_won ? "🏔️ 成功登顶！" : _flipped ? "🙃 车辆翻覆" : "⛽ 燃料耗尽")</h3>
+                        <p>@FinishSummary()</p>
+                        <button type="button" class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+                    </div>
+                </div>
             }
         </div>
+
+        <div class="mg-hill-touch">
+            <button type="button" aria-label="刹车 / 倒车" @onpointerdown="@(() => SetBrake(true))"
+                    @onpointerup="@(() => SetBrake(false))" @onpointerleave="@(() => SetBrake(false))"
+                    @onpointercancel="@(() => SetBrake(false))">◀ 刹车</button>
+            <button type="button" class="gas" aria-label="油门" @onpointerdown="@(() => SetGas(true))"
+                    @onpointerup="@(() => SetGas(false))" @onpointerleave="@(() => SetGas(false))"
+                    @onpointercancel="@(() => SetGas(false))">油门 ▶</button>
+            <button type="button" class="nitro" aria-label="氮气" @onpointerdown="@(() => SetNitro(true))"
+                    @onpointerup="@(() => SetNitro(false))" @onpointerleave="@(() => SetNitro(false))"
+                    @onpointercancel="@(() => SetNitro(false))">⚡ 氮气</button>
+        </div>
+
+        @if (_message is not null && _status == "running")
+        {
+            <div class="mg-notice mg-notice-info">@_message</div>
+        }
     </div>
 </div>
 
-@code {
-    public sealed record GamePreset(double Gravity, double Power, double Fuel, double Rough, int TrackLen, int Target, int Par);
+<HModal Title="车库 · 配件与车型" Visible="showGarage" VisibleChanged="@SetGarageVisible"
+        ShowFooter="false" Style="width:660px;">
+    <div class="mg-garage">
+        <div class="mg-garage-head">
+            <span>🪙 <strong>@_coinsBank</strong> 金币</span>
+            <span>@_veh.Icon @_veh.Name</span>
+            <span>@_map.Icon @_map.Name</span>
+            @if (!_remoteAvailable)
+            {
+                <span class="mg-garage-warn">存档服务不可用，本局进度不会保存</span>
+            }
+        </div>
 
-    /// <summary>Rough 越大山越陡、Fuel 越少越考验节奏；TrackLen 为世界单位，Target 为米</summary>
+        @foreach (var part in HillClimbContent.Parts)
+        {
+            var p = part;
+            var lv = LevelOf(p.Code);
+            var cost = HillClimbContent.PriceOf(p.Code, lv);
+            <div class="mg-garage-row">
+                <span class="mg-garage-name">@p.Icon @p.Name</span>
+                <span class="mg-garage-dots">
+                    @for (var i = 0; i < p.MaxLevel; i++)
+                    {
+                        <i class="@(i < lv ? "on" : "")"></i>
+                    }
+                </span>
+                <span class="mg-garage-effect">@p.Effect</span>
+                @if (lv >= p.MaxLevel)
+                {
+                    <button type="button" class="h-btn" disabled>已满级</button>
+                }
+                else
+                {
+                    <button type="button" class="h-btn @(cost <= _coinsBank ? "h-btn-primary" : "")"
+                            disabled="@(_busy || cost > _coinsBank)"
+                            @onclick="() => BuyPartAsync(p)">升到 @(lv + 1) 级 · @cost</button>
+                }
+            </div>
+        }
+
+        <div class="mg-garage-vehicles">
+            @foreach (var v in HillClimbContent.Vehicles)
+            {
+                var veh = v;
+                var owned = _unlocked.Contains(veh.Code, StringComparer.OrdinalIgnoreCase);
+                <div class="mg-garage-row">
+                    <span class="mg-garage-name">@veh.Icon @veh.Name</span>
+                    <span class="mg-garage-effect">@veh.Blurb</span>
+                    @if (veh.Code == _veh.Code)
+                    {
+                        <button type="button" class="h-btn" disabled>使用中</button>
+                    }
+                    else if (owned)
+                    {
+                        <button type="button" class="h-btn" @onclick="() => SelectVehicle(veh)">改用</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="h-btn @(veh.Price <= _coinsBank ? "h-btn-primary" : "")"
+                                disabled="@(_busy || veh.Price > _coinsBank)"
+                                @onclick="() => BuyVehicleAsync(veh)">购买 · @veh.Price</button>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</HModal>
+
+@code {
+    public sealed record GamePreset(double Gravity, double Terrain, double Fuel, int Target, int Par);
+
+    /// <summary>Terrain 放大地形起伏，Fuel 是起始燃料，Target 换算赛道长度，Par 是本难度「一局好局」的参照分</summary>
     public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
     {
-        GameDifficulty.Easy => new(1300, 950, 120, 0.55, 5200, 130, 130),
-        GameDifficulty.Hard => new(1750, 820, 70, 1.45, 7600, 190, 190),
-        _ => new(1500, 880, 95, 0.95, 6400, 160, 160)
+        GameDifficulty.Easy => new(1300, 0.80, 130, 130, 1100),
+        GameDifficulty.Hard => new(1750, 1.35, 78, 190, 2000),
+        _ => new(1500, 1.00, 100, 160, 1500)
     };
 
-    private const double WheelR = 13;
-    private const double Ride = 22;          // 车中心离地面的高度
-    private const double CarHalf = 34;       // 碰撞用的半车长
     private const double Drag = 0.5;
-    private const double Vmax = 520;         // 限速（世界单位/秒），避免平路过快腾空翻车
-    private const double AirSpin = 2.2;      // 空中角速度
+    private const double AirSpin = 2.4;        // 空中主动压头 / 抬头的角速度
     private const double TickSeconds = 0.03;
-    private const double UnitPerMeter = 40;  // 世界单位 → 米
+    private const double UnitPerMeter = 40;    // 世界单位 → 米
+    private const int MilestoneStep = 100;
+    private const int FlipCoins = 5;
+    private const int MilestoneCoins = 8;
+    private const int NitroCanValue = 35;
+    private const int FlipNitroValue = 18;
 
-    private readonly Random _random = new();
+    [Parameter] public string? PlayerName { get; set; }
+
     private ElementReference focusTarget;
     private System.Threading.Timer? _timer;
     private GamePreset _conf = Preset(GameDifficulty.Normal);
+
+    // ---- 内容与进度 ----
+    private HillClimbContent.MapDef _map = HillClimbContent.Maps[0];
+    private HillClimbContent.VehicleDef _veh = HillClimbContent.Vehicles[0];
+    private int _engineLevel, _suspensionLevel, _drivetrainLevel, _tiresLevel, _nitroLevel;
+    private string[] _unlocked = ["jeep"];
+    private string[] _cleared = [];
+    private int _coinsBank;
+    private int _bestMeters;
+    private bool _remoteAvailable = true;
+    private bool _busy;
+    private bool showGarage;
+
+    // ---- 由车型 + 配件 + 场地推导出的物理参数 ----
+    private double _power, _vmax, _grip, _fuelBurn, _wheelBase, _wheelRadius, _ride;
+    private double _nitroCapacity, _nitroBoost, _landTolerance;
+    private bool _fourWheel;
+
+    // ---- 运行时 ----
+    private readonly Random _random = new();
     private List<(double X, double Y, double R)> _hills = [];
+    private List<(double X, string Glyph)> _decos = [];
     private List<(double X, double Y)> _coinItems = [];
     private List<(double X, double Y)> _fuelItems = [];
+    private List<(double X, double Y)> _nitroItems = [];
 
     private int _ticking;
-    private bool _disposed;
-    private bool _won;
-    private bool _flipped;
-    private bool _onGround = true;
-    private bool _gas;
-    private bool _brake;
+    private bool _disposed, _won, _flipped, _onGround = true, _gas, _brake, _nitroOn;
     private string _status = "ready";
     private string? _message;
+    private double _messageLeft;
 
-    private double _x, _y, _vx, _vy, _angle, _wheelSpin, _fuel, _camX, _sunX;
-    private int _coins;
+    private double _x, _y, _vx, _vy, _angle, _angVel, _takeoffSpin, _airRoll;
+    private double _wheelSpin, _fuel, _nitroLeft, _camX, _sunX;
+    private double _rearTravel, _frontTravel;
+    private int _coins, _flips, _milestone;
+    private DateTime _lastTick = DateTime.Now;
 
+    private int TrackLen => (int)(_conf.Target * UnitPerMeter);
     private int Meters => (int)Math.Max(0, _x / UnitPerMeter);
-    private int SpeedKmh => (int)Math.Round(Math.Sqrt(_vx * _vx + _vy * _vy) * 0.36);
-    private bool _finishVisible => _conf.TrackLen > _camX - 60 && _conf.TrackLen < _camX + 1060;
+    private int SpeedKmh => (int)Math.Round(Math.Abs(_vx) * 3.6 / UnitPerMeter);
+    private double FuelPercent => _conf.Fuel <= 0 ? 0 : Math.Clamp(_fuel / _conf.Fuel * 100, 0, 100);
+    private double NitroPercent => _nitroCapacity <= 0 ? 0 : Math.Clamp(_nitroLeft / _nitroCapacity * 100, 0, 100);
+    private bool _finishVisible => TrackLen > _camX - 60 && TrackLen < _camX + 1060;
 
-    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+    protected override void OnInitialized()
+    {
+        ApplyLoadout();
+        Reset();
+    }
 
-    protected override void OnInitialized() => Reset();
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await LoadProfileAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // 游玩页改昵称后重新拉档，避免把进度写进旧名字下；正在跑的一局先不动
+        if (_profileNameChecked && PlayerName != _loadedName && _status != "running") await LoadProfileAsync();
+    }
+
+    private string? _loadedName;
+    private bool _profileNameChecked;
 
     public void Dispose()
     {
@@ -217,26 +386,216 @@
         GC.SuppressFinalize(this);
     }
 
+    // ---- 配件等级读写 ----
+
+    private int LevelOf(string code) => code switch
+    {
+        "engine" => _engineLevel,
+        "suspension" => _suspensionLevel,
+        "drivetrain" => _drivetrainLevel,
+        "tires" => _tiresLevel,
+        "nitro" => _nitroLevel,
+        _ => 0
+    };
+
+    private void SetLevel(string code, int level)
+    {
+        switch (code)
+        {
+            case "engine": _engineLevel = level; break;
+            case "suspension": _suspensionLevel = level; break;
+            case "drivetrain": _drivetrainLevel = level; break;
+            case "tires": _tiresLevel = level; break;
+            case "nitro": _nitroLevel = level; break;
+        }
+    }
+
+    /// <summary>把车型基准值与配件、场地加成合成实际物理参数</summary>
+    private void ApplyLoadout()
+    {
+        _power = _veh.Power * (1 + 0.09 * _engineLevel);
+        _vmax = _veh.Vmax * (1 + 0.03 * _tiresLevel);
+        _grip = _veh.Grip * (1 + 0.06 * _tiresLevel) * _map.Grip;
+        _fuelBurn = _veh.FuelBurn;
+        _wheelBase = _veh.WheelBase;
+        _wheelRadius = _veh.WheelRadius;
+        _ride = _veh.Ride;
+        _fourWheel = _drivetrainLevel > 0;
+        (_nitroCapacity, _nitroBoost) = HillClimbContent.Nitro(_nitroLevel);
+        _landTolerance = HillClimbContent.LandingTolerance(_suspensionLevel);
+    }
+
+    // ---- 后端进度 ----
+
+    private async Task LoadProfileAsync()
+    {
+        _profileNameChecked = true;
+        _loadedName = PlayerName;
+        try
+        {
+            var profile = (await GameService.GetHillClimbProfileAsync(PlayerName)).Data;
+            if (profile is null) return;
+            ApplyProfile(profile);
+            _remoteAvailable = true;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            _remoteAvailable = false;
+            Toast.Warning($"登山赛车存档读取失败，本局进度不会保存：{ex.Message}");
+        }
+    }
+
+    private void ApplyProfile(HillClimbProfileDto profile)
+    {
+        _coinsBank = profile.Coins;
+        _unlocked = profile.UnlockedVehicles.Length > 0 ? profile.UnlockedVehicles : ["jeep"];
+        _veh = HillClimbContent.Vehicle(profile.VehicleCode);
+        foreach (var part in profile.Parts) SetLevel(part.Code, Math.Clamp(part.Level, 0, 5));
+        _cleared = profile.Maps.Where(x => x.Cleared).Select(x => x.Code).ToArray();
+        _profileMaps = profile.Maps;
+        RefreshBest();
+        ApplyLoadout();
+        if (_status == "ready") Reset();
+    }
+
+    private void RefreshBest() =>
+        _bestMeters = _profileMaps.FirstOrDefault(x => x.Code == _map.Code)?.BestMeters ?? 0;
+
+    private HillClimbMapProgressDto[] _profileMaps = [];
+
+    private async Task SaveRunAsync(bool won)
+    {
+        if (!_remoteAvailable) return;
+        var before = _cleared.ToArray();
+        try
+        {
+            _busy = true;
+            var profile = (await GameService.SaveHillClimbRunAsync(new SaveHillClimbRunDto
+            {
+                PlayerName = PlayerName,
+                MapCode = _map.Code,
+                CoinsEarned = _coins,
+                Meters = Meters,
+                Cleared = won,
+                Flips = _flips
+            })).Data;
+            if (profile is not null) ApplyProfile(profile);
+
+            var fresh = _cleared.Except(before, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (fresh.Length > 0)
+                Toast.Info($"解锁新场地：{string.Join('、', fresh.Select(c => HillClimbContent.Map(c).Name))}");
+        }
+        catch (Exception ex)
+        {
+            _remoteAvailable = false;
+            Toast.Warning($"进度保存失败：{ex.Message}");
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    // ---- 车库 ----
+
+    private void OpenGarage() => showGarage = true;
+
+    private void SetGarageVisible(bool visible) => showGarage = visible;
+
+    private async Task BuyPartAsync(HillClimbContent.PartDef part)
+    {
+        var level = LevelOf(part.Code);
+        var cost = HillClimbContent.PriceOf(part.Code, level);
+        if (cost <= 0 || level >= part.MaxLevel) return;
+        await BuyAsync("part", part.Code, cost, $"{part.Name}升到 {level + 1} 级");
+    }
+
+    private async Task BuyVehicleAsync(HillClimbContent.VehicleDef vehicle)
+    {
+        if (_unlocked.Contains(vehicle.Code, StringComparer.OrdinalIgnoreCase))
+        {
+            SelectVehicle(vehicle);
+            return;
+        }
+
+        await BuyAsync("vehicle", vehicle.Code, vehicle.Price, $"已入手 {vehicle.Name}");
+    }
+
+    private async Task BuyAsync(string kind, string code, int cost, string okText)
+    {
+        if (!_remoteAvailable)
+        {
+            Toast.Warning("存档服务不可用，暂时无法购买");
+            return;
+        }
+
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var profile = (await GameService.BuyHillClimbItemAsync(new BuyHillClimbItemDto
+            {
+                PlayerName = PlayerName,
+                Kind = kind,
+                Code = code,
+                Cost = cost
+            })).Data;
+            if (profile is null) return;
+            ApplyProfile(profile);
+            Toast.Success($"{okText} · 余额 {profile.Coins} 金币");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SelectOrBuyVehicleAsync(HillClimbContent.VehicleDef vehicle)
+    {
+        if (_unlocked.Contains(vehicle.Code, StringComparer.OrdinalIgnoreCase)) SelectVehicle(vehicle);
+        else await BuyVehicleAsync(vehicle);
+    }
+
+    private void SelectVehicle(HillClimbContent.VehicleDef vehicle)
+    {
+        if (vehicle.Code == _veh.Code) return;
+        _veh = vehicle;
+        ApplyLoadout();
+        if (_status == "ready") Reset();
+    }
+
+    private void SelectMap(HillClimbContent.MapDef map)
+    {
+        if (map.Code == _map.Code) return;
+        _map = map;
+        RefreshBest();
+        ApplyLoadout();
+        if (_status == "ready") Reset();
+    }
+
     // ---- 地形 ----
 
     private double HeightAt(double x)
     {
         if (x <= 0) return 120;
         var ramp = Math.Clamp((x - 160) / 700.0, 0, 1);   // 起步一段平地
-        var r = _conf.Rough * ramp;
-        return 120 + r * (70 * Math.Sin(x * 0.0016)
-                        + 34 * Math.Sin(x * 0.0042 + 1.1)
-                        + 16 * Math.Sin(x * 0.011 + 2.3));
-    }
-
-    private double SlopeAt(double x)
-    {
-        const double e = 2;
-        return (HeightAt(x + e) - HeightAt(x - e)) / (2 * e);
+        var r = _conf.Terrain * _map.Amp * ramp;
+        var f = _map.Freq;
+        return 120 + r * (70 * Math.Sin(x * 0.0016 * f)
+                        + 34 * Math.Sin(x * 0.0042 * f + 1.1)
+                        + 16 * Math.Sin(x * 0.011 * f + 2.3));
     }
 
     private double Sx(double wx) => wx - _camX;
     private double Sy(double wy) => 360 - (wy - (_y - 120));
+
+    /// <summary>悬挂压缩后轮心在车身坐标里的纵向位置：压缩越深越贴近底盘</summary>
+    private static double WheelY(double travel) => 8 - travel * 5;
 
     private string TerrainPath()
     {
@@ -253,36 +612,63 @@
         return sb.ToString();
     }
 
+    private static string DecoGlyph(string kind) => kind switch
+    {
+        "cactus" => "🌵",
+        "sign" => "🚧",
+        "pine" => "🌲",
+        _ => "🌳"
+    };
+
     // ---- 生命周期 ----
 
     private void Reset()
     {
         StopTimer();
         _conf = Preset(Level);
-        _x = 0; _y = HeightAt(0) + Ride; _vx = 0; _vy = 0; _angle = 0; _wheelSpin = 0;
+        ApplyLoadout();
+
+        _x = 0; _y = HeightAt(0) + _ride; _vx = 0; _vy = 0;
+        _angle = 0; _angVel = 0; _takeoffSpin = 0; _airRoll = 0; _wheelSpin = 0;
         _fuel = _conf.Fuel;
+        _nitroLeft = _nitroCapacity;
         _camX = -360; _sunX = 820;
-        _coins = 0;
-        _coinItems = []; _fuelItems = []; _hills = [];
-        _onGround = true; _gas = false; _brake = false;
-        _won = false; _flipped = false; _message = null;
+        _rearTravel = 0; _frontTravel = 0;
+        _coins = 0; _flips = 0; _milestone = MilestoneStep;
+        _coinItems = []; _fuelItems = []; _nitroItems = []; _hills = []; _decos = [];
+        _onGround = true; _gas = false; _brake = false; _nitroOn = false;
+        _won = false; _flipped = false; _message = null; _messageLeft = 0;
         _status = "ready";
 
-        for (var cx = 260; cx < _conf.TrackLen - 120; cx += 220 + _random.Next(160))
+        var track = TrackLen;
+        for (var cx = 260; cx < track - 120; cx += 220 + _random.Next(160))
             _coinItems.Add((cx, HeightAt(cx) + 46));
-        for (var fx = 520; fx < _conf.TrackLen - 200; fx += 900 + _random.Next(500))
+        for (double fx = 520; fx < track - 200; fx += _map.FuelCanSpacing + _random.Next(400))
             _fuelItems.Add((fx, HeightAt(fx) + 30));
-        for (var i = 0; i < 4; i++)
+        for (var nx = 900; nx < track - 300; nx += 1500 + _random.Next(700))
+            _nitroItems.Add((nx, HeightAt(nx) + 34));
+
+        var glyph = DecoGlyph(_map.Deco);
+        for (var dx = 340; dx < track + 400; dx += 300 + _random.Next(320))
+            _decos.Add((dx, glyph));
+
+        for (var i = 0; i < 5; i++)
             _hills.Add((200 + i * 260 + _random.Next(120), 300 + _random.Next(60), 90 + _random.Next(60)));
+
         MarkStart();
     }
 
-    private void Restart() => Reset();
+    private void Restart()
+    {
+        Reset();
+        _ = RefocusAsync(focusTarget);
+    }
 
     private void Start()
     {
         if (_status != "ready") return;
         _status = "running";
+        _lastTick = DateTime.Now;
         MarkStart();
         StartTimer();
     }
@@ -290,7 +676,7 @@
     private void TogglePause()
     {
         if (_status == "running") { _status = "paused"; StopTimer(); }
-        else if (_status == "paused") { _status = "running"; StartTimer(); }
+        else if (_status == "paused") { _status = "running"; _lastTick = DateTime.Now; StartTimer(); }
     }
 
     private void StartTimer()
@@ -320,75 +706,157 @@
         });
     }
 
-    // ---- 物理 ----
+    // ---- 物理：前后轮各自接地，车身姿态由悬挂弹簧拉向两轮连线角 ----
 
     private void Step()
     {
         if (_status != "running") return;
 
-        var dt = TickSeconds;
-        var slope = SlopeAt(_x);
-        var groundAngle = Math.Atan(slope);
-
-        // 燃料：怠速缓慢消耗，踩油门更快
-        _fuel -= (1.6 + (_gas ? 3.2 : 0)) * dt;
-
-        // 受力
-        double ax = 0, ay = -_conf.Gravity;
-        if (_onGround)
+        // 按真实经过时间推进，但拆成固定小步长：卡顿一帧不会把车瞬移穿山，也不会变成慢动作
+        var now = DateTime.Now;
+        var left = Math.Clamp((now - _lastTick).TotalSeconds, 0, 0.25);
+        _lastTick = now;
+        while (left > 0.0001 && _status == "running")
         {
-            if (_gas) { ax += _conf.Power * Math.Cos(groundAngle); ay += _conf.Power * Math.Sin(groundAngle); }
-            if (_brake) { ax -= _conf.Power * 0.8 * Math.Cos(groundAngle); ay -= _conf.Power * 0.8 * Math.Sin(groundAngle); }
-            ax -= _vx * Drag; ay -= _vy * Drag;
+            var dt = Math.Min(left, TickSeconds);
+            Sim(dt);
+            left -= dt;
+        }
+    }
+
+    private void Sim(double dt)
+    {
+        if (_status != "running") return;
+
+        var half = _wheelBase / 2;
+        var drop = _ride - _wheelRadius;          // 轮心在底盘下方多远，保证「地面 + 轮径 + drop = 车身中心」
+        var cos = Math.Cos(_angle);
+        var sin = Math.Sin(_angle);
+
+        var rearX = _x - half * cos + drop * sin;
+        var rearY = _y - half * sin - drop * cos;
+        var frontX = _x + half * cos + drop * sin;
+        var frontY = _y + half * sin - drop * cos;
+
+        var rearGround = HeightAt(rearX);
+        var frontGround = HeightAt(frontX);
+        var rearRest = rearGround + _wheelRadius;   // 轮心刚好贴地时的高度
+        var frontRest = frontGround + _wheelRadius;
+
+        var rearContact = rearY <= rearRest + 2;
+        var frontContact = frontY <= frontRest + 2;
+        _rearTravel = rearContact ? Math.Clamp((rearRest - rearY) / 14.0, 0, 1) : 0;
+        _frontTravel = frontContact ? Math.Clamp((frontRest - frontY) / 14.0, 0, 1) : 0;
+        var contacts = (rearContact ? 1 : 0) + (frontContact ? 1 : 0);
+        var grounded = contacts > 0;
+
+        // 两轮连线角：比单点坡度更贴近车身真正朝向
+        var chord = Math.Atan2(frontGround - rearGround, Math.Max(1, frontX - rearX));
+
+        if (_messageLeft > 0)
+        {
+            _messageLeft -= dt;
+            if (_messageLeft <= 0) _message = null;
         }
 
-        _vx += ax * dt; _vy += ay * dt;
+        var running = _fuel > 0;
+        _fuel -= (1.5 + (_gas ? 3.0 : 0) + (_brake ? 1.2 : 0) + (_nitroOn ? 4.0 : 0)) * _fuelBurn * dt;
+        if (_nitroOn && (_nitroLeft <= 0 || !running)) _nitroOn = false;
+        else if (_nitroOn) _nitroLeft = Math.Max(0, _nitroLeft - 12 * dt);
 
-        // 限速：超过 Vmax 按比例回缩，避免平地冲太快而腾空翻车
-        var sp = Math.Sqrt(_vx * _vx + _vy * _vy);
-        if (sp > Vmax) { var k = Vmax / sp; _vx *= k; _vy *= k; }
-
-        _x += _vx * dt; _y += _vy * dt;
-
-        var groundY = HeightAt(_x) + Ride;
-        if (_y <= groundY)
+        double ax = 0, ay = -_conf.Gravity;
+        if (grounded && running)
         {
-            // 落地：把速度投影到地面切线，法向分量被地面抵消
-            _y = groundY;
-            var tx = Math.Cos(groundAngle); var ty = Math.Sin(groundAngle);
+            // 两轮同时着地才给满牵引；两驱时单轮着地打八五折，四驱配件完全补回来
+            var drive = _fourWheel ? 1 + 0.07 * _drivetrainLevel : contacts == 2 ? 1.0 : 0.85;
+            var force = _power * (_nitroOn ? _nitroBoost : 1) * drive * _grip;
+            if (_gas) { ax += force * Math.Cos(chord); ay += force * Math.Sin(chord); }
+            if (_brake) { ax -= force * 0.75 * Math.Cos(chord); ay -= force * 0.75 * Math.Sin(chord); }
+            ax -= _vx * Drag * _grip;
+            ay -= _vy * Drag * _grip;
+        }
+
+        _vx += ax * dt;
+        _vy += ay * dt;
+
+        var vmax = _vmax * (_nitroOn ? 1.2 : 1);
+        var sp = Math.Sqrt(_vx * _vx + _vy * _vy);
+        if (sp > vmax)
+        {
+            var k = vmax / sp;
+            _vx *= k;
+            _vy *= k;
+        }
+
+        _x += _vx * dt;
+        _y += _vy * dt;
+
+        var restY = (rearGround + frontGround) / 2 + _ride;
+        if (_y <= restY)
+        {
+            var wasAir = !_onGround;
+            _y = restY;
+
+            // 速度投影到地面切线，法向分量交给悬挂吸收；留一点回弹才冲得下坡后腾空
+            var tx = Math.Cos(chord);
+            var ty = Math.Sin(chord);
             var vt = _vx * tx + _vy * ty;
             var vn = _vx * (-ty) + _vy * tx;
-            if (vn < 0) vn = 0;
-
-            if (!_onGround)
-            {
-                // 空中落地时姿态与坡度差太多就翻车
-                var diff = Math.Abs(Normalize(_angle - groundAngle));
-                if (diff > 1.6) { Crash(true); return; }
-            }
-
+            vn = vn < 0 ? 0 : vn * 0.35;
             _vx = vt * tx + vn * (-ty);
             _vy = vt * ty + vn * tx;
+
+            if (wasAir)
+            {
+                // 落地姿态与地面连线差太多就翻车，悬挂等级越高越宽容
+                if (Math.Abs(Normalize(_angle - chord)) > _landTolerance) { Crash(true); return; }
+                _angVel *= 0.25;
+                _airRoll = 0;
+            }
+
             _onGround = true;
-            _angle = groundAngle;
+            var stiffness = 26 + 5 * _suspensionLevel;
+            var damping = 8 + 1.8 * _suspensionLevel;
+            _angVel += (Normalize(chord - _angle) * stiffness - _angVel * damping) * dt;
+            _angle += _angVel * dt;
+            _takeoffSpin = _angVel;
+
+            if (Math.Abs(Normalize(_angle - chord)) > 2.0) { Crash(true); return; }
         }
         else
         {
             _onGround = false;
-            // 空中：踩油门压车头（世界角减小），刹车抬车头，便于匹配下坡落地
-            var spin = ((_brake ? 1 : 0) - (_gas ? 1 : 0)) * AirSpin;
-            _angle += spin * dt;
+            var input = ((_brake ? 1 : 0) - (_gas ? 1 : 0)) * AirSpin;
+            var rate = input + _takeoffSpin * 0.55;
+            _takeoffSpin *= 1 - 0.9 * dt;
+            _angle += rate * dt;
+            _airRoll += rate * dt;
+
+            if (Math.Abs(_airRoll) >= Math.PI * 2)
+            {
+                var backflip = _airRoll > 0;
+                _airRoll -= Math.Sign(_airRoll) * Math.PI * 2;
+                _flips++;
+                _coins += FlipCoins;
+                _nitroLeft = Math.Min(_nitroCapacity, _nitroLeft + FlipNitroValue);
+                ShowMessage(backflip ? $"后空翻 +{FlipCoins} 🪙 · 氮气回充" : $"前空翻 +{FlipCoins} 🪙 · 氮气回充");
+            }
         }
 
-        _wheelSpin += _vx * dt / WheelR;
+        _wheelSpin += _vx * dt / _wheelRadius;
         _camX += (_x - 360 - _camX) * Math.Min(1, dt * 6);
         _sunX = 820 - (_x * 0.02 % 200);
 
-        if (Math.Abs(Normalize(_angle)) > 2.4 && _y <= groundY + 4) { Crash(true); return; }
-
         CollectPickups();
 
-        if (_x >= _conf.TrackLen) { _ = FinishAsync(true); return; }
+        if (Meters >= _milestone)
+        {
+            _coins += MilestoneCoins;
+            ShowMessage($"里程碑 {_milestone} m · 奖励 {MilestoneCoins} 金币");
+            _milestone += MilestoneStep;
+        }
+
+        if (_x >= TrackLen) { _ = FinishAsync(true); return; }
         if (_fuel <= 0)
         {
             _fuel = 0;
@@ -403,6 +871,12 @@
         return a;
     }
 
+    private void ShowMessage(string text)
+    {
+        _message = text;
+        _messageLeft = 2.4;
+    }
+
     private void CollectPickups()
     {
         for (var i = _coinItems.Count - 1; i >= 0; i--)
@@ -414,6 +888,7 @@
                 _coins++;
             }
         }
+
         for (var i = _fuelItems.Count - 1; i >= 0; i--)
         {
             var (fx, fy) = _fuelItems[i];
@@ -421,7 +896,18 @@
             {
                 _fuelItems.RemoveAt(i);
                 _fuel = Math.Min(_conf.Fuel, _fuel + 30);
-                _message = "捡到一罐燃料 +30";
+                ShowMessage("捡到一罐燃料 +30");
+            }
+        }
+
+        for (var i = _nitroItems.Count - 1; i >= 0; i--)
+        {
+            var (nx, ny) = _nitroItems[i];
+            if (Math.Abs(nx - _x) < 30 && Math.Abs(ny - _y) < 46)
+            {
+                _nitroItems.RemoveAt(i);
+                _nitroLeft = Math.Min(_nitroCapacity, _nitroLeft + NitroCanValue);
+                ShowMessage($"补满氮气 +{NitroCanValue}");
             }
         }
     }
@@ -435,12 +921,22 @@
         _flipped = flipped;
         StopTimer();
 
-        var score = Meters + _coins * 8 + (won ? 40 : 0);
+        var score = ScoreOf(won);
         var detail = won
-            ? $"登顶 {_conf.Target} m · 金币 {_coins} · 剩余燃料 {(int)_fuel}"
-            : flipped ? $"翻车于 {Meters} m · 金币 {_coins}" : $"燃料耗尽于 {Meters} m · 金币 {_coins}";
+            ? $"登顶 {_map.Name} {Meters} m · 金币 {_coins} · 翻转 {_flips} · 剩余燃料 {(int)_fuel}"
+            : flipped ? $"翻车于 {Meters} m · 金币 {_coins} · 翻转 {_flips}" : $"燃料耗尽于 {Meters} m · 金币 {_coins} · 翻转 {_flips}";
         await ReportAsync(score, won ? GameResults.Win : GameResults.Lose, detail);
+        await SaveRunAsync(won);
     }
+
+    /// <summary>里程为主，金币与翻转拉开差距，登顶给一笔固定奖励</summary>
+    private int ScoreOf(bool won) => Meters * 3 + _coins * 15 + _flips * 60 + (won ? 400 : 0);
+
+    private string FinishSummary() => _won
+        ? $"{_map.Name} 登顶 {Meters} m · 金币 {_coins} · 翻转 {_flips} · 最佳 {_bestMeters} m · 得分 {ScoreOf(true)}"
+        : $"{_map.Name} 第 {Meters}/{_conf.Target} m · 金币 {_coins} · 翻转 {_flips} · 得分 {ScoreOf(false)}";
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
 
     // ---- 输入 ----
 
@@ -453,15 +949,21 @@
 
     private void SetBrake(bool on) => _brake = on && _status == "running";
 
+    private void SetNitro(bool on)
+    {
+        _nitroOn = on && _status == "running" && _nitroLeft > 0 && _fuel > 0;
+    }
+
     private void HandleKeyDown(KeyboardEventArgs args)
     {
         switch (args.Key)
         {
             case "ArrowRight" or "d" or "D": SetGas(true); break;
             case "ArrowLeft" or "a" or "A": SetBrake(true); break;
-            case " ": if (_status == "ready") Start(); break;
+            case "n" or "N" or "Shift": SetNitro(true); break;
             case "p" or "P": TogglePause(); break;
             case "r" or "R": Restart(); break;
+            case "g" or "G": OpenGarage(); break;
         }
     }
 
@@ -469,8 +971,9 @@
     {
         switch (args.Key)
         {
-            case "ArrowRight" or "d" or "D": _gas = false; break;
-            case "ArrowLeft" or "a" or "A": _brake = false; break;
+            case "ArrowRight" or "d" or "D": SetGas(false); break;
+            case "ArrowLeft" or "a" or "A": SetBrake(false); break;
+            case "n" or "N" or "Shift": SetNitro(false); break;
         }
     }
 }

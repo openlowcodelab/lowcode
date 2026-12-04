@@ -444,7 +444,6 @@
     .mg-play-right:fullscreen .mg-kart { width: min(1400px, 100%); }
     .mg-play-right:fullscreen .mg-xq { width: min(760px, 100%); }
     .mg-play-right:fullscreen .mg-tank { width: min(900px, 100%); }
-    .mg-play-right:fullscreen .mg-hill { width: min(1440px, 100%); }
 
     /* 超级玛丽：画布自带 HUD，全屏只留画布本身，按 16:9 铺满整屏（非 16:9 屏幕留黑边） */
     .mg-play-right:fullscreen:has(.mg-mario) { padding: 0; background: #0b0e14 !important; }
@@ -453,6 +452,24 @@
     .mg-play-right:fullscreen .mg-mario-frame {
         max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none;
         width: min(100dvw, calc(100dvh * 16 / 9)); height: min(100dvh, calc(100dvw * 9 / 16));
+    }
+
+    /* 登山赛车：全屏时画布铺满整屏，信息条浮在画布顶部，触屏才保留脚下的油门刹车 */
+    .mg-play-right:fullscreen:has(.mg-hill) { padding: 0; background: #0f1a26 !important; }
+    .mg-play-right:fullscreen .mg-hill { position: relative; width: 100dvw; height: 100dvh; margin: 0; gap: 8px; }
+    .mg-play-right:fullscreen .mg-hill-scene { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+    .mg-play-right:fullscreen .mg-hill-svg { width: 100%; height: 100%; aspect-ratio: auto; }
+    /* 右上角要让给「退出全屏」，信息条收成靠左的一簇 */
+    .mg-play-right:fullscreen .mg-hill-hud { right: auto; max-width: calc(100% - 130px); }
+    /* 出发前的场地 / 车型条改压在画布顶部，否则它占的那一行让画布铺不满整屏 */
+    .mg-play-right:fullscreen .mg-hill-setup {
+        position: absolute; z-index: 4; top: 8px; left: 8px; right: 130px;
+        background: rgba(16, 28, 42, .72); border-color: transparent; color: #eaf2ff;
+    }
+    .mg-play-right:fullscreen .mg-hill-setup .mg-hill-group-label { color: #b9c6d8; }
+    .mg-play-right:fullscreen .mg-hill-touch { display: none; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-play-right:fullscreen .mg-hill-touch { display: grid; }
     }
     .mg-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 13px; }
     .mg-stat {
@@ -939,12 +956,20 @@
     }
 
     /* ---------- 登山赛车 ---------- */
-    .mg-hill { display: flex; flex-direction: column; gap: 10px; width: min(720px, 100%); margin-inline: auto; }
-    .mg-hill-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; }
-    .mg-hill-fuel { flex: 0 0 120px; height: 8px; border-radius: 5px; background: #e5eaf2; overflow: hidden; }
+    .mg-hill { display: flex; flex-direction: column; gap: 10px; width: min(1080px, 100%); margin-inline: auto; }
+    /* 里程 / 燃料 / 金币与操作合成一条压在画布顶部，画布不再被侧栏挤窄 */
+    .mg-hill-hud {
+        position: absolute; z-index: 1; top: 8px; left: 8px; right: 8px; box-sizing: border-box;
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 10px;
+        border-radius: 10px; background: rgba(16, 28, 42, .5); color: #f0f6ff;
+        font-size: 11px; font-variant-numeric: tabular-nums; backdrop-filter: blur(2px);
+    }
+    .mg-hill-fuel { flex: 0 0 108px; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .3); overflow: hidden; }
     .mg-hill-fuel i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #f5a623, #e0512f); transition: width .12s linear; }
-    .mg-hill-hud-text { font-variant-numeric: tabular-nums; }
-    .mg-hill-badges { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .mg-hill-hud-text { font-weight: 650; }
+    .mg-hill-hud-chip { padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .2); }
+    .mg-hill-hud-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .mg-hill-hud-actions .h-btn { height: 26px; padding-inline: 10px; font-size: 11px; }
     .mg-hill-air { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #eaf0ff; color: #4b67c5; }
     .mg-hill-scene {
         position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
@@ -963,14 +988,65 @@
     .mg-hill-kicker { color: #3c7d3a; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
     .mg-hill-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
     .mg-hill-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
-    .mg-hill-touch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .mg-hill-touch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .mg-hill-touch button {
         height: 44px; border: 1px solid #d6dce6; border-radius: 10px; background: #fff;
         color: #334155; font: 600 14px/1 inherit; font-family: inherit; cursor: pointer;
         touch-action: none; user-select: none;
     }
     .mg-hill-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
+    .mg-hill-touch button.nitro { border-color: #9ec9e8; background: #eef6fd; color: #1c5f8f; }
     .mg-hill-touch button:active { transform: translateY(1px); filter: brightness(.97); }
+
+    /* 氮气槽与燃料条同规格，并排压在画布顶部 */
+    .mg-hill-nitro { flex: 0 0 74px; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .3); overflow: hidden; }
+    .mg-hill-nitro i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7fd0ff, #2f8fe0); transition: width .12s linear; }
+
+    /* 出发前的场地 / 车型条：只在 ready 出现，开局后让位给画布 */
+    .mg-hill-setup {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap; box-sizing: border-box;
+        padding: 7px 10px; border: 1px solid #eceef5; border-radius: 12px; background: #f7f8fc;
+    }
+    .mg-hill-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .mg-hill-group-label { color: #858c9f; font-size: 11px; }
+    .mg-hill-group-right { margin-left: auto; gap: 8px; }
+    .mg-hill-chip {
+        display: inline-flex; align-items: center; gap: 4px; height: 27px; padding: 0 9px;
+        border: 1px solid #dfe3ee; border-radius: 999px; background: #fff; color: #4e5969;
+        font: 500 11px/1 inherit; font-family: inherit; cursor: pointer;
+        transition: background .15s, color .15s, border-color .15s;
+    }
+    .mg-hill-chip:hover:not([disabled]) { border-color: var(--mg-primary); color: var(--mg-primary); }
+    .mg-hill-chip.active {
+        border-color: var(--mg-primary); background: var(--mg-primary-soft);
+        color: var(--mg-primary-dark); font-weight: 600;
+    }
+    .mg-hill-chip[disabled] { opacity: .5; cursor: not-allowed; }
+    .mg-hill-chip-price { color: #b4691a; font-weight: 700; }
+    .mg-hill-pill {
+        padding: 3px 9px; border-radius: 999px; background: #fff; border: 1px solid #e6e9f2;
+        color: #4e5969; font-size: 11px; font-variant-numeric: tabular-nums;
+    }
+
+    /* 车库：配件线一行，等级点 + 效果 + 报价 */
+    .mg-garage { display: flex; flex-direction: column; gap: 8px; }
+    .mg-garage-head {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        padding-bottom: 8px; border-bottom: 1px solid #eceef5; color: #4e5969; font-size: 12px;
+    }
+    .mg-garage-head strong { color: var(--mg-primary); font-size: 14px; }
+    .mg-garage-warn { margin-left: auto; color: #b7791f; font-size: 11px; }
+    .mg-garage-row {
+        display: flex; align-items: center; gap: 10px; padding: 7px 9px;
+        border: 1px solid #eef0f6; border-radius: 9px; background: #fbfcfe;
+    }
+    .mg-garage-name { flex: 0 0 92px; color: #1d2129; font-size: 12px; font-weight: 600; }
+    .mg-garage-dots { display: flex; gap: 3px; flex: 0 0 auto; }
+    .mg-garage-dots i { width: 9px; height: 9px; border-radius: 50%; background: #e2e6f0; }
+    .mg-garage-dots i.on { background: var(--mg-primary); }
+    .mg-garage-effect { flex: 1; color: #7a8598; font-size: 11px; line-height: 1.6; }
+    .mg-garage-row .h-btn { flex: 0 0 auto; height: 28px; padding-inline: 10px; font-size: 11px; }
+    .mg-garage-vehicles { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; border-top: 1px solid #eceef5; }
 
     /* ---------- 五子棋 ---------- */
     /* 棋盘：木色面板，交叉点用绝对定位 + 百分比摆放，落子区域正好压在 15×15 线交点上 */

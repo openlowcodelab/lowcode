@@ -33,7 +33,8 @@ public static class GameScoreCatalog
         ["doudizhu"] = new("斗地主", 200, 360, 600),
         // 狂飙赛车改成卡丁车环形赛道后，得分来源换成名次 + 漂移 + 金币
         ["racing"] = new("卡丁飞车", 1500, 2200, 3000),
-        ["hill-climb"] = new("登山赛车", 130, 160, 190),
+        // 登山赛车改成「里程 + 金币 + 翻转 + 登顶」composite 分后，参照值按新量纲抬高
+        ["hill-climb"] = new("登山赛车", 1100, 1500, 2000),
         ["xiangqi"] = new("中国象棋", 620, 800, 980),
         ["gomoku"] = new("五子棋", 240, 300, 380),
         ["tank-battle"] = new("坦克大战", 4800, 7500, 10500)

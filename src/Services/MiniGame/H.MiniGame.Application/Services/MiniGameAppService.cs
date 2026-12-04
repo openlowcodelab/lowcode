@@ -15,11 +15,23 @@ namespace H.MiniGame.Application.Services;
 /// </summary>
 public class MiniGameAppService : ApplicationService, IMiniGameAppService
 {
-    private readonly IRepository<GamePlayRecord, Guid> _playRecords;
+    /// <summary>配件线等级上限，与客户端 HillClimbContent.Parts 的 MaxLevel 对齐</summary>
+    private const int MaxPartLevel = 5;
 
-    public MiniGameAppService(IRepository<GamePlayRecord, Guid> playRecords)
+    private static readonly string[] PartCodes = ["engine", "suspension", "drivetrain", "tires", "nitro"];
+
+    private readonly IRepository<GamePlayRecord, Guid> _playRecords;
+    private readonly IRepository<HillClimbProfile, Guid> _hillClimbProfiles;
+    private readonly IRepository<HillClimbMapRecord, Guid> _hillClimbMapRecords;
+
+    public MiniGameAppService(
+        IRepository<GamePlayRecord, Guid> playRecords,
+        IRepository<HillClimbProfile, Guid> hillClimbProfiles,
+        IRepository<HillClimbMapRecord, Guid> hillClimbMapRecords)
     {
         _playRecords = playRecords;
+        _hillClimbProfiles = hillClimbProfiles;
+        _hillClimbMapRecords = hillClimbMapRecords;
     }
 
     public async Task<BaseOutput<GameStatsDto>> RecordPlayAsync(RecordGamePlayDto input)
@@ -201,6 +213,155 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
                      NormalizedBest = g.Max(x => x.NormalizedScore)
                  }));
         return new(stats.ToArray());
+    }
+
+    // ---- 登山赛车进度 ----
+
+    public async Task<BaseOutput<HillClimbProfileDto>> GetHillClimbProfileAsync(string? playerName)
+    {
+        var profile = await FindOrCreateProfileAsync(playerName);
+        return new(await ToDtoAsync(profile));
+    }
+
+    public async Task<BaseOutput<HillClimbProfileDto>> SaveHillClimbRunAsync(SaveHillClimbRunDto input)
+    {
+        var mapCode = TrimOrNull(input.MapCode) ?? throw new UserFriendlyException("场地编码不能为空");
+        if (mapCode.Length > 32) mapCode = mapCode[..32];
+
+        var profile = await FindOrCreateProfileAsync(input.PlayerName);
+        profile.Coins += Math.Clamp(input.CoinsEarned, 0, 2000);
+        profile.TotalRuns++;
+        await _hillClimbProfiles.UpdateAsync(profile, autoSave: true);
+
+        var meters = Math.Clamp(input.Meters, 0, 100000);
+        var records = await _hillClimbMapRecords.GetQueryableAsync();
+        var record = await AsyncExecuter.FirstOrDefaultAsync(
+            records.Where(x => x.PlayerName == profile.PlayerName && x.MapCode == mapCode));
+
+        if (record is null)
+        {
+            await _hillClimbMapRecords.InsertAsync(new HillClimbMapRecord
+            {
+                PlayerName = profile.PlayerName,
+                MapCode = mapCode,
+                BestMeters = meters,
+                Cleared = input.Cleared,
+                Runs = 1
+            }, autoSave: true);
+        }
+        else
+        {
+            record.BestMeters = Math.Max(record.BestMeters, meters);
+            record.Cleared |= input.Cleared;
+            record.Runs++;
+            await _hillClimbMapRecords.UpdateAsync(record, autoSave: true);
+        }
+
+        return new(await ToDtoAsync(profile));
+    }
+
+    public async Task<BaseOutput<HillClimbProfileDto>> BuyHillClimbItemAsync(BuyHillClimbItemDto input)
+    {
+        var code = TrimOrNull(input.Code) ?? throw new UserFriendlyException("编码不能为空");
+        if (code.Length > 32) code = code[..32];
+
+        // 报价与成绩上报采用同一套信任模型：目录在客户端，服务端只保证扣得起才扣、不越上限
+        var cost = Math.Clamp(input.Cost, 0, 20000);
+        var profile = await FindOrCreateProfileAsync(input.PlayerName);
+
+        if (profile.Coins < cost)
+            throw new UserFriendlyException($"金币不足，还需 {cost - profile.Coins} 金币");
+
+        if (string.Equals(input.Kind, "vehicle", StringComparison.OrdinalIgnoreCase))
+        {
+            var owned = SplitList(profile.UnlockedVehicles).ToList();
+            if (owned.Contains(code, StringComparer.OrdinalIgnoreCase))
+                throw new UserFriendlyException("该车型已经拥有");
+
+            owned.Add(code);
+            profile.UnlockedVehicles = string.Join(',', owned.Distinct(StringComparer.OrdinalIgnoreCase));
+            profile.VehicleCode = code;
+        }
+        else
+        {
+            var level = LevelOf(profile, code);
+            if (level < 0) throw new UserFriendlyException($"未知配件线：{code}");
+            if (level >= MaxPartLevel) throw new UserFriendlyException("该配件已满级");
+
+            SetLevel(profile, code, level + 1);
+        }
+
+        profile.Coins -= cost;
+        await _hillClimbProfiles.UpdateAsync(profile, autoSave: true);
+        return new(await ToDtoAsync(profile));
+    }
+
+    private async Task<HillClimbProfile> FindOrCreateProfileAsync(string? playerName)
+    {
+        var name = TrimOrNull(playerName)
+                   ?? TrimOrNull(CurrentUser?.UserName)
+                   ?? TrimOrNull(CurrentUser?.Name)
+                   ?? "匿名玩家";
+        if (name.Length > 64) name = name[..64];
+
+        var query = await _hillClimbProfiles.GetQueryableAsync();
+        var profile = await AsyncExecuter.FirstOrDefaultAsync(query.Where(x => x.PlayerName == name));
+        if (profile is not null) return profile;
+
+        profile = new HillClimbProfile { PlayerName = name };
+        await _hillClimbProfiles.InsertAsync(profile, autoSave: true);
+        return profile;
+    }
+
+    private async Task<HillClimbProfileDto> ToDtoAsync(HillClimbProfile profile)
+    {
+        var records = await _hillClimbMapRecords.GetQueryableAsync();
+        var mine = await AsyncExecuter.ToListAsync(
+            records.Where(x => x.PlayerName == profile.PlayerName));
+
+        return new HillClimbProfileDto
+        {
+            PlayerName = profile.PlayerName,
+            Coins = profile.Coins,
+            VehicleCode = profile.VehicleCode,
+            UnlockedVehicles = SplitList(profile.UnlockedVehicles),
+            Parts = PartCodes.Select(code => new HillClimbPartDto { Code = code, Level = LevelOf(profile, code) }).ToArray(),
+            Maps = mine.Select(x => new HillClimbMapProgressDto
+            {
+                Code = x.MapCode,
+                BestMeters = x.BestMeters,
+                Cleared = x.Cleared,
+                Runs = x.Runs
+            }).ToArray(),
+            TotalRuns = profile.TotalRuns
+        };
+    }
+
+    private static string[] SplitList(string csv) =>
+        string.IsNullOrWhiteSpace(csv)
+            ? []
+            : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static int LevelOf(HillClimbProfile p, string code) => code.ToLowerInvariant() switch
+    {
+        "engine" => p.EngineLevel,
+        "suspension" => p.SuspensionLevel,
+        "drivetrain" => p.DrivetrainLevel,
+        "tires" => p.TiresLevel,
+        "nitro" => p.NitroLevel,
+        _ => -1
+    };
+
+    private static void SetLevel(HillClimbProfile p, string code, int level)
+    {
+        switch (code.ToLowerInvariant())
+        {
+            case "engine": p.EngineLevel = level; break;
+            case "suspension": p.SuspensionLevel = level; break;
+            case "drivetrain": p.DrivetrainLevel = level; break;
+            case "tires": p.TiresLevel = level; break;
+            case "nitro": p.NitroLevel = level; break;
+        }
     }
 
     private static string NormalizeResult(string? result) => result?.Trim().ToLowerInvariant() switch

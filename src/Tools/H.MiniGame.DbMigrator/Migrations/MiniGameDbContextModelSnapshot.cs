@@ -93,6 +93,109 @@ namespace H.MiniGame.DbMigrator.Migrations
 
                     b.ToTable("MiniGamePlayRecords", (string)null);
                 });
+
+            modelBuilder.Entity("H.MiniGame.EntityFrameworkCore.HillClimbMapRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("BestMeters")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Cleared")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<string>("MapCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("PlayerName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Runs")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlayerName", "MapCode");
+
+                    b.ToTable("MiniGameHillClimbMapRecords", (string)null);
+                });
+
+            modelBuilder.Entity("H.MiniGame.EntityFrameworkCore.HillClimbProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Coins")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
+                    b.Property<int>("DrivetrainLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EngineLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int>("NitroLevel")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PlayerName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("SuspensionLevel")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.Property<int>("TiresLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TotalRuns")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UnlockedVehicles")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("VehicleCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlayerName");
+
+                    b.ToTable("MiniGameHillClimbProfiles", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }

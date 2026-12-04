@@ -10,6 +10,10 @@ public class MiniGameDbContext : AbpDbContext<MiniGameDbContext>
 {
     public DbSet<GamePlayRecord> PlayRecords { get; set; } = null!;
 
+    public DbSet<HillClimbProfile> HillClimbProfiles { get; set; } = null!;
+
+    public DbSet<HillClimbMapRecord> HillClimbMapRecords { get; set; } = null!;
+
     public MiniGameDbContext(DbContextOptions<MiniGameDbContext> options) : base(options)
     {
     }
@@ -33,6 +37,25 @@ public class MiniGameDbContext : AbpDbContext<MiniGameDbContext>
             b.HasIndex(x => x.CreationTime);
             b.HasIndex(x => x.Score);
             b.HasIndex(x => x.NormalizedScore);
+        });
+
+        modelBuilder.Entity<HillClimbProfile>(b =>
+        {
+            b.ToTable("MiniGameHillClimbProfiles");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
+            b.Property(x => x.VehicleCode).IsRequired().HasMaxLength(32);
+            b.Property(x => x.UnlockedVehicles).IsRequired().HasMaxLength(256);
+            b.HasIndex(x => x.PlayerName);
+        });
+
+        modelBuilder.Entity<HillClimbMapRecord>(b =>
+        {
+            b.ToTable("MiniGameHillClimbMapRecords");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
+            b.Property(x => x.MapCode).IsRequired().HasMaxLength(32);
+            b.HasIndex(x => new { x.PlayerName, x.MapCode });
         });
     }
 }
