@@ -1,7 +1,7 @@
 namespace H.MiniGame.Application.Contracts;
 
 /// <summary>
-/// 登山赛车的跨局进度：金币、车型、配件等级与各场地最佳里程。
+/// 登山赛车的跨局进度：金币、车型、各车型的配件等级与各场地最佳里程。
 /// 场地 / 车型 / 配件的定义与价格都在客户端目录里，服务端只记账。
 /// </summary>
 public class HillClimbProfileDto
@@ -16,11 +16,20 @@ public class HillClimbProfileDto
     /// <summary>已拥有的车型编码，始终包含默认车型</summary>
     public string[] UnlockedVehicles { get; set; } = ["jeep"];
 
-    public HillClimbPartDto[] Parts { get; set; } = [];
+    /// <summary>每辆车各自一套配件等级；没出现过的车型按 0 级算</summary>
+    public HillClimbVehiclePartsDto[] VehicleParts { get; set; } = [];
 
     public HillClimbMapProgressDto[] Maps { get; set; } = [];
 
     public int TotalRuns { get; set; }
+}
+
+/// <summary>某辆车的一套配件等级</summary>
+public class HillClimbVehiclePartsDto
+{
+    public string VehicleCode { get; set; } = string.Empty;
+
+    public HillClimbPartDto[] Parts { get; set; } = [];
 }
 
 /// <summary>一条配件线的当前等级</summary>
@@ -52,6 +61,9 @@ public class SaveHillClimbRunDto
     /// <summary>本局所在场地编码</summary>
     public string MapCode { get; set; } = string.Empty;
 
+    /// <summary>本局使用的车型；必须是已拥有的车，用于把当前车型记回存档</summary>
+    public string? VehicleCode { get; set; }
+
     /// <summary>本局捡到的金币，含翻转与里程碑奖励</summary>
     public int CoinsEarned { get; set; }
 
@@ -75,6 +87,9 @@ public class BuyHillClimbItemDto
 
     /// <summary>配件线编码或车型编码</summary>
     public string Code { get; set; } = string.Empty;
+
+    /// <summary>升级配件时所属的车型；必须是已拥有的车</summary>
+    public string? VehicleCode { get; set; }
 
     /// <summary>客户端目录算出的报价，服务端只做区间校验后扣币</summary>
     public int Cost { get; set; }

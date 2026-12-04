@@ -57,8 +57,8 @@ public static class GameCatalog
             d => $"{KartRacingGame.Preset(d).Laps} 圈 · {KartRacingGame.Preset(d).Opponents} 名对手 · 时限 {KartRacingGame.Preset(d).TimeLimit} 秒", Fullscreen: true),
 
         new("hill-climb", "登山赛车", "⛰️", "竞速", GameDifficulty.Normal,
-            "油门冲过起伏的山地，控制重心别翻车；四张场地、四款车型、五条配件线，攒金币一路升级。",
-            "→ / D 给油门冲坡，← / A 刹车或下坡倒车，N / Shift 释放氮气（⚡ 罐补给，腾空转满一圈也回充）。出发前在画布上方的场地条换图、车型条换车，按 G 或点「车库」升级引擎 / 悬挂 / 四驱 / 轮胎 / 氮气，金币存在服务端、跨局保留。上坡别失速，腾空时踩油门压车头、刹车抬车头，落地姿态与地面夹角差太多会翻车；每 100 m 有里程碑奖励，🪙 加分、⛽ 补燃料。跑完赛道即登顶并解锁下一张场地，P 暂停、R 重开。",
+            "油门冲过起伏的山地，控制重心别让司机头部触地；五张场地、六款车型、六条配件线，攒金币一路升级。",
+            "→ / D 给油门冲坡，← / A 刹车或下坡倒车，N / Shift 释放氮气（⚡ 罐补给，腾空转满一圈也回充）。出发前点画布左上角的图标按钮换场地、在车型面板里换车或买车，按 G 或点 🔧 升级引擎 / 悬挂 / 四驱 / 轮胎 / 油箱 / 氮气，配件等级每辆车各自一套、换车后各自生效，金币存在服务端、跨局保留。上坡别失速，腾空时踩油门压车头、刹车抬车头，转满一圈算一次翻转，腾空满 1 秒按秒发金币；司机头部触地或落地姿态差太多都会直接结束本局。每 100 m 有里程碑奖励，🪙 加分、⛽ 补燃料。跑完赛道即登顶并解锁下一张场地，月面重力只有三分之一。P 暂停、R 重开、M 静音。",
             d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 起伏 ×{HillClimbGame.Preset(d).Terrain:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}", Fullscreen: true),
 
         new("xiangqi", "中国象棋", "象", "棋牌", GameDifficulty.Normal,

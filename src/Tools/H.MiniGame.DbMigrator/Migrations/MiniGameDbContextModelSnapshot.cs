@@ -153,10 +153,55 @@ namespace H.MiniGame.DbMigrator.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("CreatorId");
 
+                    b.Property<string>("PlayerName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("TenantId");
+
+                    b.Property<int>("TotalRuns")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UnlockedVehicles")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("VehicleCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlayerName");
+
+                    b.ToTable("MiniGameHillClimbProfiles", (string)null);
+                });
+
+            modelBuilder.Entity("H.MiniGame.EntityFrameworkCore.HillClimbVehiclePart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreationTime")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("CreationTime");
+
+                    b.Property<Guid?>("CreatorId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("CreatorId");
+
                     b.Property<int>("DrivetrainLevel")
                         .HasColumnType("int");
 
                     b.Property<int>("EngineLevel")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FuelLevel")
                         .HasColumnType("int");
 
                     b.Property<int>("NitroLevel")
@@ -177,14 +222,6 @@ namespace H.MiniGame.DbMigrator.Migrations
                     b.Property<int>("TiresLevel")
                         .HasColumnType("int");
 
-                    b.Property<int>("TotalRuns")
-                        .HasColumnType("int");
-
-                    b.Property<string>("UnlockedVehicles")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
-
                     b.Property<string>("VehicleCode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -192,9 +229,10 @@ namespace H.MiniGame.DbMigrator.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PlayerName");
+                    b.HasIndex("PlayerName", "VehicleCode")
+                        .IsUnique();
 
-                    b.ToTable("MiniGameHillClimbProfiles", (string)null);
+                    b.ToTable("MiniGameHillClimbVehicleParts", (string)null);
                 });
 #pragma warning restore 612, 618
         }

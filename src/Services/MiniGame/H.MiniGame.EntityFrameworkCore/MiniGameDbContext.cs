@@ -14,6 +14,8 @@ public class MiniGameDbContext : AbpDbContext<MiniGameDbContext>
 
     public DbSet<HillClimbMapRecord> HillClimbMapRecords { get; set; } = null!;
 
+    public DbSet<HillClimbVehiclePart> HillClimbVehicleParts { get; set; } = null!;
+
     public MiniGameDbContext(DbContextOptions<MiniGameDbContext> options) : base(options)
     {
     }
@@ -56,6 +58,15 @@ public class MiniGameDbContext : AbpDbContext<MiniGameDbContext>
             b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
             b.Property(x => x.MapCode).IsRequired().HasMaxLength(32);
             b.HasIndex(x => new { x.PlayerName, x.MapCode });
+        });
+
+        modelBuilder.Entity<HillClimbVehiclePart>(b =>
+        {
+            b.ToTable("MiniGameHillClimbVehicleParts");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
+            b.Property(x => x.VehicleCode).IsRequired().HasMaxLength(32);
+            b.HasIndex(x => new { x.PlayerName, x.VehicleCode }).IsUnique();
         });
     }
 }

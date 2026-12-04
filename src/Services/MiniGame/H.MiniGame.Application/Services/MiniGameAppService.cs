@@ -18,20 +18,23 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
     /// <summary>配件线等级上限，与客户端 HillClimbContent.Parts 的 MaxLevel 对齐</summary>
     private const int MaxPartLevel = 5;
 
-    private static readonly string[] PartCodes = ["engine", "suspension", "drivetrain", "tires", "nitro"];
+    private static readonly string[] PartCodes = ["engine", "suspension", "drivetrain", "tires", "fuel", "nitro"];
 
     private readonly IRepository<GamePlayRecord, Guid> _playRecords;
     private readonly IRepository<HillClimbProfile, Guid> _hillClimbProfiles;
     private readonly IRepository<HillClimbMapRecord, Guid> _hillClimbMapRecords;
+    private readonly IRepository<HillClimbVehiclePart, Guid> _hillClimbVehicleParts;
 
     public MiniGameAppService(
         IRepository<GamePlayRecord, Guid> playRecords,
         IRepository<HillClimbProfile, Guid> hillClimbProfiles,
-        IRepository<HillClimbMapRecord, Guid> hillClimbMapRecords)
+        IRepository<HillClimbMapRecord, Guid> hillClimbMapRecords,
+        IRepository<HillClimbVehiclePart, Guid> hillClimbVehicleParts)
     {
         _playRecords = playRecords;
         _hillClimbProfiles = hillClimbProfiles;
         _hillClimbMapRecords = hillClimbMapRecords;
+        _hillClimbVehicleParts = hillClimbVehicleParts;
     }
 
     public async Task<BaseOutput<GameStatsDto>> RecordPlayAsync(RecordGamePlayDto input)
@@ -231,6 +234,12 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
         var profile = await FindOrCreateProfileAsync(input.PlayerName);
         profile.Coins += Math.Clamp(input.CoinsEarned, 0, 2000);
         profile.TotalRuns++;
+        if (TrimOrNull(input.VehicleCode) is { } usedVehicle
+            && SplitList(profile.UnlockedVehicles).Contains(usedVehicle, StringComparer.OrdinalIgnoreCase))
+        {
+            profile.VehicleCode = usedVehicle.Length > 32 ? usedVehicle[..32] : usedVehicle;
+        }
+
         await _hillClimbProfiles.UpdateAsync(profile, autoSave: true);
 
         var meters = Math.Clamp(input.Meters, 0, 100000);
@@ -284,16 +293,36 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
         }
         else
         {
-            var level = LevelOf(profile, code);
+            var vehicleCode = TrimOrNull(input.VehicleCode) ?? throw new UserFriendlyException("升级配件需要指定车型");
+            if (vehicleCode.Length > 32) vehicleCode = vehicleCode[..32];
+            if (!SplitList(profile.UnlockedVehicles).Contains(vehicleCode, StringComparer.OrdinalIgnoreCase))
+                throw new UserFriendlyException("还没有这辆车，先去车型面板里购买");
+
+            var parts = await FindOrCreateVehiclePartsAsync(profile.PlayerName, vehicleCode);
+            var level = LevelOf(parts, code);
             if (level < 0) throw new UserFriendlyException($"未知配件线：{code}");
             if (level >= MaxPartLevel) throw new UserFriendlyException("该配件已满级");
 
-            SetLevel(profile, code, level + 1);
+            SetLevel(parts, code, level + 1);
+            await _hillClimbVehicleParts.UpdateAsync(parts, autoSave: true);
+            profile.VehicleCode = vehicleCode;
         }
 
         profile.Coins -= cost;
         await _hillClimbProfiles.UpdateAsync(profile, autoSave: true);
         return new(await ToDtoAsync(profile));
+    }
+
+    private async Task<HillClimbVehiclePart> FindOrCreateVehiclePartsAsync(string playerName, string vehicleCode)
+    {
+        var query = await _hillClimbVehicleParts.GetQueryableAsync();
+        var parts = await AsyncExecuter.FirstOrDefaultAsync(
+            query.Where(x => x.PlayerName == playerName && x.VehicleCode == vehicleCode));
+        if (parts is not null) return parts;
+
+        parts = new HillClimbVehiclePart { PlayerName = playerName, VehicleCode = vehicleCode };
+        await _hillClimbVehicleParts.InsertAsync(parts, autoSave: true);
+        return parts;
     }
 
     private async Task<HillClimbProfile> FindOrCreateProfileAsync(string? playerName)
@@ -319,13 +348,21 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
         var mine = await AsyncExecuter.ToListAsync(
             records.Where(x => x.PlayerName == profile.PlayerName));
 
+        var partRows = await _hillClimbVehicleParts.GetQueryableAsync();
+        var myParts = await AsyncExecuter.ToListAsync(
+            partRows.Where(x => x.PlayerName == profile.PlayerName));
+
         return new HillClimbProfileDto
         {
             PlayerName = profile.PlayerName,
             Coins = profile.Coins,
             VehicleCode = profile.VehicleCode,
             UnlockedVehicles = SplitList(profile.UnlockedVehicles),
-            Parts = PartCodes.Select(code => new HillClimbPartDto { Code = code, Level = LevelOf(profile, code) }).ToArray(),
+            VehicleParts = myParts.Select(row => new HillClimbVehiclePartsDto
+            {
+                VehicleCode = row.VehicleCode,
+                Parts = PartCodes.Select(code => new HillClimbPartDto { Code = code, Level = Math.Max(0, LevelOf(row, code)) }).ToArray()
+            }).ToArray(),
             Maps = mine.Select(x => new HillClimbMapProgressDto
             {
                 Code = x.MapCode,
@@ -342,17 +379,18 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
             ? []
             : csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static int LevelOf(HillClimbProfile p, string code) => code.ToLowerInvariant() switch
+    private static int LevelOf(HillClimbVehiclePart p, string code) => code.ToLowerInvariant() switch
     {
         "engine" => p.EngineLevel,
         "suspension" => p.SuspensionLevel,
         "drivetrain" => p.DrivetrainLevel,
         "tires" => p.TiresLevel,
+        "fuel" => p.FuelLevel,
         "nitro" => p.NitroLevel,
         _ => -1
     };
 
-    private static void SetLevel(HillClimbProfile p, string code, int level)
+    private static void SetLevel(HillClimbVehiclePart p, string code, int level)
     {
         switch (code.ToLowerInvariant())
         {
@@ -360,6 +398,7 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
             case "suspension": p.SuspensionLevel = level; break;
             case "drivetrain": p.DrivetrainLevel = level; break;
             case "tires": p.TiresLevel = level; break;
+            case "fuel": p.FuelLevel = level; break;
             case "nitro": p.NitroLevel = level; break;
         }
     }
