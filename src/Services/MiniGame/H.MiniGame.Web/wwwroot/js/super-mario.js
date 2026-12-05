@@ -482,12 +482,13 @@ export function createSuperMario(canvas, options, callback) {
         pushState(true);
     }
 
-    /** 官方续关：从当前世界的第一关再来一次，分数保留 */
-    function continueFromWorld() {
+    /** 续关：从当前这一关重来，分数保留，生命补回开局数量 */
+    function continueFromStage() {
         ensureAudio();
-        loadLevel(Math.floor(levelIndex / STAGE_COUNT) * STAGE_COUNT, false);
+        loadLevel(levelIndex, false);
+        game.lives = preset.lives;
         game.status = "playing";
-        showMessage(`从 WORLD ${level.world}-1 继续`, 3);
+        showMessage(`从 WORLD ${level.name} 继续`, 3);
         lastFrame = performance.now();
         pushState(true);
     }
@@ -3038,7 +3039,7 @@ export function createSuperMario(canvas, options, callback) {
     return {
         start,
         restart,
-        continueFromWorld,
+        continueFromStage,
         togglePause,
         setInput,
         pulse,

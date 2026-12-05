@@ -701,11 +701,14 @@
     .mg-mario { width: 100%; }
     .mg-mario .mg-stage-main {
         flex: 0 0 auto;
-        width: min(960px, 100%, max(280px, calc((100dvh - 320px) * 16 / 9)));
+        width: min(1280px, 100%, max(280px, calc((100dvh - 320px) * 16 / 9)));
         margin-inline: auto;
     }
+    .mg-mario .mg-stage-side { width: min(1280px, 100%); }
+    /* 侧栏只剩挑战档的激光提示，没有内容时整条收掉，把高度让给画布 */
+    .mg-mario .mg-stage-side:not(:has(.mg-mario-laser)) { display: none; }
     .mg-mario-frame {
-        position: relative; width: 100%; max-width: 960px; aspect-ratio: 16 / 9;
+        position: relative; width: 100%; max-width: 1280px; aspect-ratio: 16 / 9;
         box-sizing: border-box;
         overflow: hidden; border: 3px solid #243b5a; border-radius: 10px;
         background: #68b8ff; box-shadow: 0 8px 24px rgba(28, 48, 78, .16);
@@ -713,32 +716,54 @@
     }
     .mg-mario-frame canvas {
         display: block; width: 100%; height: 100%; outline: none;
-        image-rendering: pixelated; touch-action: none;
+        image-rendering: pixelated; touch-action: none; object-fit: contain;
     }
+    /* 画布占满游戏区：外框吃掉剩余宽高，16:9 的画布在框内等比居中，多出来的部分留黑边。
+       高度链在窄屏是 auto，height:100% 落回 aspect-ratio，不会把画布压扁 */
+    .mg-stage-wrap > div:has(.mg-mario) { margin-block: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .mg-mario { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .mg-mario .mg-stage { flex: 1 1 auto; min-height: 0; justify-content: flex-start; }
+    .mg-mario .mg-stage-main { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; margin-inline: 0; display: flex; overflow: hidden; }
+    .mg-mario .mg-stage-side { width: 100%; flex: 0 0 auto; }
+    .mg-mario-frame { flex: 1 1 auto; width: 100%; max-width: none; height: 100%; background: #0b0e14; }
     .mg-mario-frame canvas:focus-visible { box-shadow: inset 0 0 0 3px #ffd83d; }
+    /* 操作按钮浮在画布右上角，避开顶部 44px 的 HUD 条 */
+    .mg-mario-tools { position: absolute; z-index: 2; top: 10%; right: 12px; display: flex; gap: 6px; }
+    .mg-mario-tool {
+        height: 26px; padding: 0 11px; display: inline-flex; align-items: center;
+        border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px;
+        background: rgba(16, 28, 42, .62); color: #f0f6ff; backdrop-filter: blur(4px);
+        font: 500 11px/1 inherit; font-family: inherit; cursor: pointer;
+        box-shadow: 0 2px 8px rgba(10, 27, 50, .18);
+    }
+    .mg-mario-tool:hover { border-color: #ffd23f; background: rgba(16, 28, 42, .84); }
+    .mg-mario-tool:disabled { opacity: .5; cursor: not-allowed; }
+    /* 弹窗一律不遮画布：遮罩全透明，卡片只留一层半透明玻璃，文字改浅色压在画布上 */
     .mg-mario-overlay {
         position: absolute; inset: 0; display: grid; place-items: safe center; padding: 16px;
-        overflow: auto; background: rgba(13, 31, 55, .46); backdrop-filter: blur(2px);
+        overflow: auto; background: transparent; backdrop-filter: none;
     }
     .mg-mario-dialog {
         width: min(420px, 100%); box-sizing: border-box; padding: 24px;
-        text-align: center; color: #1d2b3d; background: rgba(255, 255, 255, .96);
-        border: 1px solid rgba(255, 255, 255, .8); border-radius: 12px;
-        box-shadow: 0 14px 40px rgba(10, 27, 50, .28);
+        text-align: center; color: #f0f6ff; background: rgba(16, 28, 42, .5);
+        border: 1px solid rgba(255, 255, 255, .28); border-radius: 12px;
+        backdrop-filter: blur(4px); box-shadow: 0 12px 34px rgba(10, 27, 50, .28);
+        text-shadow: 0 1px 2px rgba(4, 12, 24, .5);
     }
-    .mg-mario-kicker { color: #b45518; font: 700 11px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .12em; }
+    .mg-mario-kicker { color: #ffd83d; font: 700 11px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .12em; }
     .mg-mario-dialog h3 { margin: 8px 0; font-size: 25px; line-height: 1.25; }
-    .mg-mario-dialog p { margin: 0 0 16px; color: #617086; font-size: 13px; line-height: 1.7; }
-    .mg-mario-dialog small { display: block; margin-top: 10px; color: #8995a6; font-size: 11px; }
+    .mg-mario-dialog p { margin: 0 0 16px; color: rgba(240, 246, 255, .9); font-size: 13px; line-height: 1.7; }
+    .mg-mario-dialog small { display: block; margin-top: 10px; color: rgba(240, 246, 255, .72); font-size: 11px; }
     .mg-mario-start { min-width: 132px; }
     .mg-mario-warning {
-        margin: -4px 0 16px; padding: 9px 11px; border: 1px solid #ffd0ad; border-radius: 7px;
-        background: #fff4e8; color: #b45518; font-size: 12px; line-height: 1.6;
+        margin: -4px 0 16px; padding: 9px 11px; border: 1px solid rgba(255, 208, 173, .5); border-radius: 7px;
+        background: rgba(255, 196, 120, .18); color: #ffe0b8; font-size: 12px; line-height: 1.6;
     }
     .mg-mario-toast {
         position: absolute; left: 50%; bottom: 18px; transform: translateX(-50);
         max-width: 90%; padding: 8px 16px; border-radius: 7px; pointer-events: none;
-        background: rgba(20, 42, 72, .9); color: #fff; font-size: 13px; white-space: nowrap;
+        border: 1px solid rgba(255, 255, 255, .22); background: rgba(16, 28, 42, .55);
+        backdrop-filter: blur(4px); color: #fff; font-size: 13px; white-space: nowrap;
     }
     .mg-mario-status-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
     .mg-stage-side .mg-mario-status-row, .mg-stage-side .mg-mario-laser,
@@ -771,6 +796,8 @@
         .mg-mario-dialog .h-btn { height: 30px; font-size: 11px; }
         .mg-mario-warning { margin: 0 0 8px; padding: 5px 8px; font-size: 10px; }
         .mg-mario-toast { bottom: 8px; padding: 5px 10px; font-size: 10px; }
+        .mg-mario-tools { top: 12%; right: 6px; gap: 4px; }
+        .mg-mario-tool { height: 22px; padding: 0 8px; font-size: 10px; }
     }
     @@container (max-width: 340px) {
         .mg-mario-dialog { padding: 8px 12px; }

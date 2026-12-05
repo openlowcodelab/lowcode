@@ -7,7 +7,7 @@
 
 <div class="mg-mario">
     <div class="mg-stage">
-        @* 得分 / 金币 / 计时 / 生命 / 关卡进度都由画布 HUD 绘制，这里只留画布给不了的操作与告警 *@
+        @* 得分 / 金币 / 计时 / 生命 / 关卡进度都由画布 HUD 绘制，操作按钮全部收进画布，这里只留画布给不了的告警 *@
         <div class="mg-stage-side">
             @if (HasLasers)
             {
@@ -16,15 +16,6 @@
                     <span>@(laserActive ? "激光生效" : laserWarning ? "即将发射" : "当前安全")</span>
                 </div>
             }
-
-            <div class="mg-controls">
-                @if (status == "playing")
-                {
-                    <button class="h-btn" @onclick="TogglePauseAsync">暂停</button>
-                }
-                <button class="h-btn" disabled="@(!loaded)" @onclick="ToggleMuteAsync">音效：@(muted ? "关" : "开")</button>
-                <button class="h-btn" disabled="@(!loaded)" @onclick="RestartAsync">重新开始</button>
-            </div>
         </div>
 
         <div class="mg-stage-main">
@@ -32,6 +23,19 @@
                 <canvas width="960" height="540" tabindex="0" @ref="canvas"
                         aria-label="超级玛丽游戏区，共 8 世界 32 关。方向键或 WASD 移动，空格跳跃（水底按住可连续划水），S 或下箭头下蹲，Shift 加速，X 或 J 发射火球，P 暂停，R 重开。站在带开口的绿色管道顶部按住下蹲可进入密室或传送区。"
                         @onclick="Refocus"></canvas>
+
+                @* 操作按钮浮在画布右上角、HUD 条下方，不占画布外的空间 *@
+                <div class="mg-mario-tools">
+                    @if (status == "playing")
+                    {
+                        <button type="button" class="mg-mario-tool" @onclick="TogglePauseAsync">暂停</button>
+                    }
+                    <button type="button" class="mg-mario-tool" disabled="@(!loaded)"
+                            aria-pressed="@(muted ? "true" : "false")" title="音效开关"
+                            @onclick="ToggleMuteAsync">音效：@(muted ? "关" : "开")</button>
+                    <button type="button" class="mg-mario-tool" disabled="@(!loaded)"
+                            @onclick="RestartAsync">重新开始</button>
+                </div>
 
                 @if (!string.IsNullOrEmpty(loadError))
                 {
@@ -100,9 +104,9 @@
                             }
                             @if (status == "lost")
                             {
-                                <p>分数保留，可以从 WORLD @stageWorld-1 继续挑战，不必从头再来。</p>
+                                <p>分数保留，可以从 WORLD @stage 继续挑战，不必从头再来。</p>
                                 <div class="mg-controls">
-                                    <button class="h-btn h-btn-primary" @onclick="ContinueAsync">从 @stageWorld-1 继续</button>
+                                    <button class="h-btn h-btn-primary" @onclick="ContinueAsync">从 @stage 继续</button>
                                     <button class="h-btn" @onclick="RestartAsync">从头开始</button>
                                 </div>
                             }
@@ -345,14 +349,14 @@
         await Refocus();
     }
 
-    /** 官方续关：保留分数，从当前世界的第一关再来一次，因此还要允许再次结算 */
+    /** 续关：保留分数，从当前这一关重来并补回生命，因此还要允许再次结算 */
     private async Task ContinueAsync()
     {
         if (controller is null) return;
         reported = false;
         runStarted = false;
         AllowResettle();
-        await controller.InvokeVoidAsync("continueFromWorld");
+        await controller.InvokeVoidAsync("continueFromStage");
         await Refocus();
     }
 
@@ -392,9 +396,6 @@
     }
 
     private string FormatProgress() => $"{progress:0.#}%";
-
-    // stage 形如 "3-2"，续关要落在第 3 世界的第一关
-    private string stageWorld => stage.Split('-') is [var world, ..] ? world : "1";
 
     public async ValueTask DisposeAsync()
     {
