@@ -402,8 +402,44 @@
     .mg-motion-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--mg-primary); }
     .mg-play-nav { display: flex; gap: 8px; margin-top: 14px; }
     .mg-play-nav .h-btn { flex: 1; height: 34px; padding-inline: 8px; font-size: 12px; }
+
+    /* ---------- 更多弹窗与 Toast：跟画布同一套半透明玻璃，只在小游戏游玩页生效 ---------- */
+    body:has(.mg-play) .h-modal-mask { background: rgba(8, 14, 24, .55); backdrop-filter: blur(2px); }
+    body:has(.mg-play) .h-modal-content {
+        background: rgba(16, 28, 42, .78); border: 1px solid rgba(255, 255, 255, .26); border-radius: 14px;
+        color: #f0f6ff; backdrop-filter: blur(10px); box-shadow: 0 18px 48px rgba(6, 16, 30, .45);
+    }
+    body:has(.mg-play) .h-modal-header { border-bottom-color: rgba(255, 255, 255, .16); }
+    body:has(.mg-play) .h-modal-title { color: #f0f6ff; }
+    body:has(.mg-play) .h-modal-close { color: rgba(240, 246, 255, .72); }
+    body:has(.mg-play) .h-modal-close:hover { color: #fff; background: rgba(255, 255, 255, .12); }
+    body:has(.mg-play) .mg-play-guide,
+    body:has(.mg-play) .mg-play-settings,
+    body:has(.mg-play) .mg-more-summary { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .16); box-shadow: none; }
+    body:has(.mg-play) .mg-play-guide h2,
+    body:has(.mg-play) .mg-play-settings h2,
+    body:has(.mg-play) .mg-more-summary h2 { color: #f0f6ff; }
+    body:has(.mg-play) .mg-play-guide p, body:has(.mg-play) .mg-play-sub { color: rgba(240, 246, 255, .74); }
+    body:has(.mg-play) .mg-section-eyebrow { color: #b9e6a8; }
+    body:has(.mg-play) .mg-setting-row label, body:has(.mg-play) .mg-motion-toggle { color: rgba(240, 246, 255, .74); }
+    body:has(.mg-play) .mg-setting-row input.h-input { background: rgba(8, 16, 28, .5); border: 1px solid rgba(255, 255, 255, .24); color: #f0f6ff; }
+    body:has(.mg-play) .mg-profile-stat { background: rgba(255, 255, 255, .08); }
+    body:has(.mg-play) .mg-profile-stat > span, body:has(.mg-play) .mg-profile-stat small { color: rgba(240, 246, 255, .66); }
+    body:has(.mg-play) .mg-profile-stat strong { color: #ffd23f; }
+    body:has(.mg-play) .mg-last-result { border-top-color: rgba(255, 255, 255, .16); color: rgba(240, 246, 255, .74); }
+    body:has(.mg-play) .mg-last-result strong { color: #f0f6ff; }
+    body:has(.mg-play) .mg-play-nav .h-btn { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .22); color: #f0f6ff; }
+    body:has(.mg-play) .mg-play-nav .h-btn:hover { border-color: #ffd23f; background: rgba(255, 255, 255, .16); }
+    body:has(.mg-play) .h-toast {
+        background: rgba(16, 28, 42, .82); border: 1px solid rgba(255, 255, 255, .24); color: #f0f6ff;
+        backdrop-filter: blur(8px); box-shadow: 0 12px 34px rgba(6, 16, 30, .35);
+    }
+    body:has(.mg-play) .h-toast-success .h-toast-icon { background: rgba(0, 168, 112, .28); color: #7ee2bd; }
+    body:has(.mg-play) .h-toast-error .h-toast-icon { background: rgba(192, 57, 43, .32); color: #ff9d94; }
+    body:has(.mg-play) .h-toast-warning .h-toast-icon { background: rgba(210, 95, 0, .32); color: #ffcf7a; }
+    body:has(.mg-play) .h-toast-info .h-toast-icon { background: rgba(22, 93, 255, .32); color: #9dc0ff; }
     .mg-play-right {
-        min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto;
+        position: relative; min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto;
         display: flex; flex-direction: column; padding: 12px;
         background: #fff; border: 0; border-radius: 14px;
         box-shadow: 0 3px 12px rgba(35, 41, 70, .025); container-type: inline-size;
@@ -422,8 +458,25 @@
     .mg-stage-side .mg-controls, .mg-stage-side .mg-dpad, .mg-stage-side .mg-tt-pieces { margin: 0; }
     .mg-stage-side .mg-play-hint { display: none; }
 
-    /* ---------- 全屏：只有游戏画面铺满屏幕，工具栏不进全屏 ---------- */
-    /* 只有 GameCatalog 里登记了 Fullscreen 的玩法才会渲染这两个按钮 */
+    /* ---------- 画布右上角：全屏与更多浮在画布上，工具栏不再占一行 ---------- */
+    .mg-canvas-actions { position: absolute; z-index: 4; top: 10px; right: 12px; display: flex; gap: 6px; }
+    .mg-canvas-chip {
+        height: 28px; padding: 0 11px; display: inline-flex; align-items: center; border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, .28); background: rgba(16, 28, 42, .62); color: #f0f6ff;
+        font: 500 11px/1 inherit; font-family: inherit; cursor: pointer; backdrop-filter: blur(4px);
+        box-shadow: 0 2px 8px rgba(10, 27, 50, .18);
+    }
+    .mg-canvas-chip:hover { border-color: #ffd23f; background: rgba(16, 28, 42, .84); }
+    .mg-canvas-chip.exit { display: none; }
+    /* 退出入口只在真的全屏时出现；全屏时画面优先，鼠标移进画面才浮出这一簇 */
+    .mg-play-right:fullscreen .mg-canvas-actions { opacity: 0; transition: opacity .15s; }
+    .mg-play-right:fullscreen:hover .mg-canvas-actions { opacity: 1; }
+    .mg-play-right:fullscreen .mg-canvas-chip.enter { display: none; }
+    .mg-play-right:fullscreen .mg-canvas-chip.exit { display: inline-flex; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-play-right:fullscreen .mg-canvas-actions { opacity: 1; }
+    }
+    /* 目前只有登山赛车用上面这一簇，其他玩法仍是工具栏按钮 + 全屏角落的退出按钮 */
     .mg-fs-btn { font-size: 12px; }
     .mg-fs-exit {
         position: absolute; z-index: 3; top: 10px; right: 12px; display: none;
@@ -431,13 +484,13 @@
         color: #5b6577; background: rgba(255, 255, 255, .92); border-color: var(--mg-line);
         box-shadow: 0 2px 8px rgba(35, 41, 70, .1);
     }
-    /* 全屏元素可能被 UA 强制成黑底，不用 !important 抢不回白卡配色 */
-    .mg-play-right:fullscreen { box-sizing: border-box; padding: 12px 14px; border-radius: 0; background: #fff !important; }
     /* 画面优先：退出按钮平时不占位，鼠标移进画面才浮出；触屏没有 hover，常驻 */
     .mg-play-right:fullscreen:hover .mg-fs-exit { display: inline-flex; }
     @@media (hover: none), (pointer: coarse) {
         .mg-play-right:fullscreen .mg-fs-exit { display: inline-flex; }
     }
+    /* 全屏元素可能被 UA 强制成黑底，不用 !important 抢不回白卡配色 */
+    .mg-play-right:fullscreen { box-sizing: border-box; padding: 12px 14px; border-radius: 0; background: #fff !important; }
     /* 全屏换来的空间要真的落到画面上，否则只是换了块背景的白卡 */
     .mg-play-right:fullscreen .mg-stage-main, .mg-play-right:fullscreen .mg-stage-side { width: min(1280px, 100%); }
     .mg-play-right:fullscreen .mg-ddz { width: min(1240px, 100%); }
@@ -459,9 +512,6 @@
     .mg-play-right:fullscreen .mg-hill { position: relative; width: 100dvw; height: 100dvh; margin: 0; gap: 8px; }
     .mg-play-right:fullscreen .mg-hill-scene { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; border-radius: 0; box-shadow: none; }
     .mg-play-right:fullscreen .mg-hill-svg { width: 100%; height: 100%; aspect-ratio: auto; }
-    /* 右上角要让给「退出全屏」，出发前的图标按钮条同样收成靠左的一簇 */
-    .mg-play-right:fullscreen .mg-hill-hud { right: auto; max-width: calc(100% - 130px); }
-    .mg-play-right:fullscreen .mg-hill-tools { right: 130px; }
     .mg-play-right:fullscreen .mg-hill-touch { display: none; }
     @@media (hover: none), (pointer: coarse) {
         .mg-play-right:fullscreen .mg-hill-touch { display: grid; }
@@ -955,7 +1005,7 @@
     .mg-hill { display: flex; flex-direction: column; gap: 10px; width: min(1080px, 100%); margin-inline: auto; }
     /* 里程 / 燃料 / 金币与操作合成一条压在画布顶部，画布不再被侧栏挤窄 */
     .mg-hill-hud {
-        position: absolute; z-index: 1; top: 8px; left: 8px; right: 8px; box-sizing: border-box;
+        position: absolute; z-index: 1; top: 8px; left: 8px; right: 124px; box-sizing: border-box;
         display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 10px;
         border-radius: 10px; background: rgba(16, 28, 42, .5); color: #f0f6ff;
         font-size: 11px; font-variant-numeric: tabular-nums; backdrop-filter: blur(2px);
@@ -967,6 +1017,9 @@
     .mg-hill-hud-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
     .mg-hill-hud-actions .h-btn { height: 26px; padding-inline: 10px; font-size: 11px; }
     .mg-hill-air { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #eaf0ff; color: #4b67c5; }
+    /* 连翻与打滑是即时反馈，只在触发时出现，用小徽章挂在信息条里 */
+    .mg-hill-hud-chip.combo { background: #ffd23f; color: #4a3208; font-weight: 700; }
+    .mg-hill-skid { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #ffe9c7; color: #a5661a; }
     .mg-hill-scene {
         position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
         background: #dff1ff; box-shadow: 0 6px 18px rgba(35, 41, 70, .12);
@@ -1003,7 +1056,7 @@
     .mg-hill-warn { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #ffe8e5; color: #c0392b; }
     @@keyframes mg-hill-blink { from { opacity: 1; } to { opacity: .45; } }
 
-    /* 出发卡片靠右上角，把左侧与底部让给车辆与地形 */
+    /* 出发 / 暂停 / 结算三张卡都居中，画布透出来 */
     .mg-hill-overlay.ready, .mg-hill-overlay.over, .mg-hill-overlay.paused { place-items: center; padding: 14px; background: transparent; backdrop-filter: none; }
     .mg-hill-overlay.ready .mg-hill-dialog, .mg-hill-overlay.over .mg-hill-dialog, .mg-hill-overlay.paused .mg-hill-dialog {
         width: min(400px, 56%); padding: 14px 18px; color: #f0f6ff;
@@ -1027,9 +1080,9 @@
     .mg-hill-breakdown .total { margin-top: 4px; padding-top: 6px; border-top: 1px solid #e3e7f0; color: #1d2b3d; font-weight: 700; }
     .mg-hill-dialog .mg-hill-coins { margin: 0 0 12px; color: #7a8598; font-size: 11px; line-height: 1.6; }
 
-    /* 出发前的场地 / 车型 / 车库收成画布左上角的图标按钮，点开才展开列表 */
+    /* 出发前的场地 / 车型 / 配件收成画布左上角的图标按钮，点开才展开列表；右上角留给「全屏 / 更多」按钮簇 */
     .mg-hill-tools {
-        position: absolute; z-index: 3; top: 8px; left: 8px; right: 8px;
+        position: absolute; z-index: 3; top: 8px; left: 8px; right: 124px;
         display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none;
     }
     .mg-hill-tools > * { pointer-events: auto; }

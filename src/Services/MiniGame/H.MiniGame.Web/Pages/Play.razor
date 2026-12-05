@@ -35,20 +35,37 @@ else
                                 @onclick="@(() => SelectDifficulty(level))">@level</button>
                     }
                 </div>
-                @if (game.Fullscreen)
+                @if (!canvasActions)
                 {
-                    <button class="h-btn mg-fs-btn" title="游戏画面全屏（Esc 或右上角按钮退出）"
-                            @onclick="ToggleFullscreenAsync">全屏</button>
+                    @if (game.Fullscreen)
+                    {
+                        <button class="h-btn mg-fs-btn" title="游戏画面全屏（Esc 或右上角按钮退出）"
+                                @onclick="ToggleFullscreenAsync">全屏</button>
+                    }
+                    <button class="h-btn" @onclick="OpenMore">更多</button>
                 }
-                <button class="h-btn" @onclick="OpenMore">更多</button>
             </div>
         </header>
 
         <section class="mg-play-right" @ref="stageArea">
-            @* 全屏后工具栏不在画面里，退出入口只能浮在游戏区角落 *@
-            @if (game.Fullscreen)
+            @if (game.Fullscreen && !canvasActions)
             {
+                @* 全屏后工具栏不在画面里，退出入口只能浮在游戏区角落 *@
                 <button class="h-btn mg-fs-exit" title="退出全屏（Esc）" @onclick="ToggleFullscreenAsync">退出全屏</button>
+            }
+            @if (canvasActions)
+            {
+                @* 登山赛车画布自带信息条，全屏与更多直接浮在画布右上角 *@
+                <div class="mg-canvas-actions">
+                    @if (game.Fullscreen)
+                    {
+                        <button type="button" class="mg-canvas-chip enter" title="游戏画面全屏（Esc 或此按钮退出）"
+                                @onclick="ToggleFullscreenAsync">全屏</button>
+                        <button type="button" class="mg-canvas-chip exit" title="退出全屏（Esc）"
+                                @onclick="ToggleFullscreenAsync">退出全屏</button>
+                    }
+                    <button type="button" class="mg-canvas-chip" @onclick="OpenMore">更多</button>
+                </div>
             }
             <div class="mg-stage-wrap">
                 @* 难度变化时通过 @key 重建组件，套用新预设并开始新一局 *@
@@ -169,6 +186,9 @@ else
     private IJSObjectReference? fullscreenModule;
 
     private void OpenMore() => showMore = true;
+
+    // 画布自带信息条的玩法才把全屏 / 更多挪到画布右上角，其余仍留在工具栏
+    private bool canvasActions => game?.Code == "hill-climb";
 
     private async Task ToggleFullscreenAsync()
     {

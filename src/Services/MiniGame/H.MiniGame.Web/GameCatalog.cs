@@ -57,9 +57,9 @@ public static class GameCatalog
             d => $"{KartRacingGame.Preset(d).Laps} 圈 · {KartRacingGame.Preset(d).Opponents} 名对手 · 时限 {KartRacingGame.Preset(d).TimeLimit} 秒", Fullscreen: true),
 
         new("hill-climb", "登山赛车", "⛰️", "竞速", GameDifficulty.Normal,
-            "油门冲过起伏的山地，控制重心别让司机头部触地；五张场地、六款车型、六条配件线，攒金币一路升级。",
-            "→ / D 给油门冲坡，← / A 刹车或下坡倒车，N / Shift 释放氮气（⚡ 罐补给，腾空转满一圈也回充）。出发前点画布左上角的图标按钮换场地、在车型面板里换车或买车，按 G 或点 🔧 升级引擎 / 悬挂 / 四驱 / 轮胎 / 油箱 / 氮气，配件等级每辆车各自一套、换车后各自生效，金币存在服务端、跨局保留。上坡别失速，腾空时踩油门压车头、刹车抬车头，转满一圈算一次翻转，腾空满 1 秒按秒发金币；司机头部触地或落地姿态差太多都会直接结束本局。每 100 m 有里程碑奖励，🪙 加分、⛽ 补燃料。跑完赛道即登顶并解锁下一张场地，月面重力只有三分之一。P 暂停、R 重开、M 静音。",
-            d => $"{HillClimbGame.Preset(d).Target} m 赛道 · 起伏 ×{HillClimbGame.Preset(d).Terrain:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}", Fullscreen: true),
+            "分段式长赛道冲山：缓丘、长坡、搓板路、石台阶、起跳台与必须飞越的深沟；五张场地、六款车型、六条配件线，攒金币一路升级。",
+            "→ / D 给油门冲坡，← / A 刹车或倒车，N / Shift 释放氮气（⚡ 罐补给，腾空转满一圈也回充）。赛道按场地特征一段段拼成，同一场地同一难度每次都是同一条路线：起跳台和深沟前会立 ⚠️ 并有文字提示，金币沿理想飞行线排成抛物线，照着捡落点就不会歪。腾空时踩油门抬车头、踩刹车压车头（与真车一致），车身越轻转得越快（摩托最灵活、货车拧不动）；转满一圈算一次翻转，同一跳连翻两圈以上按平方倍追加奖励，落地姿态贴合还有「完美落地」，腾空满 1 秒按秒发金币、飞得高另有奖励。燃料耗尽、司机头部触地、落地太歪或掉进深沟都会直接结束本局。每 100 m 有里程碑奖励，月面重力只有三分之一、能飞出半个屏幕。P 暂停、R 重开、M 静音，出发前按 G 升级配件。",
+            d => $"{HillClimbGame.Preset(d).Target} m 基准赛道 · 起伏 ×{HillClimbGame.Preset(d).Terrain:0.##} · 燃料 {HillClimbGame.Preset(d).Fuel}", Fullscreen: true),
 
         new("xiangqi", "中国象棋", "象", "棋牌", GameDifficulty.Normal,
             "红先黑后的完整象棋对局，马蹩腿、象塞眼、炮翻山、将帅照面都按规矩算。",

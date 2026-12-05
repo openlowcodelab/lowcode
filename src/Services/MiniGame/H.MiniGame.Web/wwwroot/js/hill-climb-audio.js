@@ -21,8 +21,8 @@ export function setMuted(value) {
     if (muted) stopEngine();
 }
 
-/** rpm / load 都是 0–1，on 为 false 时熄火 */
-export function engine(rpm, load, on) {
+/** rpm / load 都是 0–1，on 为 false 时熄火，air 为 true 表示腾空（轮子 unloaded，转速冲得更高） */
+export function engine(rpm, load, on, air = false) {
     if (!on || muted) { stopEngine(); return; }
     const c = ensure();
     if (!c) return;
@@ -47,11 +47,12 @@ export function engine(rpm, load, on) {
     }
 
     const t = c.currentTime;
-    const freq = 38 + rpm * 110;
-    engineNodes.osc.frequency.setTargetAtTime(freq, t, 0.06);
-    engineNodes.sub.frequency.setTargetAtTime(freq / 2, t, 0.06);
-    engineNodes.filter.frequency.setTargetAtTime(320 + load * 700 + rpm * 500, t, 0.1);
-    engineNodes.gain.gain.setTargetAtTime(0.016 + load * 0.028 + rpm * 0.016, t, 0.1);
+    // 腾空时负载骤降、声音更尖更亮，像松了离合空踩一脚
+    const pitch = 38 + rpm * (air ? 165 : 110);
+    engineNodes.osc.frequency.setTargetAtTime(pitch, t, air ? 0.04 : 0.06);
+    engineNodes.sub.frequency.setTargetAtTime(pitch / (air ? 2.6 : 2), t, 0.06);
+    engineNodes.filter.frequency.setTargetAtTime(320 + load * 700 + rpm * (air ? 900 : 500), t, 0.1);
+    engineNodes.gain.gain.setTargetAtTime(0.016 + load * 0.028 + rpm * (air ? 0.026 : 0.016), t, 0.1);
 }
 
 export function stopEngine() {
@@ -123,11 +124,31 @@ export function play(name, intensity = 1) {
             noise(c, 0.18, 0.05 + 0.1 * k, 420 + 500 * k);
             tone(c, 90, 0.14, "sine", 0.06 + 0.08 * k, 0, 45);
             break;
+        // 离地：一瞬上扬的胎噪 + 短促哨音，越猛越亮
+        case "takeoff":
+            noise(c, 0.22, 0.05 + 0.06 * k, 1800 + 1600 * k);
+            tone(c, 260, 0.18, "triangle", 0.03 + 0.02 * k, 0, 620);
+            break;
+        // 底盘刮地：一串细碎的沙石声
+        case "scrape":
+            noise(c, 0.16, 0.05, 2600);
+            noise(c, 0.12, 0.04, 1500, 0.05);
+            break;
+        // 熄火：转速滑落到底
+        case "stall":
+            tone(c, 190, 0.5, "sawtooth", 0.06, 0, 52);
+            break;
         case "flip":
             tone(c, 523, 0.08, "triangle", 0.06);
             tone(c, 659, 0.08, "triangle", 0.06, 0.07);
             tone(c, 784, 0.14, "triangle", 0.06, 0.14);
             break;
+        // 连翻：圈数越多音阶爬得越高
+        case "combo": {
+            const n = Math.max(2, Math.min(5, Math.round(intensity)));
+            for (let i = 0; i < n; i++) tone(c, 523 * Math.pow(1.122, i * 3), 0.12, "square", 0.05, i * 0.07);
+            break;
+        }
         case "bonus":
             tone(c, 659, 0.08, "square", 0.04);
             tone(c, 880, 0.12, "square", 0.04, 0.07);
