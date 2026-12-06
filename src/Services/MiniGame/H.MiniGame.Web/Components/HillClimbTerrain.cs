@@ -89,10 +89,13 @@ public sealed class HillClimbTerrain
     /// <summary>
     /// 按场地特征串生成赛道。terrainScale 来自难度，trackLen 是终点线的世界坐标，
     /// 终点前铺一段平地收尾，免得冲线瞬间被地形绊倒。
+    /// risk 来自关卡序号：它把深沟、起跳台这些危险段子往前挪并加密，但不动沟宽与台唇角度，
+    /// 所以第 1 关和最后一关飞同一条沟的余量是一样的 —— 难度只该来自「沟更多」，不该来自「飞不过去」。
     /// </summary>
-    public static HillClimbTerrain Build(HillClimbContent.MapDef map, double terrainScale, double trackLen, int seed)
+    public static HillClimbTerrain Build(HillClimbContent.MapDef map, double terrainScale, double trackLen, int seed, double risk = 1.0)
     {
         var rnd = new Random(seed);
+        risk = Math.Clamp(risk, 0.6, 1.6);
         var ys = new List<double> { StartHeight };
         var features = new List<SegFeature>();
         var gaps = new List<(double X0, double X1)>();
@@ -249,6 +252,18 @@ public sealed class HillClimbTerrain
             }
         }
 
+        // 收尾跑道：一个长段子跨过冲线点时，终点可能正好立在半山坡上，低功率车根本爬不到。
+        // 把冲线前 200 单位逐渐收平到这条线的高度，并撤掉越过它的深沟判定 —— 地形都压平了，
+        // 留着区间就成了「平地上的隐形死亡区」，车一开过去直接判掉沟
+        var apron = trackLen - 560;
+        var iFlat = Index(apron);
+        var hFlat = ys[iFlat];
+        var blend = Math.Max(2, (int)Math.Round(200 / Step));
+        for (var i = iFlat + 1; i < ys.Count; i++)
+            ys[i] += (hFlat - ys[i]) * Smooth(Math.Min(1, (i - iFlat) / (double)blend));
+        gaps.RemoveAll(g => g.X1 > apron - 40);
+        features.RemoveAll(f => f.X0 > apron - 40);
+
         // 兜底限速：深沟内壁本来就必须飞过去、不参与，其余路段保证轮子追得上
         var exempt = features.Where(f => f.Kind == SegKind.Gap)
             .Select(f => (I0: Math.Max(0, Index(f.X0) - 1), I1: Index(f.X1) + 1))
@@ -319,18 +334,22 @@ public sealed class HillClimbTerrain
 
         SegKind Pick(double p)
         {
+            // 同一条赛道进度点，关卡越靠后算得越「深」：深沟与起跳台因此提前登场
+            var deep = Math.Clamp(p * risk, 0, 1);
             var bag = new List<SegKind>();
             foreach (var (kind, weight) in pool)
             {
                 var w = weight;
                 if (kind == last && kind is not SegKind.Roll and not SegKind.Plateau) w = 0;
                 if (x < 760 && kind is not SegKind.Roll and not SegKind.Plateau and not SegKind.Climb and not SegKind.Down) w = 0;
-                if (kind == SegKind.Ramp && p < 0.14) w = 0;
-                if (kind == SegKind.Gap && (p < 0.36 || x - lastGapX < 2000)) w = 0;
-                if (kind == SegKind.Whoop && p < 0.1) w = 0;
-                if (kind == SegKind.Ledge && p < 0.22) w = 0;
+                if (kind == SegKind.Ramp && deep < 0.14) w = 0;
+                if (kind == SegKind.Gap && (deep < 0.36 || x - lastGapX < 2000 / risk)) w = 0;
+                if (kind == SegKind.Whoop && deep < 0.1) w = 0;
+                if (kind == SegKind.Ledge && deep < 0.22) w = 0;
                 if (kind is SegKind.Climb or SegKind.Ramp && lastY > 360) w = Math.Max(0, w - 2);
                 if (kind is SegKind.Down or SegKind.Ditch && lastY < 120) w = Math.Max(0, w - 2);
+                // 高关卡给还没被门槛挡掉的危险段子加一格权重：赛道读起来更凶，但每个段子本身都过得去
+                if (risk > 1.15 && w > 0 && kind is SegKind.Ramp or SegKind.Whoop or SegKind.Ditch or SegKind.Gap or SegKind.Ledge) w++;
                 for (var i = 0; i < w; i++) bag.Add(kind);
             }
 

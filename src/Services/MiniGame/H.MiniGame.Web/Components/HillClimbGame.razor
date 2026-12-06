@@ -15,13 +15,15 @@
                 <div class="mg-hill-tools">
                     <button type="button" class="mg-hill-tool icon @(_panel == "map" ? "active" : "")"
                             title="选择场地" aria-label="选择场地" @onclick='() => TogglePanel("map")'>🗺️</button>
+                    <button type="button" class="mg-hill-tool @(_panel == "stage" ? "active" : "")"
+                            title="选择关卡（登顶上一关即解锁下一关）" @onclick='() => TogglePanel("stage")'>🚩 @StageTag</button>
                     <button type="button" class="mg-hill-tool icon @(_panel == "vehicle" ? "active" : "")"
                             title="选择车型" aria-label="选择车型" @onclick='() => TogglePanel("vehicle")'>@_veh.Icon</button>
                     <button type="button" class="mg-hill-tool icon @(_panel == "parts" ? "active" : "")"
                             title="配件升级（G）" aria-label="配件升级" @onclick='() => TogglePanel("parts")'>🔧</button>
                     <span class="mg-hill-tools-right">
                         <span class="mg-hill-pill" title="金币余额，跨局保存在服务端">🪙 @_coinsBank</span>
-                        <span class="mg-hill-pill" title="@($"{_map.Name} 的最佳里程")">最佳 @_bestMeters m</span>
+                        <span class="mg-hill-pill" title="@($"{StageTag} {_map.Name} 的最佳里程")">最佳 @_bestMeters m</span>
                         <button type="button" class="mg-hill-tool icon" title="音效开关（M）" @onclick="ToggleMuteAsync">@(_muted ? "🔇" : "🔊")</button>
                     </span>
                 </div>
@@ -64,7 +66,7 @@
             }
 
             <svg viewBox="0 0 1000 560" class="mg-hill-svg" preserveAspectRatio="xMidYMid slice"
-                 aria-label="@($"{_map.Name}：开{_veh.Name}冲过分段赛道，踩着起跳台飞越深沟，别让司机头部触地")">
+                 aria-label="@($"{_map.Name} 第 {_stage} 关：开{_veh.Name}冲过分段赛道，踩着起跳台飞越深沟，别让司机头部触地")">
                 <defs>
                     <linearGradient id="hillSky" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stop-color="@_map.SkyTop" />
@@ -303,7 +305,7 @@
             {
                 <div class="mg-hill-overlay ready">
                     <div class="mg-hill-dialog">
-                        <span class="mg-hill-kicker">@_map.Icon @_map.Name · @GoalMeters m · @_veh.Icon @_veh.Name</span>
+                        <span class="mg-hill-kicker">@_map.Icon @StageTag @_map.Name · 第 @_stage 关@(Endless ? " · 无尽" : "") · @GoalMeters m · @_veh.Icon @_veh.Name</span>
                         <h3>@(_bestMeters > 0 ? $"最佳 {_bestMeters} m" : "冲上山巅")</h3>
                         <p>→ / D 油门，← / A 刹车。这条赛道是一段段拼出来的：缓丘、长坡、搓板路、石台阶，还有必须全速飞越的深沟 —— 起跳前沿着金币摆出的抛物线收油，腾空时刹车压车头、油门抬车头，落得正才有连翻奖励。N / Shift 氮气，P 暂停 · R 重开 · M 静音</p>
                         <button type="button" class="h-btn h-btn-primary" @onclick="Start">踩油门出发</button>
@@ -325,7 +327,7 @@
             {
                 <div class="mg-hill-overlay over">
                     <div class="mg-hill-dialog">
-                        <span class="mg-hill-kicker">@EndKicker</span>
+                        <span class="mg-hill-kicker">@StageTag · @EndKicker</span>
                         <h3>@EndTitle</h3>
                         <div class="mg-hill-breakdown">
                             <div><span>里程 @Meters / @GoalMeters m</span><b>@(Meters * 3)</b></div>
@@ -341,7 +343,19 @@
                             最长滞空 @_bestAir.ToString("0.0") 秒 · 飞最高 @_bestAirM.ToString("0.#") m · 空中累计 @_airTotal.ToString("0.0") 秒<br />
                             金币来源：拾取 @_coinsPicked · 翻转 @_coinsFlip · 空中 @_coinsAir · 里程碑 @_coinsMilestone
                         </p>
-                        <button type="button" class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+                        @if (_won)
+                        {
+                            <button type="button" class="h-btn h-btn-primary" @onclick="GoNext">@NextLabel</button>
+                            @if (NextOpenMap is { } nextMap)
+                            {
+                                <button type="button" class="h-btn" @onclick="GoNextMap">换 @nextMap.Icon @nextMap.Name</button>
+                            }
+                            <button type="button" class="h-btn" @onclick="Restart">重打本关</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+                        }
                     </div>
                 </div>
             }
@@ -358,15 +372,52 @@
                         {
                             var map = m;
                             var unlocked = HillClimbContent.MapUnlocked(map, _cleared);
-                            var best = _profileMaps.FirstOrDefault(x => x.Code == map.Code)?.BestMeters ?? 0;
+                            var done = ClearedStages(map);
                             <button type="button" class="mg-hill-pop-row @(map.Code == _map.Code ? "active" : "")"
                                     disabled="@(!unlocked)" @onclick="() => PickMap(map)">
                                 <span class="mg-hill-pop-icon">@map.Icon</span>
                                 <span class="mg-hill-pop-main">
-                                    <b>@map.Name</b>
-                                    <small>@(unlocked ? $"{(int)(Preset(Level).Target * map.LengthScale)} m · {map.Hint}" : $"需先在「{HillClimbContent.Map(map.RequiresMap).Name}」登顶")</small>
+                                    <b>@map.Name <span class="mg-hill-pop-dots">
+                                        @for (var s = 1; s <= map.Stages; s++)
+                                        {
+                                            <i class="@(_cleared.Contains(HillClimbContent.StageKey(map, s)) ? "on" : "")"></i>
+                                        }
+                                    </span></b>
+                                    <small>@(unlocked ? $"{map.Stages} 关 · {map.Hint}" : $"需先打穿「{HillClimbContent.Map(map.RequiresMap).Name}」")</small>
                                 </span>
-                                <span class="mg-hill-pop-meta">@(unlocked ? (best > 0 ? $"最佳 {best} m" : "未跑过") : "🔒")</span>
+                                <span class="mg-hill-pop-meta">@(unlocked ? $"{done}/{map.Stages} 关" : "🔒")</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
+            else if (_status == "ready" && _panel == "stage")
+            {
+                <div class="mg-hill-pop">
+                    @* 无尽段不列出全部关卡，只摆到「再往前三关」，够挑就行 *@
+                    @{ var shown = Math.Max(_map.Stages, _stage + 3); }
+                    <div class="mg-hill-pop-head">
+                        <strong>@_map.Icon @_map.Name · 关卡@(shown > _map.Stages ? "（无尽段）" : "")</strong>
+                        <button type="button" class="mg-hill-pop-close" aria-label="关闭" @onclick="ClosePanel">✕</button>
+                    </div>
+                    <div class="mg-hill-pop-list">
+                        @for (var s = 1; s <= shown; s++)
+                        {
+                            var stage = s;
+                            var key = HillClimbContent.StageKey(_map, stage);
+                            var unlocked = HillClimbContent.StageUnlocked(_map, stage, _cleared);
+                            var best = BestOf(key);
+                            var note = stage > _map.Stages
+                                ? $" · 无尽段，比上一关长 {(int)(HillClimbContent.EndlessGrowth * 100)}%"
+                                : stage == _map.Stages ? " · 场地最终关" : "";
+                            <button type="button" class="mg-hill-pop-row @(stage == _stage ? "active" : "")"
+                                    disabled="@(!unlocked)" @onclick="() => PickStage(stage)">
+                                <span class="mg-hill-pop-icon">@(_cleared.Contains(key) ? "✅" : unlocked ? "🚩" : "🔒")</span>
+                                <span class="mg-hill-pop-main">
+                                    <b>@HillClimbContent.StageTag(_map, stage) @StageFlavour(stage)</b>
+                                    <small>@($"{StageMeters(stage)} m{note}" + (unlocked ? "" : $" · 登顶 {HillClimbContent.StageTag(_map, stage - 1)} 后开放"))</small>
+                                </span>
+                                <span class="mg-hill-pop-meta">@(!unlocked ? "🔒" : best > 0 ? $"最佳 {best} m" : "未跑过")</span>
                             </button>
                         }
                     </div>
@@ -502,13 +553,19 @@
     private int _engineLevel, _suspensionLevel, _drivetrainLevel, _tiresLevel, _fuelLevel, _nitroLevel;
     private readonly Dictionary<string, int[]> _vehicleLevels = new(StringComparer.OrdinalIgnoreCase);
     private string[] _unlocked = ["jeep"];
-    private string[] _cleared = [];
+
+    /// <summary>已登顶的关卡编码集合，由存档里的场地进度展开而来</summary>
+    private HashSet<string> _cleared = new(StringComparer.OrdinalIgnoreCase);
+
     private HillClimbMapProgressDto[] _profileMaps = [];
     private int _coinsBank;
     private int _bestMeters;
     private bool _remoteAvailable = true;
     private bool _busy;
     private string? _panel;
+
+    /// <summary>当前关卡（1 起），与场地一起决定赛道长度、危险段子密度与燃料余量</summary>
+    private int _stage = 1;
 
     // ---- 由车型 + 配件 + 场地推导出的物理参数 ----
     private double _power, _vmax, _grip, _fuelBurn, _wheelBase, _wheelRadius, _ride;
@@ -544,7 +601,37 @@
     private int _coinsPicked, _coinsFlip, _coinsAir, _coinsMilestone;
     private DateTime _lastTick = DateTime.Now;
 
-    private int GoalMeters => (int)(_conf.Target * _map.LengthScale);
+    private string StageCode => HillClimbContent.StageKey(_map, _stage);
+    private string StageTag => HillClimbContent.StageTag(_map, _stage);
+    private double StageRisk => HillClimbContent.StageRisk(_map, _stage);
+    /// <summary>是否已站在该图命名阶梯的末尾（打完就进无尽段）</summary>
+    private bool LastStage => _stage >= _map.Stages;
+
+    /// <summary>是否已经跑进命名阶梯之外的无尽段</summary>
+    private bool Endless => HillClimbContent.IsEndless(_map, _stage);
+
+    /// <summary>关卡号不封顶：登顶就一直往下走，赛道也一直加长</summary>
+    private int NextStage => _stage + 1;
+
+    /// <summary>刚打穿命名阶梯、且下一张图已解锁时，结算卡额外给一个换图入口</summary>
+    private HillClimbContent.MapDef? NextOpenMap => LastStage
+        ? HillClimbContent.Maps.FirstOrDefault(m => m.RequiresMap == _map.Code && HillClimbContent.MapUnlocked(m, _cleared))
+        : null;
+
+    private string NextLabel => $"进入 {HillClimbContent.StageTag(_map, NextStage)}{(LastStage ? "（无尽）" : "")}";
+
+    /// <summary>选关列表里的关卡长度，按当前难度换算</summary>
+    private int StageMeters(int stage) =>
+        (int)Math.Round(Preset(Level).Target * _map.LengthScale * HillClimbContent.StageLength(_map, stage));
+
+    private string StageFlavour(int stage)
+    {
+        if (HillClimbContent.IsEndless(_map, stage)) return "无尽加长";
+        var t = (stage - 1) / (double)Math.Max(1, _map.Stages - 1);
+        return t < 0.34 ? "练手" : t < 0.67 ? "标准" : stage >= _map.Stages ? "场地决胜" : "进阶";
+    }
+
+    private int GoalMeters => (int)Math.Round(_conf.Target * _map.LengthScale * HillClimbContent.StageLength(_map, _stage));
     private int TrackLen => (int)(GoalMeters * (double)UnitPerMeter);
     private int Meters => (int)Math.Max(0, _x / UnitPerMeter);
     private int SpeedKmh => (int)Math.Round(Math.Abs(_vx) * 3.6 / UnitPerMeter);
@@ -728,7 +815,7 @@
         _ride = _veh.Ride;
         _fourWheel = _drivetrainLevel > 0;
         (_nitroCapacity, _nitroBoost) = HillClimbContent.Nitro(_nitroLevel);
-        _fuelCapacity = _conf.Fuel * HillClimbContent.FuelScale(_fuelLevel);
+        _fuelCapacity = _conf.Fuel * HillClimbContent.FuelScale(_fuelLevel) * HillClimbContent.StageFuel(_map, _stage);
         _landTolerance = HillClimbContent.LandingTolerance(_suspensionLevel);
 
         var s = _phys.S;
@@ -792,27 +879,44 @@
             }
         }
 
-        _cleared = profile.Maps.Where(x => x.Cleared).Select(x => x.Code).ToArray();
+        _cleared = HillClimbContent.ExpandCleared(profile.Maps.Where(x => x.Cleared).Select(x => x.Code));
         _profileMaps = profile.Maps;
+        // 只在出发前对齐到「下一关」：结算卡还挂在屏上时别把刚打完的关卡号悄悄改掉
+        if (_status == "ready") _stage = HillClimbContent.ResumeStage(_map, _cleared);
         RefreshBest();
         ApplyLoadout();
         if (_status == "ready") Reset();
     }
 
-    private void RefreshBest() =>
-        _bestMeters = _profileMaps.FirstOrDefault(x => x.Code == _map.Code)?.BestMeters ?? 0;
+    private void RefreshBest() => _bestMeters = BestOf(StageCode);
+
+    /// <summary>
+    /// 某关的最佳里程。新存档按「场地-关卡」逐条记，
+    /// 关卡阶梯之前只有裸场地编码，那一行是本图所有关共用的历史最佳，兜它的底
+    /// </summary>
+    private int BestOf(string stageCode)
+    {
+        var exact = _profileMaps.FirstOrDefault(x => x.Code == stageCode);
+        if (exact is not null) return exact.BestMeters;
+        var map = HillClimbContent.Map(stageCode);
+        return _profileMaps.FirstOrDefault(x => x.Code == map.Code)?.BestMeters ?? 0;
+    }
+
+    /// <summary>该场地已登顶的关卡数，选场地列表里的进度点用它</summary>
+    private int ClearedStages(HillClimbContent.MapDef map) =>
+        Enumerable.Range(1, map.Stages).Count(s => _cleared.Contains(HillClimbContent.StageKey(map, s)));
 
     private async Task SaveRunAsync(bool won)
     {
         if (!_remoteAvailable) return;
-        var before = _cleared.ToArray();
+        var before = _cleared.Count;
         try
         {
             _busy = true;
             var profile = (await GameService.SaveHillClimbRunAsync(new SaveHillClimbRunDto
             {
                 PlayerName = PlayerName,
-                MapCode = _map.Code,
+                MapCode = StageCode,
                 VehicleCode = _veh.Code,
                 CoinsEarned = _coins,
                 Meters = Meters,
@@ -821,9 +925,15 @@
             })).Data;
             if (profile is not null) ApplyProfile(profile);
 
-            var fresh = _cleared.Except(before, StringComparer.OrdinalIgnoreCase).ToArray();
-            if (fresh.Length > 0)
-                Toast.Info($"解锁新场地：{string.Join('、', fresh.Select(c => HillClimbContent.Map(c).Name))}");
+            if (won && _cleared.Count > before)
+            {
+                var opened = NextOpenMap;
+                Toast.Info(opened is not null
+                    ? $"打穿 {StageTag} · 解锁新场地 {opened.Icon} {opened.Name}，本图无尽段继续加长"
+                    : LastStage
+                        ? $"打穿 {StageTag} · 进入无尽段，{HillClimbContent.StageTag(_map, _stage + 1)} 起每关再加 {(int)(HillClimbContent.EndlessGrowth * 100)}%"
+                        : $"通关 {StageTag} · 下一关已开放");
+            }
         }
         catch (Exception ex)
         {
@@ -925,9 +1035,44 @@
     {
         if (map.Code == _map.Code) return;
         _map = map;
+        _stage = HillClimbContent.ResumeStage(map, _cleared);
         RefreshBest();
         ApplyLoadout();
         if (_status == "ready") Reset();
+    }
+
+    private void PickStage(int stage)
+    {
+        if (!HillClimbContent.StageUnlocked(_map, stage, _cleared)) return;
+        _stage = stage;
+        RefreshBest();
+        ApplyLoadout();
+        if (_status == "ready") Reset();
+        ClosePanel();
+    }
+
+    /// <summary>登顶后往前推一关（无尽段一直有下一关）</summary>
+    private void GoNext() => GoStage(NextStage);
+
+    /// <summary>打穿命名阶梯后直接换到刚解锁的那张图，从它的首关接着跑</summary>
+    private void GoNextMap()
+    {
+        if (NextOpenMap is not { } map) return;
+        _map = map;
+        _stage = HillClimbContent.ResumeStage(map, _cleared);
+        RefreshBest();
+        ApplyLoadout();
+        Reset();
+        _ = RefocusAsync(focusTarget);
+    }
+
+    private void GoStage(int stage)
+    {
+        _stage = stage;
+        RefreshBest();
+        ApplyLoadout();
+        Reset();
+        _ = RefocusAsync(focusTarget);
     }
 
     // ---- 地形与镜头 ----
@@ -935,13 +1080,13 @@
     private double HeightAt(double x) => _terrain.HeightAt(x);
 
     /// <summary>
-    /// 同一场地 + 同一难度恒定复现同一条赛道：跑熟起跳点之后冲成绩才有意义。
+    /// 同一场地 + 同一关卡 + 同一难度恒定复现同一条赛道：跑熟起跳点之后冲成绩才有意义。
     /// 这里不能用 HashCode.Combine——它对字符串按进程随机化，刷新页面就会换一条赛道。
     /// </summary>
     private int StageSeed()
     {
         var h = 2166136261u;
-        foreach (var ch in (_map.Code + "|" + Level).ToLowerInvariant())
+        foreach (var ch in (StageCode + "|" + Level).ToLowerInvariant())
             h = (h ^ ch) * 16777619u;
         return (int)(h & 0x7fffffff);
     }
@@ -1020,7 +1165,7 @@
         StopEngineSound();
         _conf = Preset(Level);
         ApplyLoadout();
-        _terrain = HillClimbTerrain.Build(_map, _conf.Terrain, TrackLen, StageSeed());
+        _terrain = HillClimbTerrain.Build(_map, _conf.Terrain, TrackLen, StageSeed(), StageRisk);
         _phys.Terrain = _terrain;
         _phys.Reset();
 
@@ -1093,8 +1238,9 @@
             }
         }
 
-        // 保底补给：长赛道上再按场地间距撒一轮燃料，免得某个地段完全没油
-        for (double fx = 560; fx < track - 220; fx += _map.FuelCanSpacing * 1.7 + rnd.Next(420))
+        // 保底补给：长赛道上再按场地间距撒一轮燃料，免得某个地段完全没油；高关卡这轮更稀
+        var spacing = _map.FuelCanSpacing * HillClimbContent.StageSupply(_map, _stage);
+        for (double fx = 560; fx < track - 220; fx += spacing * 1.7 + rnd.Next(420))
             _fuelItems.Add((fx, HeightAt(fx) + 28));
 
         for (var dx = 340; dx < track + 500; dx += 260 + rnd.Next(300)) _decos.Add((dx, glyph));
@@ -1538,8 +1684,8 @@
 
         var score = ScoreOf(won);
         var detail = won
-            ? $"登顶 {_map.Name} {Meters} m · 金币 {_coins} · 翻转 {_flips} · 剩余燃料 {(int)_fuel}"
-            : $"{EndTitle} 于 {Meters} m · 金币 {_coins} · 翻转 {_flips}";
+            ? $"登顶 {StageTag} {_map.Name} {Meters} m · 金币 {_coins} · 翻转 {_flips} · 剩余燃料 {(int)_fuel}"
+            : $"{EndTitle} 于 {StageTag} {Meters} m · 金币 {_coins} · 翻转 {_flips}";
         await ReportAsync(score, won ? GameResults.Win : GameResults.Lose, detail);
         await SaveRunAsync(won);
     }
