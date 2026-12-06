@@ -88,6 +88,7 @@
         .Where(x => category == null || string.Equals(x.Category, category, StringComparison.OrdinalIgnoreCase))
         .Where(x => string.IsNullOrWhiteSpace(keyword)
                  || x.Name.Contains(keyword.Trim(), StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(x => PlayCountOf(x.Code))
         .ToArray();
 
     private int PlayCountOf(string code) => stats.TryGetValue(code, out var s) ? s.PlayCount : 0;
