@@ -218,17 +218,28 @@ const CLASSIC_1_1 = {
 
 const hits = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
-/** 在 [fromX, toX] 里找一个能放下 66 宽管道的位置：实地、左右不挨别的管、管顶上方 62px 无遮挡 */
+/**
+ * 在 [fromX, toX] 里找一个能放下 66 宽管道的位置：实地、左右不挨别的管、管顶上方 62px 无遮挡。
+ * 第一轮还要求不压住小怪——乌龟生成坐标被管道盖住时会被管壁挤到另一侧，龟壳还会卡在管脚反复弹回来；
+ * 整段都找不到就让位给管道，密室比这点小瑕疵重要。
+ */
 function findPipeSpot(out, fromX, toX) {
-    for (let x = Math.round(fromX / 40) * 40; x + 66 <= toX; x += 40) {
-        const clear = { x, y: 306, w: 66, h: 66 };
-        let ok = true;
-        for (const s of out.platforms) if (hits(clear, { x: s[0], y: s[1], w: s[2], h: 26 })) { ok = false; break; }
-        if (ok) for (const s of out.blocks) if (hits(clear, { x: s[0], y: s[1], w: 40, h: 40 })) { ok = false; break; }
-        if (ok) for (const s of out.stairs) if (hits(clear, { x: s[0], y: s[1], w: 40, h: GROUND - s[1] })) { ok = false; break; }
-        if (ok) for (const s of out.pipes) if (!(x + 66 + 12 <= s[0] || s[0] + 66 + 12 <= x)) { ok = false; break; }
-        if (!ok) continue;
-        if (out.ground.some(g => x >= g[0] && x + 66 <= g[0] + g[1])) return x;
+    for (let strict = 1; strict >= 0; strict--) {
+        for (let x = Math.round(fromX / 40) * 40; x + 66 <= toX; x += 40) {
+            const clear = { x, y: 306, w: 66, h: 66 };
+            let ok = true;
+            for (const s of out.platforms) if (hits(clear, { x: s[0], y: s[1], w: s[2], h: 26 })) { ok = false; break; }
+            if (ok) for (const s of out.blocks) if (hits(clear, { x: s[0], y: s[1], w: 40, h: 40 })) { ok = false; break; }
+            if (ok) for (const s of out.stairs) if (hits(clear, { x: s[0], y: s[1], w: 40, h: GROUND - s[1] })) { ok = false; break; }
+            if (ok) for (const s of out.pipes) if (!(x + 66 + 12 <= s[0] || s[0] + 66 + 12 <= x)) { ok = false; break; }
+            if (ok && strict) for (const [ex, kind] of out.enemies) {
+                if (kind === "fish") continue;
+                const w = kind === "koopa" ? 32 : 34;
+                if (!(x + 66 + 24 <= ex || ex + w + 24 <= x)) { ok = false; break; }
+            }
+            if (!ok) continue;
+            if (out.ground.some(g => x >= g[0] && x + 66 <= g[0] + g[1])) return x;
+        }
     }
     return null;
 }

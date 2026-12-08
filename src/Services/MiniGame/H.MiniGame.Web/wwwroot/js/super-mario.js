@@ -418,7 +418,8 @@ export function createSuperMario(canvas, options, callback) {
         player = {
             x: point.x, y: point.y - H_SMALL, w: PLAYER_W, h: H_SMALL,
             vx: 0, vy: 0, grounded: true, facing: 1,
-            coyote: 0.1, jumpBuffer: 0, invincible: 0,
+            // 落地给 2.4s 保护：检查点旁刷着小怪时，这点时间够它走过去，不会一复活就被撞成连续掉命
+            coyote: 0.1, jumpBuffer: 0, invincible: 2.4,
             big: false, fire: false, ducking: false, star: 0,
             groundSolid: null, pipeHold: 0, hidden: false,
             skidding: false, skidSound: false, morph: null, swimKick: 0
