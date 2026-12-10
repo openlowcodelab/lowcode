@@ -3,10 +3,9 @@
 @layout SettingLayout
 @inject ISettingValueAppService ValueService
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
-<h2>配置项</h2>
-
-<HCard>
+<HCard Title="配置项">
     <div class="h-toolbar">
         <input type="text" @bind-value="@filter" placeholder="配置名称" class="h-input" style="width: 220px;" />
         <select @bind="@providerFilter" class="h-input" style="width: 140px;">
@@ -43,9 +42,9 @@
                     <td>@(string.IsNullOrEmpty(v.ProviderKey) ? "-" : v.ProviderKey)</td>
                     <td>@((v.LastModificationTime ?? v.CreationTime).ToString("yyyy-MM-dd HH:mm"))</td>
                     <td>
-                        <span class="h-space">
-                            <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => ShowEditDialog(v))">编辑</button>
-                            <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => ConfirmDelete(v.Id))">删除</button>
+                        <span class="row-actions">
+                            <a @onclick="@(() => ShowEditDialog(v))">编辑</a>
+                            <a class="danger" @onclick="@(() => ConfirmDelete(v.Id))">删除</a>
                         </span>
                     </td>
                 </tr>
@@ -112,7 +111,7 @@
 
     private async Task LoadDefinitions()
     {
-        try { definitions = await ValueService.GetDefinitionLookupAsync(); }
+        try { definitions = (await ValueService.GetDefinitionLookupAsync()).Data ?? []; }
         catch { definitions = new(); }
     }
 
@@ -127,10 +126,10 @@
                 Filter = string.IsNullOrWhiteSpace(filter) ? null : filter,
                 ProviderName = string.IsNullOrWhiteSpace(providerFilter) ? null : providerFilter
             };
-            var result = await ValueService.GetListAsync(input);
+            var result = (await ValueService.GetListAsync(input)).Data!;
             items = result.Items.ToList();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"加载失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"加载失败：{ex.Message}"); }
         finally { loading = false; }
     }
 
@@ -163,7 +162,7 @@
         {
             if (string.IsNullOrWhiteSpace(current.Name))
             {
-                await JS.InvokeVoidAsync("alert", "请选择配置名称");
+                Toast.Warning("请选择配置名称");
                 return;
             }
             if (editingId.HasValue)
@@ -174,7 +173,7 @@
             CloseModal();
             await LoadData();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { saving = false; }
     }
 
@@ -190,7 +189,7 @@
                 await ValueService.DeleteAsync(id);
                 await LoadData();
             }
-            catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"删除失败：{ex.Message}"); }
+            catch (Exception ex) { Toast.Error($"删除失败：{ex.Message}"); }
         }
     }
 }

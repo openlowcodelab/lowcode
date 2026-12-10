@@ -74,11 +74,11 @@
         if (string.IsNullOrWhiteSpace(ComponentLibrary.LibraryId) || 
             string.IsNullOrWhiteSpace(ComponentLibrary.LibraryName))
         {
-            await Message.ErrorAsync("请填写必填字段");
+            Toast.Error("请填写必填字段");
             return false;
         }
 
-        isSuccess = await ComponentLibraryAppService.SaveAsync(ComponentLibrary);
+        isSuccess = (await ComponentLibraryAppService.SaveAsync(ComponentLibrary)).Data == true;
         if (isSuccess)
         {
             // 重置表单

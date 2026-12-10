@@ -1,5 +1,4 @@
 ﻿using Microsoft.AspNetCore.Components;
-using System;
 
 namespace H.LowCode.ComponentBase;
 
@@ -30,7 +29,7 @@ public abstract class LowCodeLayoutComponentBase : LayoutComponentBase
     {
         get
         {
-            if (_appId.IsNullOrEmpty())
+            if (string.IsNullOrEmpty(_appId))
             {
                 _appId = GetRouteValue("AppId");
                 return _appId;

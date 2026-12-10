@@ -1,4 +1,4 @@
-using Volo.Abp.Application.Dtos;
+using H.Abp.Application.Contracts;
 
 namespace H.Notification.Application.Contracts;
 

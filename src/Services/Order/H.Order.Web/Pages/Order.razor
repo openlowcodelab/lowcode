@@ -4,10 +4,9 @@
 @inject IOrderAppService OrderService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
-<h2>订单列表</h2>
-
-<HCard>
+<HCard Title="订单列表">
     <div class="h-toolbar">
         <input type="text" @bind-value="@filter" placeholder="订单号或商品名称" class="h-input" style="width: 220px;" />
         <input type="text" @bind-value="@industryFilter" placeholder="行业" class="h-input" style="width: 140px;" />
@@ -42,10 +41,10 @@
                     <td><span class="h-tag @StatusTag(o.OrderStatus)">@o.OrderStatus</span></td>
                     <td>@o.CreationTime.ToString("yyyy-MM-dd HH:mm")</td>
                     <td>
-                        <span class="h-space">
-                            <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => Nav.NavigateTo($"/order/detail/{o.Id}"))">详情</button>
-                            <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => Trigger(o.Id))">下发</button>
-                            <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => ConfirmDelete(o.Id))">删除</button>
+                        <span class="row-actions">
+                            <a @onclick="@(() => Nav.NavigateTo($"/order/detail/{o.Id}"))">详情</a>
+                            <a @onclick="@(() => Trigger(o.Id))">下发</a>
+                            <a class="danger" @onclick="@(() => ConfirmDelete(o.Id))">删除</a>
                         </span>
                     </td>
                 </tr>
@@ -131,10 +130,10 @@
             var input = new OrderQueryDto { MaxResultCount = 50, Filter = filter, Status = null };
             input.Industry = string.IsNullOrWhiteSpace(industryFilter) ? null : industryFilter;
             input.BuyerId = string.IsNullOrWhiteSpace(buyerFilter) ? null : buyerFilter;
-            var result = await OrderService.GetListAsync(input);
+            var result = (await OrderService.GetListAsync(input)).Data!;
             orders = result.Items.ToList();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"加载失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"加载失败：{ex.Message}"); }
         finally { loading = false; }
     }
 
@@ -151,15 +150,15 @@
         {
             if (string.IsNullOrWhiteSpace(current.ProductName) || string.IsNullOrWhiteSpace(current.BuyerId))
             {
-                await JS.InvokeVoidAsync("alert", "商品名称和买家ID不能为空");
+                Toast.Warning("商品名称和买家ID不能为空");
                 return;
             }
             await OrderService.CreateAsync(current);
-            await JS.InvokeVoidAsync("alert", "订单创建成功，进入待下发状态后将自动触发上游下发");
+            Toast.Success("订单创建成功，进入待下发状态后将自动触发上游下发");
             CloseModal();
             await LoadData();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { saving = false; }
     }
 
@@ -169,11 +168,11 @@
     {
         try
         {
-            var r = await OrderService.TriggerDispatchAsync(id);
-            await JS.InvokeVoidAsync("alert", r.Success ? $"下发成功：{r.Message ?? ""}" : $"下发失败：{r.Message}");
+            var r = (await OrderService.TriggerDispatchAsync(id)).Data!;
+            if (r.Success) Toast.Success($"下发成功：{r.Message ?? ""}"); else Toast.Error($"下发失败：{r.Message}");
             await LoadData();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"触发失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"触发失败：{ex.Message}"); }
     }
 
     private async Task ConfirmDelete(Guid id)
@@ -182,7 +181,7 @@
         if (ok)
         {
             await OrderService.DeleteAsync(id);
-            await JS.InvokeVoidAsync("alert", "已删除");
+            Toast.Success("已删除");
             await LoadData();
         }
     }

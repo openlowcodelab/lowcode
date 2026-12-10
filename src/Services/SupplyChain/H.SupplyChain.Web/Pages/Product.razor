@@ -6,6 +6,7 @@
 @inject ISupplierSkuMappingAppService SkuMappingService
 @inject ISupplyChainSupplierAppService SupplierService
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
 <HCard Title="商品管理">
     <div class="h-toolbar">
@@ -41,10 +42,10 @@
                     <td>@(skuCounts.GetValueOrDefault(p.Id))</td>
                     <td>@p.CreationTime.ToString("yyyy-MM-dd HH:mm")</td>
                     <td>
-                        <span class="h-space">
-                            <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => Edit(p))">编辑</button>
-                            <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => OpenSkuModal(p))">SKU管理</button>
-                            <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => Delete(p.Id))">删除</button>
+                        <span class="row-actions">
+                            <a @onclick="@(() => Edit(p))">编辑</a>
+                            <a @onclick="@(() => OpenSkuModal(p))">SKU管理</a>
+                            <a class="danger" @onclick="@(() => Delete(p.Id))">删除</a>
                         </span>
                     </td>
                 </tr>
@@ -123,8 +124,8 @@
                 <tbody>
                     @foreach (var s in skus)
                     {
-                        <tr style="background-color:@(s.Id == selectedSkuId ? "#e6f7ff" : "")">
-                            <td><span style="color:#1890ff;cursor:pointer;text-decoration:underline;" @onclick="@(() => SelectSku(s.Id))">@s.SkuCode</span></td>
+                        <tr style="background-color:@(s.Id == selectedSkuId ? "#E8F3FF" : "")">
+                            <td><span style="color:#165DFF;cursor:pointer;text-decoration:underline;" @onclick="@(() => SelectSku(s.Id))">@s.SkuCode</span></td>
                             <td>@s.SkuName</td>
                             <td style="max-width:200px;"><pre style="white-space:pre-wrap;">@(s.SpecsJson ?? "-")</pre></td>
                             <td>@s.Price.ToString("F2")</td>
@@ -134,10 +135,10 @@
                                 else { <span class="h-tag h-tag-red">禁用</span> }
                             </td>
                             <td>
-                                <span class="h-space">
-                                    <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => SelectSku(s.Id))">查看供应商</button>
-                                    <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => EditSku(s))">编辑</button>
-                                    <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => DeleteSku(s.Id))">删除</button>
+                                <span class="row-actions">
+                                    <a @onclick="@(() => SelectSku(s.Id))">查看供应商</a>
+                                    <a @onclick="@(() => EditSku(s))">编辑</a>
+                                    <a class="danger" @onclick="@(() => DeleteSku(s.Id))">删除</a>
                                 </span>
                             </td>
                         </tr>
@@ -182,9 +183,9 @@
                                     else { <span class="h-tag h-tag-red">禁用</span> }
                                 </td>
                                 <td>
-                                    <span class="h-space">
-                                        <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => EditMapping(m))">编辑</button>
-                                        <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => DeleteMapping(m.Id))">删除</button>
+                                    <span class="row-actions">
+                                        <a @onclick="@(() => EditMapping(m))">编辑</a>
+                                        <a class="danger" @onclick="@(() => DeleteMapping(m.Id))">删除</a>
                                     </span>
                                 </td>
                             </tr>
@@ -194,7 +195,7 @@
             }
             else
             {
-                <div style="color:#888;padding:16px;text-align:center;">请点击上方 SKU 行的编码或"查看供应商"按钮，查看该 SKU 关联的供应商映射</div>
+                <div style="color:#86909C;padding:16px;text-align:center;">请点击上方 SKU 行的编码或"查看供应商"按钮，查看该 SKU 关联的供应商映射</div>
             }
         </div>
     </div>
@@ -302,7 +303,7 @@
 
 @code {
     private List<ProductDto> products = new();
-    private Dictionary<Guid, int> skuCounts = new();
+    private Dictionary<long, int> skuCounts = new();
     private bool loading;
     private string filter = string.Empty;
     private string categoryFilter = string.Empty;
@@ -311,16 +312,16 @@
     private bool showModal;
     private bool saving;
     private bool isEdit;
-    private Guid? editId;
+    private long? editId;
     private CreateProductDto current = new();
 
     // SKU 管理弹窗
     private bool showSkuModal;
-    private Guid skuModalProductId;
+    private long skuModalProductId;
     private string skuModalProductName = string.Empty;
     private List<ProductSkuDto> skus = new();
     private bool skuLoading;
-    private Guid? selectedSkuId;
+    private long? selectedSkuId;
     private string selectedSkuCode = string.Empty;
     private List<SupplierSkuMappingDto> skuMappings = new();
     private bool mappingLoading;
@@ -329,14 +330,14 @@
     // SKU 编辑子弹窗
     private bool showSkuEditModal;
     private bool isSkuEdit;
-    private Guid? skuEditId;
+    private long? skuEditId;
     private bool skuSaving;
     private CreateProductSkuDto currentSku = new();
 
     // 供应商映射编辑子弹窗
     private bool showMappingEditModal;
     private bool isMappingEdit;
-    private Guid? mappingEditId;
+    private long? mappingEditId;
     private bool mappingSaving;
     private CreateSupplierSkuMappingDto currentMapping = new();
 
@@ -350,7 +351,7 @@
     {
         try
         {
-            var r = await SupplierService.GetListAsync(new SupplierQueryDto { MaxResultCount = 200 });
+            var r = (await SupplierService.GetListAsync(new SupplierQueryDto { MaxResultCount = 200 })).Data!;
             suppliers = r.Items.ToList();
         }
         catch { }
@@ -363,17 +364,17 @@
         {
             var input = new ProductQueryDto { MaxResultCount = 100, Filter = string.IsNullOrWhiteSpace(filter) ? null : filter };
             input.Category = string.IsNullOrWhiteSpace(categoryFilter) ? null : categoryFilter;
-            var result = await ProductService.GetListAsync(input);
+            var result = (await ProductService.GetListAsync(input)).Data!;
             products = result.Items.ToList();
 
             skuCounts.Clear();
             foreach (var p in products)
             {
-                var skus = await SkuService.GetListAsync(new ProductSkuQueryDto { ProductId = p.Id, MaxResultCount = 1 });
+                var skus = (await SkuService.GetListAsync(new ProductSkuQueryDto { ProductId = p.Id, MaxResultCount = 1 })).Data!;
                 skuCounts[p.Id] = (int)skus.TotalCount;
             }
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"加载失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"加载失败：{ex.Message}"); }
         finally { loading = false; }
     }
 
@@ -408,7 +409,7 @@
         {
             if (string.IsNullOrWhiteSpace(current.ProductCode) || string.IsNullOrWhiteSpace(current.Name))
             {
-                await JS.InvokeVoidAsync("alert", "商品编码和名称不能为空");
+                Toast.Warning("商品编码和名称不能为空");
                 return;
             }
 
@@ -422,34 +423,34 @@
                     Status = current.Status,
                     Remark = current.Remark
                 });
-                await JS.InvokeVoidAsync("alert", "更新成功");
+                Toast.Success("更新成功");
             }
             else
             {
                 await ProductService.CreateAsync(current);
-                await JS.InvokeVoidAsync("alert", "创建成功");
+                Toast.Success("创建成功");
             }
 
             CloseModal();
             await LoadData();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { saving = false; }
     }
 
     private void CloseModal() { showModal = false; current = new(); editId = null; isEdit = false; }
 
-    private async Task Delete(Guid id)
+    private async Task Delete(long id)
     {
         var ok = await JS.InvokeAsync<bool>("confirm", "确定删除该商品（含 SKU 将一并删除）？");
         if (!ok) return;
         try
         {
             await ProductService.DeleteAsync(id);
-            await JS.InvokeVoidAsync("alert", "已删除");
+            Toast.Success("已删除");
             await LoadData();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"删除失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"删除失败：{ex.Message}"); }
     }
 
     // ==================== SKU 管理 ====================
@@ -477,7 +478,7 @@
         skuLoading = true;
         try
         {
-            var r = await SkuService.GetListAsync(new ProductSkuQueryDto { ProductId = skuModalProductId, MaxResultCount = 200 });
+            var r = (await SkuService.GetListAsync(new ProductSkuQueryDto { ProductId = skuModalProductId, MaxResultCount = 200 })).Data!;
             skus = r.Items.ToList();
             // 默认选中第一个
             if (skus.Any() && !selectedSkuId.HasValue)
@@ -485,11 +486,11 @@
                 await SelectSku(skus[0].Id);
             }
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"加载 SKU 失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"加载 SKU 失败：{ex.Message}"); }
         finally { skuLoading = false; }
     }
 
-    private async Task SelectSku(Guid skuId)
+    private async Task SelectSku(long skuId)
     {
         selectedSkuId = skuId;
         var sku = skus.FirstOrDefault(x => x.Id == skuId);
@@ -507,10 +508,10 @@
         mappingLoading = true;
         try
         {
-            var r = await SkuMappingService.GetListAsync(new SupplierSkuMappingQueryDto { SkuId = selectedSkuId.Value, MaxResultCount = 200 });
+            var r = (await SkuMappingService.GetListAsync(new SupplierSkuMappingQueryDto { SkuId = selectedSkuId.Value, MaxResultCount = 200 })).Data!;
             skuMappings = r.Items.ToList();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"加载供应商映射失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"加载供应商映射失败：{ex.Message}"); }
         finally { mappingLoading = false; }
     }
 
@@ -548,7 +549,7 @@
         {
             if (string.IsNullOrWhiteSpace(currentSku.SkuCode) || string.IsNullOrWhiteSpace(currentSku.SkuName))
             {
-                await JS.InvokeVoidAsync("alert", "SKU 编码、名称不能为空");
+                Toast.Warning("SKU 编码、名称不能为空");
                 return;
             }
 
@@ -563,31 +564,31 @@
                     IsEnabled = currentSku.IsEnabled,
                     Remark = currentSku.Remark
                 });
-                await JS.InvokeVoidAsync("alert", "更新成功");
+                Toast.Success("更新成功");
             }
             else
             {
                 await SkuService.CreateAsync(currentSku);
-                await JS.InvokeVoidAsync("alert", "创建成功");
+                Toast.Success("创建成功");
             }
             CloseSkuEditModal();
             await LoadSkus();
             _ = LoadData(); // 刷新外层 sku 计数
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { skuSaving = false; }
     }
 
     private void CloseSkuEditModal() { showSkuEditModal = false; currentSku = new(); skuEditId = null; isSkuEdit = false; }
 
-    private async Task DeleteSku(Guid id)
+    private async Task DeleteSku(long id)
     {
         var ok = await JS.InvokeAsync<bool>("confirm", "确定删除该 SKU（含供应商映射将一并删除）？");
         if (!ok) return;
         try
         {
             await SkuService.DeleteAsync(id);
-            await JS.InvokeVoidAsync("alert", "已删除");
+            Toast.Success("已删除");
             if (selectedSkuId == id)
             {
                 selectedSkuId = null;
@@ -596,7 +597,7 @@
             await LoadSkus();
             _ = LoadData();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"删除失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"删除失败：{ex.Message}"); }
     }
 
     // ===== 供应商映射 增删改 =====
@@ -632,9 +633,9 @@
         mappingSaving = true;
         try
         {
-            if (currentMapping.SupplierId == Guid.Empty || string.IsNullOrWhiteSpace(currentMapping.SupplierSkuCode))
+            if (string.IsNullOrEmpty(currentMapping.SupplierId) || string.IsNullOrWhiteSpace(currentMapping.SupplierSkuCode))
             {
-                await JS.InvokeVoidAsync("alert", "供应商和供应商 SKU 编码不能为空");
+                Toast.Warning("供应商和供应商 SKU 编码不能为空");
                 return;
             }
 
@@ -648,32 +649,32 @@
                     IsEnabled = currentMapping.IsEnabled,
                     Remark = currentMapping.Remark
                 });
-                await JS.InvokeVoidAsync("alert", "更新成功");
+                Toast.Success("更新成功");
             }
             else
             {
                 await SkuMappingService.CreateAsync(currentMapping);
-                await JS.InvokeVoidAsync("alert", "创建成功");
+                Toast.Success("创建成功");
             }
             CloseMappingEditModal();
             await LoadMappings();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { mappingSaving = false; }
     }
 
     private void CloseMappingEditModal() { showMappingEditModal = false; currentMapping = new(); mappingEditId = null; isMappingEdit = false; }
 
-    private async Task DeleteMapping(Guid id)
+    private async Task DeleteMapping(long id)
     {
         var ok = await JS.InvokeAsync<bool>("confirm", "确定删除该供应商映射？");
         if (!ok) return;
         try
         {
             await SkuMappingService.DeleteAsync(id);
-            await JS.InvokeVoidAsync("alert", "已删除");
+            Toast.Success("已删除");
             await LoadMappings();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"删除失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"删除失败：{ex.Message}"); }
     }
 }

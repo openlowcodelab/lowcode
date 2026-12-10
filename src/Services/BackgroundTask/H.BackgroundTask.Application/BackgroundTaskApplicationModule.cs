@@ -1,4 +1,3 @@
-using H.BackgroundTask.Application.Contracts;
 using H.BackgroundTask.Application.Services;
 using H.BackgroundTask.EntityFrameworkCore;
 using Hangfire;
@@ -10,7 +9,6 @@ using Volo.Abp.Modularity;
 namespace H.BackgroundTask.Application;
 
 [DependsOn(
-    typeof(BackgroundTaskApplicationContractsModule),
     typeof(BackgroundTaskEntityFrameworkCoreModule)
 )]
 public class BackgroundTaskApplicationModule : AbpModule

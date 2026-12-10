@@ -1,8 +1,8 @@
+using H.Abp.Application.Contracts;
 using H.SupplyChain.Application.Contracts;
 using H.SupplyChain.Application.Mapping;
 using H.SupplyChain.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore;
-using Volo.Abp.Application.Dtos;
+using H.Util.Base;
 using Volo.Abp.Application.Services;
 using Volo.Abp.Domain.Repositories;
 
@@ -12,28 +12,30 @@ namespace H.SupplyChain.Application.Services;
 /// 供应商 SKU 映射管理：CRUD（一个内部 SKU 可映射多个供应商）
 /// </summary>
 public class SupplierSkuMappingAppService
-    : CrudAppService<SupplierSkuMappingEntity, SupplierSkuMappingDto, Guid, SupplierSkuMappingQueryDto, CreateSupplierSkuMappingDto, UpdateSupplierSkuMappingDto>,
+    : ApplicationService,
       ISupplierSkuMappingAppService
 {
-    private readonly IRepository<ProductSkuEntity, Guid> _skuRepo;
-    private readonly IRepository<SupplierEntity, Guid> _supplierRepo;
+    protected readonly IRepository<SupplierSkuMappingEntity, long> Repository;
+    private readonly IRepository<ProductSkuEntity, long> _skuRepo;
+    private readonly IRepository<SupplierEntity, string> _supplierRepo;
 
     public SupplierSkuMappingAppService(
-        IRepository<SupplierSkuMappingEntity, Guid> repository,
-        IRepository<ProductSkuEntity, Guid> skuRepo,
-        IRepository<SupplierEntity, Guid> supplierRepo) : base(repository)
+        IRepository<SupplierSkuMappingEntity, long> repository,
+        IRepository<ProductSkuEntity, long> skuRepo,
+        IRepository<SupplierEntity, string> supplierRepo)
     {
+        Repository = repository;
         _skuRepo = skuRepo;
         _supplierRepo = supplierRepo;
     }
 
-    public override async Task<PagedResultDto<SupplierSkuMappingDto>> GetListAsync(SupplierSkuMappingQueryDto input)
+    public async Task<BaseOutput<PagedResultDto<SupplierSkuMappingDto>>> GetListAsync(SupplierSkuMappingQueryDto input)
     {
         var query = await Repository.GetQueryableAsync();
         if (input.SkuId.HasValue)
             query = query.Where(x => x.SkuId == input.SkuId!.Value);
-        if (input.SupplierId.HasValue)
-            query = query.Where(x => x.SupplierId == input.SupplierId!.Value);
+        if (!string.IsNullOrEmpty(input.SupplierId))
+            query = query.Where(x => x.SupplierId == input.SupplierId);
         if (input.IsEnabled.HasValue)
             query = query.Where(x => x.IsEnabled == input.IsEnabled!.Value);
 
@@ -43,16 +45,16 @@ public class SupplierSkuMappingAppService
             query.OrderByDescending(x => x.CreationTime).Skip(input.SkipCount).Take(maxResult));
 
         var dtos = await BuildDtosAsync(entities);
-        return new PagedResultDto<SupplierSkuMappingDto>(totalCount, dtos);
+        return new(new PagedResultDto<SupplierSkuMappingDto>(totalCount, dtos));
     }
 
-    public override async Task<SupplierSkuMappingDto> GetAsync(Guid id)
+    public async Task<BaseOutput<SupplierSkuMappingDto>> GetAsync(long id)
     {
         var entity = await Repository.GetAsync(id);
-        return (await BuildDtosAsync(new[] { entity }))[0];
+        return new((await BuildDtosAsync([entity]))[0]);
     }
 
-    public override async Task<SupplierSkuMappingDto> CreateAsync(CreateSupplierSkuMappingDto input)
+    public async Task<BaseOutput<SupplierSkuMappingDto>> CreateAsync(CreateSupplierSkuMappingDto input)
     {
         var existsQuery = await Repository.GetQueryableAsync();
         var exists = await AsyncExecuter.AnyAsync(
@@ -63,18 +65,24 @@ public class SupplierSkuMappingAppService
         }
 
         var entity = input.ToEntity();
-        await Repository.InsertAsync(entity);
+        entity = await Repository.InsertAsync(entity);
         await CurrentUnitOfWork.SaveChangesAsync();
-        return (await BuildDtosAsync(new[] { entity }))[0];
+        return new((await BuildDtosAsync(new[] { entity }))[0]);
     }
 
-    public override async Task<SupplierSkuMappingDto> UpdateAsync(Guid id, UpdateSupplierSkuMappingDto input)
+    public async Task<BaseOutput<SupplierSkuMappingDto>> UpdateAsync(long id, UpdateSupplierSkuMappingDto input)
     {
         var entity = await Repository.GetAsync(id);
         input.Apply(entity);
-        await Repository.UpdateAsync(entity);
+        entity = await Repository.UpdateAsync(entity);
         await CurrentUnitOfWork.SaveChangesAsync();
-        return (await BuildDtosAsync(new[] { entity }))[0];
+        return new((await BuildDtosAsync([entity]))[0]);
+    }
+
+    public async Task<BaseOutput> DeleteAsync(long id)
+    {
+        await Repository.DeleteAsync(id);
+        return new();
     }
 
     /// <summary>加载 SKU 编码与供应商编码，组装展示 DTO</summary>
@@ -105,12 +113,20 @@ public class SupplierSkuMappingAppService
 /// 接口定义管理：CRUD（菜单接口、商品接口、下单接口等）
 /// </summary>
 public class ApiInterfaceAppService
-    : CrudAppService<ApiInterfaceEntity, ApiInterfaceDto, Guid, ApiInterfaceQueryDto, CreateApiInterfaceDto, UpdateApiInterfaceDto>,
+    : ApplicationService,
       IApiInterfaceAppService
 {
-    public ApiInterfaceAppService(IRepository<ApiInterfaceEntity, Guid> repository) : base(repository) { }
+    protected readonly IRepository<ApiInterfaceEntity, long> Repository;
 
-    public override async Task<PagedResultDto<ApiInterfaceDto>> GetListAsync(ApiInterfaceQueryDto input)
+    public ApiInterfaceAppService(IRepository<ApiInterfaceEntity, long> repository) { Repository = repository; }
+
+    public async Task<BaseOutput<ApiInterfaceDto>> GetAsync(long id)
+    {
+        var entity = await Repository.GetAsync(id);
+        return new(entity.ToDto());
+    }
+
+    public async Task<BaseOutput<PagedResultDto<ApiInterfaceDto>>> GetListAsync(ApiInterfaceQueryDto input)
     {
         var query = await Repository.GetQueryableAsync();
         if (!string.IsNullOrWhiteSpace(input.Filter))
@@ -126,10 +142,10 @@ public class ApiInterfaceAppService
             query.OrderByDescending(x => x.CreationTime).Skip(input.SkipCount).Take(maxResult));
 
         var dtos = entities.Select(e => e.ToDto()).ToList();
-        return new PagedResultDto<ApiInterfaceDto>(totalCount, dtos);
+        return new(new PagedResultDto<ApiInterfaceDto>(totalCount, dtos));
     }
 
-    public override async Task<ApiInterfaceDto> CreateAsync(CreateApiInterfaceDto input)
+    public async Task<BaseOutput<ApiInterfaceDto>> CreateAsync(CreateApiInterfaceDto input)
     {
         var existsQuery = await Repository.GetQueryableAsync();
         var exists = await AsyncExecuter.AnyAsync(existsQuery.Where(x => x.Code == input.Code));
@@ -139,17 +155,23 @@ public class ApiInterfaceAppService
         }
 
         var entity = input.ToEntity();
-        await Repository.InsertAsync(entity);
+        entity = await Repository.InsertAsync(entity);
         await CurrentUnitOfWork.SaveChangesAsync();
-        return entity.ToDto();
+        return new(entity.ToDto());
     }
 
-    public override async Task<ApiInterfaceDto> UpdateAsync(Guid id, UpdateApiInterfaceDto input)
+    public async Task<BaseOutput<ApiInterfaceDto>> UpdateAsync(long id, UpdateApiInterfaceDto input)
     {
         var entity = await Repository.GetAsync(id);
         input.Apply(entity);
-        await Repository.UpdateAsync(entity);
+        entity = await Repository.UpdateAsync(entity);
         await CurrentUnitOfWork.SaveChangesAsync();
-        return entity.ToDto();
+        return new(entity.ToDto());
+    }
+
+    public async Task<BaseOutput> DeleteAsync(long id)
+    {
+        await Repository.DeleteAsync(id);
+        return new();
     }
 }

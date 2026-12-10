@@ -1,0 +1,146 @@
+@using Microsoft.AspNetCore.Components.WebAssembly.Services
+@inject LazyAssemblyLoader AssemblyLoader
+@inject LazyModuleRegistry ModuleRegistry
+@inject IJSRuntime JS
+
+<Router AppAssembly="typeof(Program).Assembly"
+        NotFoundPage="typeof(Pages.NotFound)"
+        AdditionalAssemblies="@_additionalAssemblies"
+        OnNavigateAsync="OnNavigateAsync">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(PortalLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <Navigating>
+        <div style="padding: 20px; text-align: center;">加载中...</div>
+    </Navigating>
+</Router>
+
+@code {
+    // 路由首段 → 懒加载程序集映射（基于精确路径段匹配，避免 /system 误匹配 /systemmanagement）
+    // 各路由除 .Web 外还包含其依赖的 Contracts 与 LowCode 基础库（均已配置 BlazorWebAssemblyLazyLoad）
+    private static readonly Dictionary<string, string[]> LazyAssemblies = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["organization"] = ["H.Organization.Web.dll", "H.Organization.Application.Contracts.dll"],
+        ["approval"] = [
+            "H.Approval.Web.dll",
+            "H.Approval.Application.Contracts.dll",
+            // Approval.Web 交叉引用了 Organization 的 Contracts
+            "H.Organization.Application.Contracts.dll"
+        ],
+        ["notification"] = ["H.Notification.Web.dll", "H.Notification.Application.Contracts.dll"],
+        ["order"] = ["H.Order.Web.dll", "H.Order.Application.Contracts.dll"],
+        ["education"] = ["H.Education.Web.dll", "H.Education.Application.Contracts.dll"],
+        ["setting"] = ["H.Setting.Web.dll", "H.Setting.Application.Contracts.dll"],
+        ["supply-chain"] = ["H.SupplyChain.Web.dll", "H.SupplyChain.Application.Contracts.dll"],
+        ["background-task"] = ["H.BackgroundTask.Web.dll", "H.BackgroundTask.Application.Contracts.dll"],
+        ["file"] = ["H.File.Web.dll", "H.File.Application.Contracts.dll", "Markdig.dll"],
+        ["mini-game"] = ["H.MiniGame.Web.dll", "H.MiniGame.Application.Contracts.dll"],
+        ["account"] = ["H.Account.Web.dll", "H.Account.Application.Contracts.dll"],
+        ["ai"] = ["H.AI.Web.dll", "H.AI.Application.Contracts.dll"],
+        ["system"] = [
+            "H.SystemPortal.Web.dll",
+            "H.SystemPortal.Application.Contracts.dll",
+            "H.Enterprise.Application.Contracts.dll"
+        ],
+        ["devhome"] = [
+            // 开发者主页入口（含我的应用/我的物料）
+            "H.LowCode.DevHome.dll",
+            "H.LowCode.MyApp.dll",
+            "H.LowCode.PartsDesignEngine.dll",
+            // LowCode 基础链（布局/组件/契约）
+            "H.LowCode.DesignEngineBase.dll",
+            "H.LowCode.DesignEngine.Model.dll",
+            "H.LowCode.DesignEngine.Application.Contracts.dll",
+            "H.LowCode.MetaSchema.DesignEngine.dll",
+            // 渲染链
+            "H.LowCode.RenderEngine.dll",
+            "H.LowCode.RenderEngineBase.dll",
+            "H.LowCode.RenderEngine.Application.Contracts.dll",
+            "H.LowCode.MetaSchema.RenderEngine.dll",
+            "H.LowCode.MetaSchema.dll",
+            "H.LowCode.ComponentBase.dll",
+            "H.LowCode.Components.dll",
+            "H.LowCode.Application.Contracts.dll",
+            "H.Util.Ids.dll",
+            "Sqids.dll"
+        ],
+        ["designengine"] = [
+            // 设计器入口
+            "H.LowCode.DesignEngine.dll",
+            "H.LowCode.MyApp.dll",
+            "H.LowCode.PartsDesignEngine.dll",
+            // 设计器依赖链
+            "H.LowCode.DesignEngineBase.dll",
+            "H.LowCode.DesignEngine.Model.dll",
+            "H.LowCode.DesignEngine.Application.Contracts.dll",
+            "H.LowCode.MetaSchema.DesignEngine.dll",
+            // 渲染链（设计时预览也需要）
+            "H.LowCode.RenderEngine.dll",
+            "H.LowCode.RenderEngineBase.dll",
+            "H.LowCode.RenderEngine.Application.Contracts.dll",
+            "H.LowCode.MetaSchema.RenderEngine.dll",
+            // 公共基础库
+            "H.LowCode.MetaSchema.dll",
+            "H.LowCode.ComponentBase.dll",
+            "H.LowCode.Components.dll",
+            "H.LowCode.Application.Contracts.dll",
+            "H.Util.Ids.dll",
+            "Sqids.dll"
+        ],
+        ["app"] = [
+            "H.LowCode.RenderEngine.dll",
+            "H.LowCode.RenderEngineBase.dll",
+            "H.LowCode.RenderEngine.Application.Contracts.dll",
+            "H.LowCode.MetaSchema.RenderEngine.dll",
+            "H.LowCode.MetaSchema.dll",
+            "H.LowCode.ComponentBase.dll",
+            "H.LowCode.Components.dll",
+            "H.LowCode.Application.Contracts.dll",
+            "H.Util.Ids.dll",
+            "Sqids.dll"
+        ],
+    };
+
+    // 立即加载的程序集（启动时即包含，无需懒加载）
+    // 注意: ABP [DependsOn] 引用的模块必须在此处立即加载
+    private static readonly Assembly[] EagerAssemblies = [
+        typeof(H.Portal.Web._Imports).Assembly,
+    ];
+
+    // 已加载的懒加载程序集缓存，避免重复下载
+    private static readonly Dictionary<string, Assembly> _loadedAssemblies = new();
+    private Assembly[] _additionalAssemblies = EagerAssemblies;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await JS.InvokeVoidAsync("removeLoadingOverlay");
+        }
+    }
+
+    private async Task OnNavigateAsync(NavigationContext args)
+    {
+        var firstSegment = args.Path.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+
+        if (firstSegment != null
+            && LazyAssemblies.TryGetValue(firstSegment, out var assemblyNames))
+        {
+            var toLoad = assemblyNames.Where(n => !_loadedAssemblies.ContainsKey(n)).ToArray();
+            if (toLoad.Length > 0)
+            {
+                var loaded = await AssemblyLoader.LoadAssembliesAsync(toLoad);
+                foreach (var asm in loaded)
+                {
+                    _loadedAssemblies[asm.GetName().Name + ".dll"] = asm;
+                }
+            }
+
+            // 程序集就绪后注册模块延迟服务（内部按模块 key 去重），确保页面渲染前服务可解析
+            ClientServices.RegisterLazyModule(ModuleRegistry, firstSegment);
+        }
+
+        _additionalAssemblies = [..EagerAssemblies, .._loadedAssemblies.Values];
+    }
+}

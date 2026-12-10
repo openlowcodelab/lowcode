@@ -1,4 +1,4 @@
-﻿@namespace H.LowCode.MyApp
+@namespace H.LowCode.MyApp
 @inherits LowCodeComponentBase
 @layout MyAppLayout
 
@@ -25,17 +25,17 @@
     else
     {
         <HCard Class="template-card">
-            <p style="color:#999;">暂无应用模板，可在"我的应用"中通过"另存为模板"生成</p>
+            <p style="color:#86909C;">暂无应用模板，可在"我的应用"中通过"另存为模板"生成</p>
         </HCard>
     }
     <HCard Class="template-card">
-        <a href="/designengine/ecosystems">更多模板</a>
+        <a href="/devhome/ecosystems">更多模板</a>
     </HCard>
 </div>
 
 <HModal Title="从模板创建应用" Visible="@_useModalVisible" OnOk="OnUseConfirm" OnCancel="() => _useModalVisible = false">
     <div style="padding: 8px 16px;">
-        <div style="margin-bottom: 12px; color:#666;">基于模板：<b>@_selectedTemplate?.Name</b></div>
+        <div style="margin-bottom: 12px; color:#4E5969;">基于模板：<b>@_selectedTemplate?.Name</b></div>
         <div style="margin-bottom: 16px;">
             <label style="display:block; margin-bottom:4px; font-weight:500;"><span style="color:red;">*</span> 应用标识</label>
             <input class="inp" @bind="_newAppId" placeholder="请输入应用标识（英文/数字）" />
@@ -61,7 +61,7 @@
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
-        _templates = await AppTemplateAppService.GetListAsync();
+        _templates = (await AppTemplateAppService.GetListAsync()).Data;
     }
 
     private void ShowUseModal(AppTemplateListModel tpl)
@@ -77,24 +77,24 @@
     {
         if (string.IsNullOrWhiteSpace(_newAppId) || string.IsNullOrWhiteSpace(_newAppName))
         {
-            await Message.ErrorAsync("请填写应用标识和名称");
+            Toast.Error("请填写应用标识和名称");
             return;
         }
 
         try
         {
-            var app = await AppTemplateAppService.CreateAppFromTemplateAsync(_selectedTemplate.TemplateId, _newAppId, _newAppName);
+            var app = (await AppTemplateAppService.CreateAppFromTemplateAsync(_selectedTemplate.TemplateId, _newAppId, _newAppName)).Data!;
             _useModalVisible = false;
 
             if (OnUsed.HasDelegate)
                 await OnUsed.InvokeAsync();
 
-            await Message.SuccessAsync("已从模板创建应用！");
+            Toast.Success("已从模板创建应用！");
             NavigateTo($"/designengine/myapp/{app.Id}/pagemanager");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"创建失败：{ex.Message}");
+            Toast.Error($"创建失败：{ex.Message}");
         }
     }
 }

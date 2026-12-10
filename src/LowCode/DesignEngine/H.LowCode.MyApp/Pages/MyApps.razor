@@ -1,25 +1,27 @@
-﻿@page "/designengine/myapps"
+@page "/devhome/myapps"
 @namespace H.LowCode.MyApp
 @inherits LowCodePageComponentBase
-@layout WorkbenchNavLayout
+@layout DevHomeNavLayout
 
 @inject IAppApplicationService AppApplicationService
 @inject IAppTemplateAppService AppTemplateAppService
 
-<PageTitle>我的应用 - H.LowCode</PageTitle>
+<PageTitle>我的应用 - LowCode</PageTitle>
 
 <style>
     .myapps-banner {
         margin: -20px -20px 0 -20px;
         padding: 28px 0;
-        background: linear-gradient(120deg, #2f6feb 0%, #5b8def 55%, #7c5cfc 100%);
+        background: linear-gradient(120deg, #165DFF 0%, #5b8def 55%, #7c5cfc 100%);
         color: #fff;
     }
     .myapps-banner-inner { width: 80%; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
     .myapps-banner-title { font-size: 22px; font-weight: 600; margin: 0; }
     .myapps-banner-sub { font-size: 13px; opacity: 0.85; margin-top: 6px; }
-    .myapps-banner .btn-create { background: #fff; color: #2f6feb; border: none; font-weight: 600; height: 38px; padding: 0 22px; border-radius: 8px; }
-    .myapps-banner .btn-create:hover { background: #f0f4ff; color: #1a5bd6; }
+    .myapps-banner .btn-create { background: #fff; color: #165DFF; border: none; font-weight: 600; height: 38px; padding: 0 22px; border-radius: 8px; }
+    .myapps-banner .btn-create:hover { background: #f0f4ff; color: #4080FF; }
+    .myapps-banner .btn-ai { background: rgba(255,255,255,0.18); color: #fff; border: 1px solid rgba(255,255,255,0.65); font-weight: 600; height: 38px; padding: 0 22px; border-radius: 8px; }
+    .myapps-banner .btn-ai:hover { background: rgba(255,255,255,0.3); }
 
     .myapp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
     .myapp-card-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--h-border-light); }
@@ -31,7 +33,10 @@
             <div class="myapps-banner-title">你好，欢迎回来</div>
             <div class="myapps-banner-sub">从这里开始创建与管理你的低代码应用</div>
         </div>
-        <button class="btn btn-create" @onclick="CreateApp">+ 创建应用</button>
+        <div style="display:flex; gap:12px;">
+            <button class="btn btn-ai" @onclick="CreateAppByAi" disabled="@_aiVisible">✨ AI 生成</button>
+            <button class="btn btn-create" @onclick="CreateApp">+ 创建应用</button>
+        </div>
     </div>
 </div>
 
@@ -91,6 +96,10 @@
     <AppCreateFromTemplate OnSubmit="ReloadApps"></AppCreateFromTemplate>
 </HModal>
 
+<HModal Title="✨ AI 生成应用" Visible="@_aiVisible" ShowFooter="false" Style="width:800px;" OnCancel='() => _aiVisible = false'>
+    <AppCreateFromAi OnSubmit="ReloadAppsAfterAi"></AppCreateFromAi>
+</HModal>
+
 <HModal Title="编辑应用" Visible="@_editVisible" OnOk="OnConfirm" OnCancel='() => _editVisible = false'>
     <AppForm AppSchema="_currentApp" OnSubmit="ReloadApps" @ref="@_appForm"></AppForm>
 </HModal>
@@ -115,6 +124,7 @@
     private AppPartsSchema _currentApp;
 
     private bool _createVisible = false;
+    private bool _aiVisible = false;
     private bool _editVisible = false;
     private AppForm _appForm;
 
@@ -132,7 +142,7 @@
 
     private async Task<IList<AppListModel>> LoadAppsAsync()
     {
-        return await AppApplicationService.GetAppsAsync();
+        return (await AppApplicationService.GetAppsAsync()).Data ?? [];
     }
 
     private async Task OnConfirm()
@@ -149,6 +159,14 @@
         StateHasChanged();
     }
 
+    private async void ReloadAppsAfterAi()
+    {
+        _aiVisible = false;
+        _appList = await LoadAppsAsync();
+
+        StateHasChanged();
+    }
+
     private void CreateApp()
     {
         _currentApp = new()
@@ -159,9 +177,15 @@
         StateHasChanged();
     }
 
+    private void CreateAppByAi()
+    {
+        _aiVisible = true;
+        StateHasChanged();
+    }
+
     private async Task EditApp(string id)
     {
-        _currentApp = await AppApplicationService.GetByIdAsync(id);
+        _currentApp = (await AppApplicationService.GetByIdAsync(id)).Data!;
         _editVisible = true;
         StateHasChanged();
     }
@@ -179,7 +203,7 @@
     {
         if (string.IsNullOrWhiteSpace(_templateName))
         {
-            await Message.ErrorAsync("请输入模板名称");
+            Toast.Error("请输入模板名称");
             return;
         }
 
@@ -187,11 +211,11 @@
         {
             await AppTemplateAppService.SaveFromAppAsync(_templateSourceAppId, _templateName, _templateDescription);
             _saveTemplateVisible = false;
-            await Message.SuccessAsync("已保存为应用模板！可在\"我的物料-应用模板\"中查看");
+            Toast.Success("已保存为应用模板！可在\"我的物料-应用模板\"中查看");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"保存模板失败：{ex.Message}");
+            Toast.Error($"保存模板失败：{ex.Message}");
         }
     }
 }

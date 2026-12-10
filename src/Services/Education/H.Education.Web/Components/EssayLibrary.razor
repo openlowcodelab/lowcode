@@ -1,0 +1,234 @@
+@namespace H.Education.Web.Components
+@inject IEssayLibraryAppService EssayLibraryService
+@inject HToastService Toast
+
+<HCard Title="@(Subject == EducationSubjectEnum.Chinese ? "语文作文范文" : "英语作文范文")"
+       Description="按小学、初中、高中分区浏览范文与写作亮点">
+    <Extra>
+        <a class="h-btn h-btn-sm" href="/education/library">返回资料库</a>
+    </Extra>
+    <ChildContent>
+        <div class="h-toolbar">
+            <input type="text" class="h-input" style="width:260px;" placeholder="搜索标题、主题或正文"
+                   @bind="keyword" @bind:event="oninput" @onkeyup="OnKeywordKeyUp" />
+            <button class="h-btn h-btn-primary" @onclick="LoadData">查询</button>
+            <span class="edu-score-label" style="margin-left:auto;">共 @samples.Count 篇范文</span>
+        </div>
+
+        @if (loading)
+        {
+            <div class="h-spin"><span class="h-spin-dot"></span><span class="h-spin-text">加载中...</span></div>
+        }
+        else if (samples.Count == 0)
+        {
+            <div class="h-empty">没有符合条件的范文，换个关键词试试。</div>
+        }
+        else
+        {
+            @foreach (var stage in Stages)
+            {
+                var stageSamples = samples.Where(x => x.Stage == stage).ToList();
+                if (stageSamples.Count == 0) continue;
+
+                <section class="edu-library-stage">
+                    <div class="edu-library-stage-head">
+                        <h3>@stage.GetStageName()</h3>
+                        <span>@stageSamples.Count 篇</span>
+                    </div>
+                    <div class="edu-library-grid">
+                        @foreach (var sample in stageSamples)
+                        {
+                            <article class="edu-library-card">
+                                <div class="h-space gap-2">
+                                    <span class="h-tag h-tag-default">@sample.Genre</span>
+                                </div>
+                                <h3>@sample.Title</h3>
+                                <div class="edu-score-label">主题：@sample.Theme</div>
+                                <p>@Excerpt(sample.Content)</p>
+                                <button class="h-btn h-btn-sm h-btn-primary" @onclick="@(() => Select(sample.Id))">阅读全文</button>
+                            </article>
+                        }
+                    </div>
+                </section>
+            }
+        }
+    </ChildContent>
+</HCard>
+
+@if (selected is not null)
+{
+    <HCard Title="@selected.Title" Style="margin-top:16px;">
+        <Extra>
+            <button class="h-btn h-btn-sm" @onclick="@(() => selected = null)">收起</button>
+        </Extra>
+        <ChildContent>
+            <div class="h-space gap-2" style="margin-bottom:16px;">
+                <span class="h-tag h-tag-blue">@selected.Stage.GetStageName()</span>
+                <span class="h-tag h-tag-default">@selected.Genre</span>
+                <span class="h-tag h-tag-default">@selected.Theme</span>
+            </div>
+            <div class="edu-library-content">
+                @foreach (var paragraph in Paragraphs(selected.Content))
+                {
+                    <p>@paragraph</p>
+                }
+            </div>
+            <div class="edu-library-highlights">
+                <h4>写作亮点</h4>
+                <ul>
+                    @foreach (var highlight in selected.Highlights)
+                    {
+                        <li>@highlight</li>
+                    }
+                </ul>
+            </div>
+        </ChildContent>
+    </HCard>
+}
+
+<style>
+    .edu-library-stage {
+        margin-top: 22px;
+    }
+
+    .edu-library-stage:first-of-type {
+        margin-top: 18px;
+    }
+
+    .edu-library-stage-head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding-bottom: 8px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid var(--h-border-light, #e5e6eb);
+    }
+
+    .edu-library-stage-head h3 {
+        margin: 0;
+        font-size: 16px;
+        color: #1d2129;
+    }
+
+    .edu-library-stage-head span {
+        font-size: 12px;
+        color: var(--h-text-3, #86909c);
+    }
+
+    .edu-library-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+
+    .edu-library-card {
+        padding: 18px;
+        border: 1px solid var(--h-border-light, #e5e6eb);
+        border-radius: 10px;
+        background: var(--h-bg-1, #fff);
+    }
+
+    .edu-library-card h3 {
+        margin: 12px 0 6px;
+        font-size: 17px;
+    }
+
+    .edu-library-card p {
+        min-height: 66px;
+        margin: 12px 0 16px;
+        color: var(--h-text-2, #4e5969);
+        line-height: 1.7;
+    }
+
+    .edu-library-content {
+        color: var(--h-text-1, #1d2129);
+        font-size: 15px;
+        line-height: 2;
+    }
+
+    .edu-library-content p {
+        margin: 0 0 14px;
+        white-space: pre-wrap;
+    }
+
+    .edu-library-highlights {
+        margin-top: 20px;
+        padding: 14px 18px;
+        border-radius: 8px;
+        background: var(--h-primary-light-1, #f2f6ff);
+    }
+
+    .edu-library-highlights h4,
+    .edu-library-highlights ul {
+        margin: 0;
+    }
+
+    .edu-library-highlights ul {
+        margin-top: 8px;
+        padding-left: 20px;
+        line-height: 1.9;
+    }
+
+    @@media (max-width: 760px) {
+        .edu-library-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public EducationSubjectEnum Subject { get; set; }
+
+    private static readonly SchoolStageEnum[] Stages =
+    [
+        SchoolStageEnum.Primary,
+        SchoolStageEnum.JuniorHigh,
+        SchoolStageEnum.SeniorHigh
+    ];
+
+    private List<EssaySampleDto> samples = [];
+    private EssaySampleDto? selected;
+    private string keyword = string.Empty;
+    private bool loading;
+
+    protected override Task OnParametersSetAsync() => LoadData();
+
+    private async Task LoadData()
+    {
+        loading = true;
+        selected = null;
+        try
+        {
+            var result = await EssayLibraryService.GetListAsync(new EssayLibraryQueryDto
+            {
+                Subject = Subject,
+                Keyword = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim()
+            });
+            samples = result.Data ?? [];
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"加载范文失败：{ex.Message}");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task OnKeywordKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await LoadData();
+    }
+
+    private void Select(string id) => selected = samples.FirstOrDefault(x => x.Id == id);
+
+    private static string Excerpt(string content)
+    {
+        var text = content.Replace("\r", string.Empty).Replace("\n", " ").Trim();
+        return text.Length <= 120 ? text : text[..120] + "…";
+    }
+
+    private static string[] Paragraphs(string content) =>
+        content.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}

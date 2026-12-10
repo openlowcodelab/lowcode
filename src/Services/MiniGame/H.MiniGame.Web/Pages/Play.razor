@@ -1,0 +1,326 @@
+@page "/mini-game/play/{Code}"
+
+@layout MiniGameLayout
+@implements IAsyncDisposable
+@inject IMiniGameAppService GameService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject HToastService Toast
+
+@if (game is null)
+{
+    <HCard Title="开始游戏">
+        <div class="h-alert h-alert-error">游戏地址无效，请从游戏大厅进入。</div>
+        <button class="h-btn" style="margin-top:12px;" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回游戏大厅</button>
+    </HCard>
+}
+else
+{
+    <div class="mg-play">
+        <header class="mg-play-toolbar">
+            <button class="h-btn mg-play-back" title="返回大厅" aria-label="返回大厅"
+                    @onclick="@(() => Nav.NavigateTo("/mini-game"))">←</button>
+            <div class="mg-play-head">
+                <span class="mg-play-icon">@game.Icon</span>
+                <div class="mg-play-head-main">
+                    <h1 class="mg-play-title">@game.Name</h1>
+                </div>
+            </div>
+            <div class="mg-play-toolbar-actions">
+                <div class="mg-difficulty-switch" role="group" aria-label="难度" title="切换难度会按该档预设重开一局">
+                    @foreach (var level in GameDifficulty.All)
+                    {
+                        <button class="mg-diff-btn @(selectedDifficulty == level ? "active" : "")"
+                                title="@GameDifficulty.Summary(level)"
+                                @onclick="@(() => SelectDifficulty(level))">@level</button>
+                    }
+                </div>
+                @if (!canvasActions)
+                {
+                    @if (game.Fullscreen)
+                    {
+                        <button class="h-btn mg-fs-btn" title="游戏画面全屏（Esc 或右上角按钮退出）"
+                                @onclick="ToggleFullscreenAsync">全屏</button>
+                    }
+                    <button class="h-btn" @onclick="OpenMore">更多</button>
+                }
+            </div>
+        </header>
+
+        <section class="mg-play-right" @ref="stageArea">
+            @if (game.Fullscreen && !canvasActions)
+            {
+                @* 全屏后工具栏不在画面里，退出入口只能浮在游戏区角落 *@
+                <button class="h-btn mg-fs-exit" title="退出全屏（Esc）" @onclick="ToggleFullscreenAsync">退出全屏</button>
+            }
+            @if (canvasActions)
+            {
+                @* 登山赛车画布自带信息条，全屏与更多直接浮在画布右上角 *@
+                <div class="mg-canvas-actions">
+                    @if (game.Fullscreen)
+                    {
+                        <button type="button" class="mg-canvas-chip enter" title="游戏画面全屏（Esc 或此按钮退出）"
+                                @onclick="ToggleFullscreenAsync">全屏</button>
+                        <button type="button" class="mg-canvas-chip exit" title="退出全屏（Esc）"
+                                @onclick="ToggleFullscreenAsync">退出全屏</button>
+                    }
+                    <button type="button" class="mg-canvas-chip" @onclick="OpenMore">更多</button>
+                </div>
+            }
+            <div class="mg-stage-wrap">
+                @* 难度变化时通过 @key 重建组件，套用新预设并开始新一局 *@
+                <div @key="@(game.Code + ":" + selectedDifficulty)">
+                    @if (game.Code == "snake")
+                    {
+                        <SnakeGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "minesweeper")
+                    {
+                        <MinesweeperGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "super-mario")
+                    {
+                        <SuperMarioGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "tetris")
+                    {
+                        <TetrisGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "doudizhu")
+                    {
+                        <DouDiZhuGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "racing")
+                    {
+                        <KartRacingGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "hill-climb")
+                    {
+                        <HillClimbGame Difficulty="@selectedDifficulty" PlayerName="@playerName" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "xiangqi")
+                    {
+                        <XiangqiGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "gomoku")
+                    {
+                        <GomokuGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "tank-battle")
+                    {
+                        <TankBattleGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <HModal Title="@($"{game.Name} · 玩法与设置")" Visible="@showMore" VisibleChanged="@SetMoreVisible"
+            ShowFooter="false" Style="width:680px;">
+        <div class="mg-more-content">
+            <section class="mg-play-guide">
+                <span class="mg-section-eyebrow">HOW TO PLAY</span>
+                <h2>玩法说明</h2>
+                <p class="mg-play-sub">@game.Brief(selectedDifficulty) · @GameDifficulty.Summary(selectedDifficulty)</p>
+                <p>@game.HowToPlay</p>
+            </section>
+
+            <section class="mg-play-settings">
+                <span class="mg-section-eyebrow">PREFERENCES</span>
+                <h2>游戏设置</h2>
+                <div class="mg-setting-row">
+                    <label for="mg-player-name">玩家昵称</label>
+                    <input id="mg-player-name" type="text" class="h-input" maxlength="20"
+                           @bind="playerName" @bind:event="oninput" placeholder="匿名玩家" />
+                </div>
+                <label class="mg-motion-toggle" title="关闭方块弹跳 / 闪烁等动画">
+                    <input type="checkbox" @checked="@(Layout?.ReduceMotion ?? false)" @onchange="OnReduceMotionChanged" />
+                    <span>减弱动效</span>
+                </label>
+            </section>
+
+            <section class="mg-more-summary">
+                <span class="mg-section-eyebrow">YOUR STATS</span>
+                <h2>游玩统计</h2>
+                <div class="mg-play-stats">
+                    <div class="mg-profile-stat">
+                        <span>历史最高</span>
+                        <strong>@bestScore<small>分</small></strong>
+                    </div>
+                    <div class="mg-profile-stat">
+                        <span>累计游玩</span>
+                        <strong>@playCount<small>次</small></strong>
+                    </div>
+                </div>
+                @if (lastOutcome is not null)
+                {
+                    <div class="mg-last-result">
+                        <span class="mg-tag @GameResults.GetCssClass(lastOutcome.Result)">@GameResults.GetDisplayName(lastOutcome.Result)</span>
+                        <span>本局 <strong>@lastOutcome.Score</strong> 分</span>
+                    </div>
+                }
+            </section>
+        </div>
+        <div class="mg-play-nav">
+            <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game"))"><span aria-hidden="true">←</span> 返回大厅</button>
+            <button class="h-btn" @onclick="@(() => Nav.NavigateTo("/mini-game/records"))">排行榜 <span aria-hidden="true">↗</span></button>
+        </div>
+    </HModal>
+}
+
+@code {
+    // 路由参数只会以字符串传入
+    [Parameter] public string? Code { get; set; }
+
+    [CascadingParameter] public MiniGameLayout? Layout { get; set; }
+
+    private GameCatalog.Entry? game;
+    private string playerName = "匿名玩家";
+    private GameOutcome? lastOutcome;
+    private string selectedDifficulty = GameDifficulty.Normal;
+    private int playCount;
+    private int bestScore;
+    private bool showMore;
+
+    private ElementReference stageArea;
+    private IJSObjectReference? fullscreenModule;
+
+    private void OpenMore() => showMore = true;
+
+    // 画布自带信息条的玩法才把全屏 / 更多挪到画布右上角，其余仍留在工具栏
+    private bool canvasActions => game?.Code == "hill-climb";
+
+    private async Task ToggleFullscreenAsync()
+    {
+        try
+        {
+            fullscreenModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/H.MiniGame.Web/js/mini-game.js");
+            await fullscreenModule.InvokeAsync<bool>("toggleFullscreen", stageArea);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException)
+        {
+            // 元素全屏需要受信任的用户手势，个别浏览器（iOS Safari）压根不支持，交给键盘兜底
+            Toast.Warning("当前浏览器不支持游戏区全屏，可按 F11");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (fullscreenModule is null) return;
+        try { await fullscreenModule.DisposeAsync(); }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException) { }
+        GC.SuppressFinalize(this);
+    }
+
+    private void SetMoreVisible(bool visible) => showMore = visible;
+
+    private void SelectDifficulty(string level)
+    {
+        var normalized = GameDifficulty.Normalize(level);
+        if (normalized == selectedDifficulty) return;
+        selectedDifficulty = normalized;
+        lastOutcome = null;
+    }
+
+    private async Task OnReduceMotionChanged(ChangeEventArgs e)
+    {
+        if (Layout is not null)
+            await Layout.SetReduceMotionAsync(e.Value is true or "true" or "on");
+    }
+
+    protected override async Task OnInitializedAsync() => await RestorePlayerNameAsync();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        game = GameCatalog.Find(Code);
+        lastOutcome = null;
+        playCount = 0;
+        bestScore = 0;
+        if (game is null) return;
+
+        selectedDifficulty = game.Difficulty;
+        try
+        {
+            var stats = (await GameService.GetGameStatsAsync()).Data ?? [];
+            var mine = stats.FirstOrDefault(x => x.GameCode == game.Code);
+            playCount = mine?.PlayCount ?? 0;
+            bestScore = mine?.BestScore ?? 0;
+        }
+        catch (Exception ex)
+        {
+            // 统计只是附加信息，加载失败不影响开局
+            Toast.Warning($"游玩统计加载失败：{ex.Message}");
+        }
+    }
+
+    private async Task OnGameFinished(GameOutcome outcome)
+    {
+        var current = game;
+        if (current is null) return;
+
+        lastOutcome = outcome;
+        await PersistPlayerNameAsync();
+
+        try
+        {
+            var stats = (await GameService.RecordPlayAsync(new RecordGamePlayDto
+            {
+                GameCode = current.Code,
+                GameName = current.Name,
+                Score = outcome.Score,
+                NormalizedScore = outcome.NormalizedScore,
+                PlayerName = playerName,
+                Result = outcome.Result,
+                Difficulty = selectedDifficulty,
+                Detail = outcome.Detail,
+                DurationSeconds = outcome.DurationSeconds
+            })).Data;
+
+            if (stats is not null)
+            {
+                playCount = stats.PlayCount;
+                bestScore = stats.BestScore;
+            }
+
+            if (outcome.Score > 0 && outcome.Score >= bestScore)
+                Toast.Success($"{GameResults.GetDisplayName(outcome.Result)}！本局 {outcome.Score} 分，刷新最高分");
+            else
+                Toast.Success($"{GameResults.GetDisplayName(outcome.Result)}，本局 {outcome.Score} 分，已记录");
+        }
+        catch (Exception ex)
+        {
+            // 成绩只是附加信息，上报失败不应该打断正在玩的游戏
+            Toast.Warning($"成绩记录失败：{ex.Message}");
+        }
+    }
+
+    private async Task RestorePlayerNameAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", "miniGamePlayerName");
+            if (!string.IsNullOrWhiteSpace(saved))
+            {
+                playerName = saved;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception)
+        {
+            // 服务端预渲染阶段没有 JS 运行时，忽略即可
+        }
+    }
+
+    private async Task PersistPlayerNameAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "miniGamePlayerName",
+                string.IsNullOrWhiteSpace(playerName) ? "匿名玩家" : playerName.Trim());
+        }
+        catch (Exception)
+        {
+            // 隐私模式下 localStorage 可能不可用，不影响游戏本身
+        }
+    }
+}

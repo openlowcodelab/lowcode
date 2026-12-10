@@ -51,7 +51,7 @@ public class MigrationCurrentApp : ICurrentApp
     /// <returns>应用 ID 列表</returns>
     public async Task<IList<string>> GetAllAppIdsAsync()
     {
-        var apps = await _appService.GetAppsAsync();
+        var apps = (await _appService.GetAppsAsync()).Data ?? [];
         return [.. apps.Select(a => a.Id)];
     }
 
@@ -67,7 +67,7 @@ public class MigrationCurrentApp : ICurrentApp
         {
             // 设置当前 AppId
             SetAppId(appId);
-            
+
             try
             {
                 await action(appId);
@@ -78,7 +78,7 @@ public class MigrationCurrentApp : ICurrentApp
                 throw;
             }
         }
-        
+
         // 清空当前 AppId
         SetAppId(null);
     }

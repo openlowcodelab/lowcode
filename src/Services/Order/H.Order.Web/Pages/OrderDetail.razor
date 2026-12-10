@@ -2,8 +2,10 @@
 @layout OrderLayout
 @inject IOrderAppService OrderService
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
-<h2>订单详情</h2>
+<div class="page-fill">
+<h2 style="margin-top:0;">订单详情</h2>
 
 @if (detail is null)
 {
@@ -52,6 +54,7 @@ else
         </div>
     </HCard>
 }
+</div>
 
 @code {
     [Parameter] public Guid OrderId { get; set; }
@@ -67,14 +70,14 @@ else
 
     private async Task Reload()
     {
-        try { detail = await OrderService.GetDetailAsync(OrderId); }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"加载失败：{ex.Message}"); }
+        try { detail = (await OrderService.GetDetailAsync(OrderId)).Data!; }
+        catch (Exception ex) { Toast.Error($"加载失败：{ex.Message}"); }
     }
 
     private async Task TriggerDispatch()
     {
-        var r = await OrderService.TriggerDispatchAsync(OrderId);
-        await JS.InvokeVoidAsync("alert", r.Success ? "下发成功" : $"下发失败：{r.Message}");
+        var r = (await OrderService.TriggerDispatchAsync(OrderId)).Data!;
+        if (r.Success) Toast.Success("下发成功"); else Toast.Error($"下发失败：{r.Message}");
         await Reload();
     }
 }

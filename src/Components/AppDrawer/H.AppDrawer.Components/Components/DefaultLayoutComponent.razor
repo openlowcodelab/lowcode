@@ -3,7 +3,15 @@
 <style>
 .layout-container { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 .menu-container { display: flex; flex: 1; min-height: 0; }
-.content-container { flex: 1; overflow-y: auto; overflow-x: hidden; background-color: #f0f2f5; padding: 20px; min-width: 0; box-sizing: border-box; }
+.content-container { flex: 1; overflow-y: auto; overflow-x: hidden; background-color: var(--h-bg-page, #F2F3F5); padding: 6px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; }
+/* 内容区占满: 防止内容超高时头部/工具栏被压缩 */
+.content-container > * { flex-shrink: 0; }
+/* 主体卡片/表格容器拉伸占满剩余高度, 数据少时底部呈现白卡而非大片灰底 */
+.content-container > .h-card,
+.content-container > .card,
+.content-container > .table-wrap,
+.content-container > .h-table-wrapper,
+.content-container > .page-fill { flex: 1 0 auto; }
 </style>
 
 <div class="layout-container">
@@ -24,7 +32,11 @@
     </TopNavbar>
 
     <div class="menu-container">
-        @if (MenuPosition != MenuPosition.Top)
+        @if (SideContent != null)
+        {
+            @SideContent
+        }
+        else if (MenuPosition != MenuPosition.Top)
         {
             <SideMenu MenuItems="@MenuItems" />
         }
@@ -36,6 +48,8 @@
 
     <AppDrawer @ref="appDrawer" />
 </div>
+
+<H.Util.Blazor.HToast />
 
 @code {
     /// <summary>
@@ -55,6 +69,12 @@
     /// </summary>
     [Parameter]
     public List<AppMenuItem>? MenuItems { get; set; }
+
+    /// <summary>
+    /// 自定义侧栏内容（提供时替代默认 SideMenu）
+    /// </summary>
+    [Parameter]
+    public RenderFragment? SideContent { get; set; }
 
     /// <summary>
     /// 菜单位置（默认左侧）
@@ -181,7 +201,18 @@
                 return null;
 
             using var doc = System.Text.Json.JsonDocument.Parse(content);
-            if (doc.RootElement.TryGetProperty("name", out var nameProp))
+            var root = doc.RootElement;
+
+            // BaseOutput 包装：从 data 字段解包企业信息（data 为 null 表示未选择企业）
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                root.TryGetProperty("data", out var dataProp))
+            {
+                if (dataProp.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    return null;
+                root = dataProp;
+            }
+
+            if (root.TryGetProperty("name", out var nameProp))
                 return nameProp.GetString();
 
             return null;
@@ -228,12 +259,22 @@
                 return (true, userName);
             }
 
-            // 格式2: ABP UserDto 格式 { id, userName, email, ... }
-            var abpUserName = root.TryGetProperty("userName", out var abpNameProp)
-                ? abpNameProp.GetString()
+            // 格式2: BaseOutput 包装的 ABP UserDto 格式 { success, code, message, data: { id, userName, email, ... } }
+            if (root.TryGetProperty("data", out var dataProp) && dataProp.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                var abpUserName = dataProp.TryGetProperty("userName", out var abpNameProp)
+                    ? abpNameProp.GetString()
+                    : null;
+                if (!string.IsNullOrEmpty(abpUserName))
+                    return (true, abpUserName);
+            }
+
+            // 格式3: 旧版 ABP UserDto 格式 { id, userName, email, ... }
+            var legacyUserName = root.TryGetProperty("userName", out var legacyNameProp)
+                ? legacyNameProp.GetString()
                 : null;
-            if (!string.IsNullOrEmpty(abpUserName))
-                return (true, abpUserName);
+            if (!string.IsNullOrEmpty(legacyUserName))
+                return (true, legacyUserName);
 
             return (false, null);
         }

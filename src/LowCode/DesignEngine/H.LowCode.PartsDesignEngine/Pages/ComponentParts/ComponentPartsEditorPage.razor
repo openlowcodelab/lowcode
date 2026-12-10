@@ -1,4 +1,4 @@
-@page "/designengine/myparts/component/edit/{LibraryId}/{ComponentId}"
+@page "/devhome/myparts/component/edit/{LibraryId}/{ComponentId}"
 @namespace H.LowCode.PartsDesignEngine
 @inherits LowCodePageComponentBase
 @layout PartsDesignEngineLayout
@@ -16,10 +16,11 @@
                     <h3 style="margin: 0; font-size: 18px; font-weight: 600;">
                         @(_componentParts?.Label ?? _componentParts?.PartsId ?? "组件编辑")
                     </h3>
-                    <div style="color: #666; font-size: 14px; margin-top: 4px;">原子组件编辑器</div>
+                    <div style="color: #4E5969; font-size: 14px; margin-top: 4px;">原子组件编辑器</div>
                 </div>
             </div>
             <div style="display: flex; gap: 8px;">
+                <button class="btn btn-ai" @onclick="ShowAiModal" disabled="@_aiModalVisible">✨ AI 生成</button>
                 <button class="btn" @onclick="RefreshPreview">刷新预览</button>
                 <button class="btn btn-primary" @onclick="Save" disabled="@_saving">保存</button>
             </div>
@@ -60,6 +61,17 @@
     }
 </div>
 
+<HModal Title="✨ AI 生成组件物料" Visible="@_aiModalVisible" ShowFooter="false" Style="width:800px;" OnCancel='() => _aiModalVisible = false'>
+    @if (_componentParts != null)
+    {
+        <PartsAiGenerateModal LibraryId="@LibraryId"
+                              PartsId="@ComponentId"
+                              PartsLabel="@(string.IsNullOrEmpty(_componentParts.Label) ? _componentParts.PartsId : _componentParts.Label)"
+                              OnApply="ApplyAiDraftAsync"
+                              OnClose='() => _aiModalVisible = false' />
+    }
+</HModal>
+
 @code {
     [Parameter]
     public string LibraryId { get; set; }
@@ -71,6 +83,8 @@
     private ComponentPartsPreview _preview;
     private bool _loading = true;
     private bool _saving = false;
+
+    private bool _aiModalVisible = false;
 
     protected override async Task OnInitializedAsync()
     {
@@ -100,11 +114,11 @@
             _loading = true;
             StateHasChanged();
 
-            _componentParts = await ComponentPartsAppService.GetByIdAsync(LibraryId, ComponentId);
+            _componentParts = (await ComponentPartsAppService.GetByIdAsync(LibraryId, ComponentId)).Data;
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"加载组件失败: {ex.Message}");
+            Toast.Error($"加载组件失败: {ex.Message}");
             _componentParts = null;
         }
         finally
@@ -119,6 +133,32 @@
         //配置变更时实时刷新右侧预览
         _preview?.RefreshPreview();
     }
+
+    #region AI 生成物料
+
+    private void ShowAiModal()
+    {
+        _aiModalVisible = true;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// 应用 AI 生成的物料草稿（仅替换编辑器中的物料，由用户检查后手动保存）
+    /// </summary>
+    private async Task ApplyAiDraftAsync(ComponentPartsSchema draft)
+    {
+        _aiModalVisible = false;
+
+        if (draft == null) return;
+
+        _componentParts = draft;
+        Toast.Success("AI 草稿已应用到编辑器，请检查后保存");
+
+        StateHasChanged();
+        await Task.CompletedTask;
+    }
+
+    #endregion
 
     private void RefreshPreview()
     {
@@ -136,11 +176,11 @@
 
             _componentParts.LibraryId = LibraryId;
             await ComponentPartsAppService.SaveAsync(_componentParts);
-            await Message.SuccessAsync("保存成功");
+            Toast.Success("保存成功");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"保存失败: {ex.Message}");
+            Toast.Error($"保存失败: {ex.Message}");
         }
         finally
         {
@@ -151,7 +191,7 @@
 
     private void GoBack()
     {
-        NavigationManager.NavigateTo($"/designengine/myparts/componentlibraries?libId={LibraryId}");
+        NavigationManager.NavigateTo($"/devhome/myparts/componentlibraries?libId={LibraryId}");
     }
 }
 
@@ -159,7 +199,7 @@
     .component-parts-editor-page {
         height: 100%;
         padding: 16px;
-        background: #f5f5f5;
+        background: #F2F3F5;
     }
 
     .editor-header {
@@ -171,7 +211,7 @@
     }
 
     .editor-header h3 {
-        color: #262626;
+        color: #1D2129;
     }
 
     .editor-layout {
@@ -207,6 +247,17 @@
     .editor-preview-title {
         font-weight: 600;
         margin-bottom: 16px;
-        color: #262626;
+        color: #1D2129;
+    }
+
+    .btn-ai {
+        background: #722ED1;
+        border-color: #722ED1;
+        color: #fff;
+        font-weight: 600;
+    }
+
+    .btn-ai:hover {
+        background: #5b1fae;
     }
 </style>

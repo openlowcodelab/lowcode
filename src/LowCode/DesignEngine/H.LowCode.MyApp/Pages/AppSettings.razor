@@ -1,4 +1,4 @@
-﻿@page "/designengine/myapp/{AppId}/appsettings"
+@page "/designengine/myapp/{AppId}/appsettings"
 @namespace H.LowCode.MyApp
 @inherits LowCodePageComponentBase
 @layout MyAppLayout
@@ -6,18 +6,15 @@
 @inject IAppApplicationService AppApplicationService
 @inject IPageAppService PageAppService
 
-<PageTitle>应用设置</PageTitle>
+<PageTitle>应用设置 - 我的应用</PageTitle>
 
 <style>
     .as-actions { display: flex; gap: 8px; margin-top: 8px; }
     .as-platforms { display: flex; gap: 20px; }
 </style>
 
-<div class="page-header">
-    <div>
-        <h2 class="page-header-title">应用设置</h2>
-        <div class="page-header-subtitle">配置应用的基础信息、访问权限与外观主题</div>
-    </div>
+<div class="toolbar">
+    <div class="toolbar-left"></div>
     <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
         @if (_saving) { <span class="btn-loading"></span> }
         保存设置
@@ -126,7 +123,7 @@
                                      @onclick="() => _app.ThemeColor = color"></div>
                             }
                         </div>
-                        <div class="form-item-hint">当前：@(_app.ThemeColor ?? "默认 #2f6feb")</div>
+                        <div class="form-item-hint">当前：@(_app.ThemeColor ?? "默认 #165DFF")</div>
                     </div>
                 </div>
             }
@@ -167,15 +164,15 @@
 
     private readonly string[] _presetColors =
     {
-        "#2f6feb", "#1890ff", "#722ed1", "#13c2c2", "#52c41a", "#fa8c16", "#eb2f96", "#f5222d"
+        "#165DFF", "#165DFF", "#722ed1", "#13c2c2", "#00B42A", "#FF7D00", "#eb2f96", "#F53F3F"
     };
 
     protected override async Task OnInitializedAsync()
     {
         await base.OnInitializedAsync();
 
-        _app = await AppApplicationService.GetByIdAsync(AppId);
-        _pages = await PageAppService.GetListAsync(AppId);
+        _app = (await AppApplicationService.GetByIdAsync(AppId)).Data!;
+        _pages = (await PageAppService.GetListAsync(AppId)).Data;
     }
 
     private bool HasPlatform(SupportPlatformEnum platform)
@@ -198,15 +195,15 @@
         _saving = true;
         try
         {
-            var isSuccess = await AppApplicationService.SaveAsync(_app);
+            var isSuccess = (await AppApplicationService.SaveAsync(_app)).Data == true;
             if (isSuccess)
-                await Message.SuccessAsync("保存成功");
+                Toast.Success("保存成功");
             else
-                await Message.ErrorAsync("保存失败");
+                Toast.Error("保存失败");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync(ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {
@@ -220,12 +217,12 @@
         try
         {
             await AppApplicationService.DeleteAsync(AppId);
-            await Message.SuccessAsync("应用已删除");
-            NavigateTo("/designengine/myapps", forceLoad: true);
+            Toast.Success("应用已删除");
+            NavigateTo("/devhome/myapps", forceLoad: true);
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync(ex.Message);
+            Toast.Error(ex.Message);
         }
     }
 }

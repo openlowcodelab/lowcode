@@ -3,17 +3,15 @@
 @layout NotificationLayout
 @inject INotificationRecordAppService RecordAppService
 
-<h2>通知记录</h2>
+<HCard Title="通知记录">
+    <div class="h-toolbar" style="margin-bottom:16px;">
+        <button class="h-btn @(activeTab == 0 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(0))">通知事件</button>
+        <button class="h-btn @(activeTab == 1 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(1))">站内信</button>
+        <button class="h-btn @(activeTab == 2 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(2))">邮件</button>
+        <button class="h-btn @(activeTab == 3 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(3))">短信</button>
+        <button class="h-btn @(activeTab == 4 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(4))">Webhook</button>
+    </div>
 
-<div class="h-toolbar" style="margin-bottom:16px;">
-    <button class="h-btn @(activeTab == 0 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(0))">通知事件</button>
-    <button class="h-btn @(activeTab == 1 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(1))">站内信</button>
-    <button class="h-btn @(activeTab == 2 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(2))">邮件</button>
-    <button class="h-btn @(activeTab == 3 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(3))">短信</button>
-    <button class="h-btn @(activeTab == 4 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(4))">Webhook</button>
-</div>
-
-<HCard>
     <div class="h-toolbar">
         @if (activeTab != 0)
         {
@@ -54,8 +52,8 @@
                         <td><span class="h-tag @LevelTagClass(r.Level)">@GetLevelName(r.Level)</span></td>
                         <td>@(r.Title ?? "-")</td>
                         <td>@r.TotalCount</td>
-                        <td style="color:#52c41a;">@r.SuccessCount</td>
-                        <td style="color:#f5222d;">@r.FailedCount</td>
+                        <td style="color:#00B42A;">@r.SuccessCount</td>
+                        <td style="color:#F53F3F;">@r.FailedCount</td>
                         <td>@(r.TriggerSource ?? "-")</td>
                         <td>@r.CreationTime.ToString("yyyy-MM-dd HH:mm")</td>
                     </tr>
@@ -97,7 +95,7 @@
                             <td>@(r.IsRead ? "已读" : "未读")</td>
                         }
                         <td>@r.CreationTime.ToString("yyyy-MM-dd HH:mm")</td>
-                        <td style="color:#f5222d;">@(r.ErrorMessage ?? "-")</td>
+                        <td style="color:#F53F3F;">@(r.ErrorMessage ?? "-")</td>
                     </tr>
                 }
             </tbody>
@@ -140,7 +138,7 @@
         {
             if (activeTab == 0)
             {
-                var result = await RecordAppService.GetMasterListAsync(new NotificationRecordQueryDto { MaxResultCount = 100 });
+                var result = (await RecordAppService.GetMasterListAsync(new NotificationRecordQueryDto { MaxResultCount = 100 })).Data!;
                 master = result.Items.ToList();
                 return;
             }
@@ -148,13 +146,13 @@
             var query = new ChannelRecordQueryDto { MaxResultCount = 100, Status = statusFilter, Filter = channelFilter };
             channelRows = activeTab switch
             {
-                1 => (await RecordAppService.GetInAppListAsync(query)).Items
+                1 => (await RecordAppService.GetInAppListAsync(query)).Data!.Items
                         .Select(x => new ChannelRow(x.BusinessName, x.Level, x.ContactName, x.TargetUserId, x.Title, x.Status, x.ErrorMessage, x.CreationTime, x.IsRead)).ToList(),
-                2 => (await RecordAppService.GetEmailListAsync(query)).Items
+                2 => (await RecordAppService.GetEmailListAsync(query)).Data!.Items
                         .Select(x => new ChannelRow(x.BusinessName, x.Level, x.ContactName, x.ToAddress, x.Title, x.Status, x.ErrorMessage, x.CreationTime, false)).ToList(),
-                3 => (await RecordAppService.GetSmsListAsync(query)).Items
+                3 => (await RecordAppService.GetSmsListAsync(query)).Data!.Items
                         .Select(x => new ChannelRow(x.BusinessName, x.Level, x.ContactName, x.Phone, x.Title, x.Status, x.ErrorMessage, x.CreationTime, false)).ToList(),
-                4 => (await RecordAppService.GetWebhookListAsync(query)).Items
+                4 => (await RecordAppService.GetWebhookListAsync(query)).Data!.Items
                         .Select(x => new ChannelRow(x.BusinessName, x.Level, x.ContactName, x.Url, x.Title, x.Status, x.ErrorMessage, x.CreationTime, false)).ToList(),
                 _ => new List<ChannelRow>()
             };

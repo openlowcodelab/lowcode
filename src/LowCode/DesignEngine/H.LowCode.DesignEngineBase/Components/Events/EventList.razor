@@ -1,4 +1,4 @@
-﻿@namespace H.LowCode.DesignEngineBase
+@namespace H.LowCode.DesignEngineBase
 @inherits LowCodeComponentBase
 
 @inject IPageAppService PageAppService
@@ -6,7 +6,7 @@
 
 <div style="height: 550px; display: flex;">
     <aside style="background:#ffffff">
-        <ul class="tree" style="height:100%; border:solid 1px #e8e8e8; padding-top:5px; margin-right:5px;">
+        <ul class="tree" style="height:100%; border:solid 1px #E5E6EB; padding-top:5px; margin-right:5px;">
             @foreach(var ev in Events)
             {
                 <li class='@(_currentEvent?.EventName == ev.EventName ? "tree-node selected" : "tree-node")' @onclick='() => { _currentEvent = ev; }'>@ev.EventName</li>
@@ -49,7 +49,7 @@
             <div class="propertysetting-item">
                 <label>设置参数：</label>
                 <div style="margin-top: 10px;">
-                    <label style="font-size: 12px; color: #666;">固定参数：</label>
+                    <label style="font-size: 12px; color: #4E5969;">固定参数：</label>
                     @if (_currentEvent.EventArgs == null)
                     {
                         _currentEvent.EventArgs = new Dictionary<string, string>();
@@ -67,7 +67,7 @@
                     <button class="btn btn-dashed btn-sm" @onclick="AddEventArg">添加固定参数</button>
                 </div>
                 <div style="margin-top: 15px;">
-                    <label style="font-size: 12px; color: #666;">行数据参数映射：</label>
+                    <label style="font-size: 12px; color: #4E5969;">行数据参数映射：</label>
                     @if (_currentEvent.RowDataParams == null)
                     {
                         _currentEvent.RowDataParams = new Dictionary<string, string>();
@@ -119,8 +119,29 @@
                     <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.CancelEdit)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.CancelEdit' /> 取消编辑</label>
                     <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.AddRow)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.AddRow' /> 添加行</label>
                     <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.RefreshData)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.RefreshData' /> 刷新数据</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.MoveUp)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.MoveUp' /> 上移</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.MoveDown)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.MoveDown' /> 下移</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.CopyRow)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.CopyRow' /> 复制行</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.SaveForm)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.SaveForm' /> 保存表单</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.SaveList)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.SaveList' /> 保存列表</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.UpdateRow)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.UpdateRow' /> 更新行字段</label>
+                    <label class="radio-label"><input type="radio" name="data-action" checked='@(_currentEvent.EventDataActionType == EventDataActionTypeEnum.ShowDetail)' @onchange='() => _currentEvent.EventDataActionType = EventDataActionTypeEnum.ShowDetail' /> 查看详情</label>
                 </div>
             </div>
+
+            @if (_currentEvent.EventDataActionType == EventDataActionTypeEnum.UpdateRow)
+            {
+                <div class="alert alert-info" style="margin-bottom: 8px;">
+                    <p>在事件参数中配置要更新的字段名与目标值（值支持表达式）。</p>
+                </div>
+            }
+
+            @if (_currentEvent.EventDataActionType is EventDataActionTypeEnum.SaveList or EventDataActionTypeEnum.AddRow or EventDataActionTypeEnum.RefreshData)
+            {
+                <div class="alert alert-info" style="margin-bottom: 8px;">
+                    <p>列表操作默认作用于当前列表；跨组件时可在事件参数中配置 listid = 目标列表组件 Id。</p>
+                </div>
+            }
         }
         else if (_currentEvent.EventHandlerType == EventTargetTypeEnum.Custom)
         {
@@ -174,13 +195,13 @@
 
     private async Task LoadPagesAsync()
     {
-        var result = await PageAppService.GetListAsync(PageCascading.AppId);
+        var result = (await PageAppService.GetListAsync(PageCascading.AppId)).Data;
         _pageList = result?.ToArray() ?? [];
     }
 
     private async Task LoadComponentsAsync()
     {
-        var result = await PageAppService.GetByIdAsync(PageCascading.AppId, PageCascading.PageId);
+        var result = (await PageAppService.GetByIdAsync(PageCascading.AppId, PageCascading.PageId)).Data;
         _componentList = result?.Components
             ?.Select(t =>
                 new ComponentListModel()
@@ -199,7 +220,7 @@
 
     private async Task LoadComponentEventTargetActionsAsync(string componentId)
     {
-        var component = await PageAppService.GetPageComponentAsync(PageCascading.AppId, PageCascading.PageId, componentId);
+        var component = (await PageAppService.GetPageComponentAsync(PageCascading.AppId, PageCascading.PageId, componentId)).Data;
         _componentEventTargetActions = component?.EventConsumes?.ToArray() ?? [];
     }
 

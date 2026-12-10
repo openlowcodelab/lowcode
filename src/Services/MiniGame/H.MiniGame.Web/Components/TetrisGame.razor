@@ -1,0 +1,531 @@
+@namespace H.MiniGame.Web.Components
+@using Microsoft.AspNetCore.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKey" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@lines</span><span class="mg-stat-label">消除行</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@level</span><span class="mg-stat-label">等级</span></div>
+            </div>
+
+            <div class="mg-tt-pieces">
+                <div class="mg-tt-piece">
+                    <span class="mg-tt-preview-label">下一个</span>
+                    <div class="mg-tt-mini-row">
+                        @{ var preview = NextPreview.FirstOrDefault(); }
+                        <div class="mg-tt-mini" style="grid-template-columns:repeat(4, 9px);gap:1px;">
+                            @for (var r = 0; r < 4; r++)
+                            {
+                                for (var c = 0; c < 4; c++)
+                                {
+                                    <div class="mg-tt-next-cell @MiniCellClass(preview, r, c)"></div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mg-controls">
+                @if (!started)
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Start">开始游戏</button>
+                }
+                else if (!finished)
+                {
+                    <button class="h-btn" @onclick="TogglePause">@(paused ? "继续" : "暂停")</button>
+                    <button class="h-btn" @onclick="HardDropAsync">直接落底</button>
+                }
+                <button class="h-btn" disabled="@(!started || finished || !canHold)" @onclick="HoldPiece">暂存</button>
+                <button class="h-btn h-btn-primary" @onclick="Restart">重新开始</button>
+            </div>
+        </div>
+
+    <div class="mg-stage-main">
+            <div class="mg-board mg-tt-board" style="grid-template-columns:repeat(@cols, minmax(0, 1fr));grid-template-rows:repeat(@rows, minmax(0, 1fr));aspect-ratio:@cols / @rows;width:min(100%, max(180px, calc((100dvh - 280px) / @(rows == 20 ? "2" : "1.8"))), @(cols * 30)px);">
+                @for (var r = 0; r < rows; r++)
+                {
+                    for (var c = 0; c < cols; c++)
+                    {
+                        <div class="mg-cell mg-tt-cell @CellClass(r, c)"></div>
+                    }
+                }
+            </div>
+
+            @if (finished)
+            {
+                <div class="mg-notice mg-notice-lose">🧱 方块堆到顶了，本局得分 @score，共消除 @lines 行。</div>
+            }
+            else if (paused)
+            {
+                <div class="mg-notice mg-notice-info">已暂停，按 P 继续。</div>
+            }
+            @if (started && !finished && !string.IsNullOrEmpty(banner))
+            {
+                <div class="mg-notice mg-notice-info">@banner</div>
+            }
+        </div>
+
+        <div class="mg-dpad">
+                <span class="mg-dpad-empty"></span>
+                <button title="旋转" @onclick="Rotate">⟳</button>
+                <span class="mg-dpad-empty"></span>
+                <button title="左移" @onclick="@(() => Move(-1, 0))">◀</button>
+                <button title="下移" @onclick="SoftDropAsync">▼</button>
+                <button title="右移" @onclick="@(() => Move(1, 0))">▶</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Rows, int Cols, int TickMs, int LineScore, int Par);
+
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(18, 10, 700, 100, 4000),
+        GameDifficulty.Hard => new(20, 10, 320, 150, 16000),
+        _ => new(18, 10, 500, 100, 8000)
+    };
+
+    private int Par => Preset(Level).Par;
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
+
+    /// <summary>7 种方块的相对坐标，旋转时绕原点做 90° 变换</summary>
+    private static readonly (int X, int Y)[][] Shapes =
+    [
+        [(-1, 0), (0, 0), (1, 0), (2, 0)],   // I
+        [(0, 0), (1, 0), (0, 1), (1, 1)],    // O
+        [(-1, 0), (0, 0), (1, 0), (0, 1)],   // T
+        [(-1, 0), (0, 0), (0, 1), (1, 1)],   // S
+        [(0, 0), (1, 0), (-1, 1), (0, 1)],   // Z
+        [(-1, 0), (0, 0), (1, 0), (-1, 1)],  // J
+        [(-1, 0), (0, 0), (1, 0), (1, 1)]    // L
+    ];
+
+    private const int LockTicks = 4;   // 落地后允许的锁定延迟帧数，给最后横移 / 旋转微调的时间
+
+    private readonly Random random = new();
+    private int[,] board = new int[0, 0];
+    private (int X, int Y)[] current = [];
+    private int rows = 18;
+    private int cols = 10;
+    private int tickMs = 500;
+    private int lineScore = 100;
+    private int pieceId;
+    private int pieceX;
+    private int pieceY;
+    private int ghostOffset;
+    private int groundedTicks;
+    private int holdId = -1;
+    private bool canHold = true;
+    private readonly List<int> bag = [];
+    private readonly Queue<int> nextQueue = [];
+    private int score;
+    private int lines;
+    private int level = 1;
+    private bool started;
+    private bool paused;
+    private bool finished;
+    private string banner = string.Empty;
+    private int bannerGen;
+    private ElementReference focusTarget;
+    private System.Threading.Timer? timer;
+    private int ticking;
+    private bool disposed;
+
+    private List<int> NextPreview => nextQueue.Take(3).ToList();
+
+    protected override void OnInitialized() => Restart();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await RefocusAsync(focusTarget);
+    }
+
+    private void Restart()
+    {
+        StopTimer();
+        var preset = Preset(Level);
+        rows = preset.Rows;
+        cols = preset.Cols;
+        tickMs = preset.TickMs;
+        lineScore = preset.LineScore;
+
+        board = new int[rows, cols];
+        score = 0;
+        lines = 0;
+        level = 1;
+        started = false;
+        paused = false;
+        finished = false;
+        holdId = -1;
+        canHold = true;
+        groundedTicks = 0;
+        banner = string.Empty;
+        bag.Clear();
+        nextQueue.Clear();
+        Spawn();
+        MarkStart();
+    }
+
+    // ---- 7-bag 随机器：每 7 块洗一次，避免同块连出，手感更公平 ----
+    private void RefillBag()
+    {
+        var ids = Enumerable.Range(0, Shapes.Length).ToList();
+        for (var i = ids.Count - 1; i > 0; i--)
+        {
+            var j = random.Next(i + 1);
+            (ids[i], ids[j]) = (ids[j], ids[i]);
+        }
+        bag.AddRange(ids);
+    }
+
+    private int PullNext()
+    {
+        if (bag.Count == 0) RefillBag();
+        var id = bag[0];
+        bag.RemoveAt(0);
+        return id;
+    }
+
+    private void EnsureQueue()
+    {
+        while (nextQueue.Count < 4) nextQueue.Enqueue(PullNext());
+    }
+
+    private void Start()
+    {
+        if (finished || started) return;
+        started = true;
+        paused = false;
+        MarkStart();
+        StartTimer();
+    }
+
+    private void TogglePause()
+    {
+        if (finished || !started) return;
+        paused = !paused;
+        if (paused) StopTimer(); else StartTimer();
+    }
+
+    private void EnsureStarted()
+    {
+        if (finished) return;
+        if (!started) Start();
+    }
+
+    private void Move(int dx, int dy)
+    {
+        if (finished) return;
+        EnsureStarted();
+        if (paused) return;
+        if (TryMove(dx, dy))
+        {
+            groundedTicks = 0;
+            RecalcGhost();
+        }
+    }
+
+    private void Rotate()
+    {
+        if (finished) return;
+        EnsureStarted();
+        if (paused || pieceId == 1) return;   // O 块无需旋转
+
+        var rotated = current.Select(p => (X: -p.Y, Y: p.X)).ToArray();
+        // 基础踢墙：原位放不下时尝试左右微调
+        foreach (var kick in new[] { 0, -1, 1, -2, 2 })
+        {
+            if (!CanPlace(rotated, pieceX + kick, pieceY)) continue;
+            current = rotated;
+            pieceX += kick;
+            groundedTicks = 0;
+            RecalcGhost();
+            return;
+        }
+    }
+
+    private async Task SoftDropAsync()
+    {
+        if (finished) return;
+        EnsureStarted();
+        if (paused) return;
+
+        if (TryMove(0, 1))
+        {
+            score += 1;
+            groundedTicks = 0;
+        }
+        else
+        {
+            groundedTicks++;
+            if (groundedTicks >= LockTicks) await LockAndSpawnAsync();
+        }
+        RecalcGhost();
+    }
+
+    private async Task HardDropAsync()
+    {
+        if (finished) return;
+        EnsureStarted();
+        if (paused) return;
+
+        var dropped = 0;
+        while (TryMove(0, 1)) dropped++;
+        score += dropped * 2;
+        await LockAndSpawnAsync();
+    }
+
+    /// <summary>暂存当前块 / 换出已暂存的块，每次落地前只能用一次</summary>
+    private async Task HoldPiece()
+    {
+        if (finished || !started || paused || !canHold) return;
+        var stash = pieceId;
+
+        if (holdId == -1)
+        {
+            Spawn();
+        }
+        else
+        {
+            var swap = holdId;
+            pieceId = swap;
+            current = Shapes[swap].ToArray();
+            pieceX = cols / 2;
+            pieceY = 1;
+            groundedTicks = 0;
+            if (!CanPlace(current, pieceX, pieceY)) finished = true;
+            RecalcGhost();
+        }
+
+        holdId = stash;
+        canHold = false;
+        await CheckGameOverAsync();
+    }
+
+    private async Task HandleKey(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowLeft" or "a" or "A": Move(-1, 0); break;
+            case "ArrowRight" or "d" or "D": Move(1, 0); break;
+            case "ArrowUp" or "w" or "W": Rotate(); break;
+            case "ArrowDown" or "s" or "S": await SoftDropAsync(); break;
+            case " ": await HardDropAsync(); break;
+            case "c" or "C": await HoldPiece(); break;
+            case "p" or "P": TogglePause(); break;
+            case "r" or "R": Restart(); break;
+        }
+    }
+
+    private void StartTimer()
+    {
+        StopTimer();
+        var interval = Math.Max(80, tickMs - (level - 1) * 35);
+        timer = new System.Threading.Timer(OnTimerTick, null, interval, interval);
+    }
+
+    private void StopTimer()
+    {
+        timer?.Dispose();
+        timer = null;
+    }
+
+    private void OnTimerTick(object? state)
+    {
+        // 上一次 tick 还没渲染完就跳过，避免 WASM 单线程下回调堆积
+        if (disposed || Interlocked.Exchange(ref ticking, 1) == 1) return;
+
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await StepAsync();
+                // Timer 回调不是 Blazor 事件，必须显式刷新，否则方块只在点击/按键时才跳一下
+                if (!disposed) StateHasChanged();
+            }
+            finally { Interlocked.Exchange(ref ticking, 0); }
+        });
+    }
+
+    private async Task StepAsync()
+    {
+        if (!started || paused || finished) return;
+
+        if (TryMove(0, 1))
+        {
+            groundedTicks = 0;
+        }
+        else
+        {
+            // lock-delay：落地后先给几帧微调窗口，超过才真正锁定
+            groundedTicks++;
+            if (groundedTicks >= LockTicks)
+            {
+                await LockAndSpawnAsync();
+                return;
+            }
+        }
+        RecalcGhost();
+    }
+
+    private async Task LockAndSpawnAsync()
+    {
+        foreach (var (x, y) in current)
+        {
+            var by = pieceY + y;
+            var bx = pieceX + x;
+            if (by >= 0 && by < rows && bx >= 0 && bx < cols) board[by, bx] = pieceId + 1;
+        }
+
+        ClearLines();
+        Spawn();
+        await CheckGameOverAsync();
+    }
+
+    private async Task CheckGameOverAsync()
+    {
+        if (!finished) return;
+        StopTimer();
+        await ReportAsync(score, GameResults.Lose, $"消除 {lines} 行，等级 {level}");
+    }
+
+    private void Spawn()
+    {
+        EnsureQueue();
+        pieceId = nextQueue.Dequeue();
+        EnsureQueue();
+        current = Shapes[pieceId].ToArray();
+        pieceX = cols / 2;
+        pieceY = 1;
+        groundedTicks = 0;
+        canHold = true;
+        RecalcGhost();
+        if (!CanPlace(current, pieceX, pieceY)) finished = true;
+    }
+
+    private void RecalcGhost()
+    {
+        if (finished) { ghostOffset = 0; return; }
+        var dy = 0;
+        while (CanPlace(current, pieceX, pieceY + dy + 1)) dy++;
+        ghostOffset = dy;
+    }
+
+    private bool TryMove(int dx, int dy)
+    {
+        if (!CanPlace(current, pieceX + dx, pieceY + dy)) return false;
+        pieceX += dx;
+        pieceY += dy;
+        return true;
+    }
+
+    private bool CanPlace((int X, int Y)[] shape, int px, int py)
+    {
+        foreach (var (x, y) in shape)
+        {
+            var bx = px + x;
+            var by = py + y;
+            if (bx < 0 || bx >= cols || by >= rows) return false;
+            if (by >= 0 && board[by, bx] != 0) return false;
+        }
+        return true;
+    }
+
+    private void ClearLines()
+    {
+        var cleared = 0;
+        for (var r = rows - 1; r >= 0; r--)
+        {
+            var full = true;
+            for (var c = 0; c < cols; c++)
+            {
+                if (board[r, c] == 0) { full = false; break; }
+            }
+            if (!full) continue;
+
+            cleared++;
+            for (var rr = r; rr > 0; rr--)
+                for (var c = 0; c < cols; c++)
+                    board[rr, c] = board[rr - 1, c];
+
+            for (var c = 0; c < cols; c++) board[0, c] = 0;
+            r++; // 同一行被上方内容填充后需要重新检查
+        }
+
+        if (cleared == 0) return;
+
+        lines += cleared;
+        score += cleared * cleared * lineScore;
+        ShowBanner(cleared == 4 ? "🔥 TETRIS！四连消除" : $"消除 {cleared} 行");
+
+        var newLevel = lines / 10 + 1;
+        if (newLevel != level)
+        {
+            level = newLevel;
+            ShowBanner($"⬆ 升级到 Lv.{level}");
+            if (started && !finished && !paused) StartTimer();
+        }
+    }
+
+    private string CellClass(int r, int c)
+    {
+        if (board[r, c] != 0) return $"mg-tt-p{board[r, c]}";
+
+        if (!finished)
+        {
+            foreach (var (x, y) in current)
+            {
+                if (pieceY + y == r && pieceX + x == c) return $"mg-tt-p{pieceId + 1}";
+            }
+
+            // 幽灵落点：当前块若不加速会停在哪
+            if (ghostOffset > 0)
+            {
+                foreach (var (x, y) in current)
+                {
+                    if (pieceY + ghostOffset + y == r && pieceX + x == c) return "mg-tt-ghost";
+                }
+            }
+        }
+
+        return "mg-tt-empty";
+    }
+
+    private static string MiniCellClass(int piece, int r, int c)
+    {
+        if (piece < 0 || piece >= Shapes.Length) return string.Empty;
+        foreach (var (x, y) in Shapes[piece])
+        {
+            if (y + 1 == r && x + 1 == c) return $"mg-tt-p{piece + 1}";
+        }
+        return string.Empty;
+    }
+
+    private void ShowBanner(string text)
+    {
+        banner = text;
+        var gen = ++bannerGen;
+        _ = InvokeAsync(async () =>
+        {
+            await Task.Delay(1100);
+            if (disposed || gen != bannerGen) return;
+            banner = string.Empty;
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        StopTimer();
+        GC.SuppressFinalize(this);
+    }
+}

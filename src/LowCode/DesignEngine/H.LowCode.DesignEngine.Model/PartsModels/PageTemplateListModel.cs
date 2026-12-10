@@ -1,7 +1,6 @@
-using System;
-using System.Text.Json.Serialization;
 using H.LowCode.MetaSchema;
 using H.LowCode.MetaSchema.DesignEngine;
+using System.Text.Json.Serialization;
 
 namespace H.LowCode.DesignEngine.Model;
 
@@ -22,5 +21,5 @@ public class PageTemplateListModel
     [JsonPropertyName("pub")]
     public int PublishStatus { get; set; }
 
-    public DateTime ModifiedTime { get; set; }
+    public DateTime? ModifiedTime { get; set; }
 }

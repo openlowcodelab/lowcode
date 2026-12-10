@@ -1,0 +1,1098 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+@inject IJSRuntime JS
+
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKeyDown" @onkeyup="HandleKeyUp" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@_wave/@_conf.Waves</span><span class="mg-stat-label">保卫波次</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_kills</span><span class="mg-stat-label">击毁辆数</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_lives</span><span class="mg-stat-label">剩余生命</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_score</span><span class="mg-stat-label">得分</span></div>
+            </div>
+
+            <div class="mg-controls">
+                @if (_status == "ready")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Start">进入战斗</button>
+                }
+                else if (_status == "running")
+                {
+                    <button class="h-btn" @onclick="TogglePause">暂停</button>
+                }
+                else if (_status == "paused")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="TogglePause">继续</button>
+                }
+                <button class="h-btn" @onclick="Restart">重新开始</button>
+                <button class="h-btn @(_autoFire ? "h-btn-primary" : "")" aria-pressed="@(_autoFire ? "true" : "false")"
+                        title="开启后按冷却自动开炮，无需按住空格 / J（F 键切换，记住上次选择）"
+                        @onclick="ToggleAutoFire">🔥 自动开炮 @(_autoFire ? "开" : "关")</button>
+            </div>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-tank">
+                <div class="mg-tank-hud">
+                    <span class="mg-tank-hud-text">第 @_wave / @_conf.Waves 波</span>
+                    <span class="mg-tank-badges">
+                        <span class="mg-tank-badge kill">💥 击毁 @_kills</span>
+                        <span class="mg-tank-badge life">❤️ 生命 @_lives</span>
+                        <span class="mg-tank-badge score">⭐ @_score</span>
+                        @if (_status == "running" && _intermissionLeft > 0)
+                        {
+                            <span class="mg-tank-badge wave">第 @_wave 波来袭</span>
+                        }
+                    </span>
+                </div>
+
+                <div class="mg-tank-scene">
+                    <svg viewBox="0 0 520 440" class="mg-tank-svg" preserveAspectRatio="xMidYMid meet"
+                         aria-label="坦克大战：保卫老鹰基地，摧毁每波来袭的全部敌方坦克">
+                        <defs>
+                            <pattern id="tankField" width="40" height="40" patternUnits="userSpaceOnUse">
+                                <rect width="40" height="40" fill="#0e1524" />
+                                <path d="M0 0 H40 M0 0 V40" stroke="#182238" stroke-width="1" />
+                            </pattern>
+                            <pattern id="tankBrick" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <rect width="20" height="20" fill="#a6482f" />
+                                <path d="M0 0 H20 M0 10 H20 M10 0 V10 M0 10 V20" stroke="#6d2a18" stroke-width="2" />
+                            </pattern>
+                            <pattern id="tankSteel" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <rect width="20" height="20" fill="#8b93a5" />
+                                <rect x="2" y="2" width="16" height="16" fill="none" stroke="#5b6272" stroke-width="2" />
+                                <rect x="6" y="6" width="8" height="8" fill="#b7bfce" />
+                            </pattern>
+                            <pattern id="tankWater" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <rect width="20" height="20" fill="#1d5fa8" />
+                                <path d="M0 6 Q5 2 10 6 T20 6 M0 15 Q5 11 10 15 T20 15" fill="none" stroke="#5fb1ee" stroke-width="2" opacity=".8" />
+                            </pattern>
+                            <pattern id="tankGrass" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <rect width="20" height="20" fill="#1f7a33" />
+                                <path d="M4 16 V8 M10 16 V6 M16 16 V9" stroke="#57bb57" stroke-width="2" />
+                            </pattern>
+                        </defs>
+
+                        <rect x="0" y="0" width="520" height="440" fill="url(#tankField)" />
+
+                        @* 砖 / 钢 / 水：每个非空格一个矩形，图案填充省节点 *@
+                        @for (var r = 0; r < Rows; r++)
+                        {
+                            var row = r;
+                            for (var c = 0; c < Cols; c++)
+                            {
+                                var t = _map[row * Cols + c];
+                                if (t == TerrainBrick)
+                                {
+                                    <rect x="@(c * Cell)" y="@(row * Cell)" width="@Cell" height="@Cell" fill="url(#tankBrick)" />
+                                }
+                                else if (t == TerrainSteel)
+                                {
+                                    <rect x="@(c * Cell)" y="@(row * Cell)" width="@Cell" height="@Cell" fill="url(#tankSteel)" />
+                                }
+                                else if (t == TerrainWater)
+                                {
+                                    <rect x="@(c * Cell)" y="@(row * Cell)" width="@Cell" height="@Cell" fill="url(#tankWater)" />
+                                }
+                            }
+                        }
+
+                        @* 老鹰基地：被打中即失败，被毁后画成废墟 *@
+                        <g transform="@($"translate({BaseCol * Cell + Cell / 2.0},{BaseRow * Cell + Cell / 2.0})")">
+                            @if (!_baseLost)
+                            {
+                                <rect x="-17" y="-17" width="34" height="34" rx="4" fill="#d9a441" stroke="#7c5a17" stroke-width="2" />
+                                <path d="M0 -9 L12 1 L0 10 L-12 1 Z" fill="#8c4a24" />
+                                <circle cx="0" cy="-1" r="3" fill="#3c2410" />
+                            }
+                            else
+                            {
+                                <rect x="-17" y="-17" width="34" height="34" rx="4" fill="#4a5163" stroke="#2a2f3d" stroke-width="2" />
+                                <path d="M-11 11 L-3 -7 L4 3 L11 -9" stroke="#c9ccd6" stroke-width="3" fill="none" />
+                            }
+                        </g>
+
+                        @* 坦克与炮弹 *@
+                        @if (ShowTank)
+                        {
+                            <g class="mg-tank-tank @TankClass(_player)"
+                               transform="@($"translate({_player.X:0.#},{_player.Y:0.#}) rotate({_player.Dir * 90})")">
+                                <rect x="-16" y="-15" width="6" height="30" rx="2" fill="#3f424d" />
+                                <rect x="10" y="-15" width="6" height="30" rx="2" fill="#3f424d" />
+                                <rect x="-10" y="-12" width="20" height="24" rx="4" fill="#e2b53c" stroke="#96700f" stroke-width="2" />
+                                <rect x="-3" y="-20" width="6" height="14" rx="2" fill="#f3d98a" stroke="#96700f" stroke-width="1" />
+                            </g>
+                        }
+
+                        @foreach (var e in _enemies)
+                        {
+                            <g class="mg-tank-tank"
+                               transform="@($"translate({e.X:0.#},{e.Y:0.#}) rotate({e.Dir * 90})")">
+                                <rect x="-16" y="-15" width="6" height="30" rx="2" fill="#333846" />
+                                <rect x="10" y="-15" width="6" height="30" rx="2" fill="#333846" />
+                                @if (e.Heavy)
+                                {
+                                    <rect x="-11" y="-13" width="22" height="26" rx="4" fill="#9198f0" stroke="#4c55ae" stroke-width="2" />
+                                }
+                                else
+                                {
+                                    <rect x="-10" y="-12" width="20" height="24" rx="4" fill="#cdd5e2" stroke="#7c8798" stroke-width="2" />
+                                }
+                                <rect x="-3" y="-20" width="6" height="14" rx="2" fill="#e6ebf3" stroke="#7c8798" stroke-width="1" />
+                            </g>
+                        }
+
+                        @foreach (var s in _shots)
+                        {
+                            <circle cx="@($"{s.X:0.#}")" cy="@($"{s.Y:0.#}")" r="@ShotHalf"
+                                    fill="@(s.FromPlayer ? "#ffe9a3" : "#ff9d6b")" />
+                        }
+
+                        @* 草地盖在坦克上方，实现经典“藏车”效果 *@
+                        @for (var r = 0; r < Rows; r++)
+                        {
+                            var row = r;
+                            for (var c = 0; c < Cols; c++)
+                            {
+                                if (_map[row * Cols + c] == TerrainGrass)
+                                {
+                                    <rect x="@(c * Cell)" y="@(row * Cell)" width="@Cell" height="@Cell" fill="url(#tankGrass)" opacity=".92" />
+                                }
+                            }
+                        }
+
+                        @foreach (var b in _booms)
+                        {
+                            <circle cx="@b.X" cy="@b.Y" r="@(6 + (1 - b.T / b.Max) * 17)" fill="#ff8a3d" opacity="@($"{b.T / b.Max:0.##}")" />
+                            <circle cx="@b.X" cy="@b.Y" r="@(3 + (1 - b.T / b.Max) * 9)" fill="#ffe27a" opacity="@($"{b.T / b.Max:0.##}")" />
+                        }
+                    </svg>
+
+                    @if (_status == "ready")
+                    {
+                        <div class="mg-tank-overlay">
+                            <div class="mg-tank-dialog">
+                                <span class="mg-tank-kicker">TANK BATTLE · @_conf.Waves 波防守</span>
+                                <h3>🛡️ 保卫基地</h3>
+                                <p>↑↓←→ 或 WASD 驾驶坦克，空格 / J 开炮；嫌按住累就点上方「自动开炮」或按 F，之后按冷却自动射击。砖墙可以打碎，钢墙打不烂；水面坦克过不去、炮弹能飞过；草地能把车藏起来。守住底部的老鹰基地，清空每波的全部敌方坦克。P 暂停，R 重开。</p>
+                                <button class="h-btn h-btn-primary" @onclick="Start">进入战斗</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "paused")
+                    {
+                        <div class="mg-tank-overlay">
+                            <div class="mg-tank-dialog">
+                                <span class="mg-tank-kicker">PAUSED</span>
+                                <h3>已暂停</h3>
+                                <p>按 P 或点击按钮继续防守。</p>
+                                <button class="h-btn h-btn-primary" @onclick="TogglePause">继续</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "over")
+                    {
+                        <div class="mg-tank-overlay">
+                            <div class="mg-tank-dialog">
+                                <span class="mg-tank-kicker">@(_won ? "VICTORY" : _baseLost ? "BASE DESTROYED" : "GAME OVER")</span>
+                                <h3>@(_won ? "🎖️ 全部波次通关！" : _baseLost ? "🚩 基地被炸" : "💥 坦克全部战损")</h3>
+                                <p>@FinishSummary()</p>
+                                <button class="h-btn h-btn-primary" @onclick="Restart">再来一局</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mg-tank-touch">
+                    <div class="mg-tank-pad">
+                        <button type="button" class="up" aria-label="向上行驶"
+                                @onpointerdown="@(() => HoldDir(0, true))" @onpointerup="@(() => HoldDir(0, false))"
+                                @onpointerleave="@(() => HoldDir(0, false))" @onpointercancel="@(() => HoldDir(0, false))">▲</button>
+                        <button type="button" class="left" aria-label="向左行驶"
+                                @onpointerdown="@(() => HoldDir(3, true))" @onpointerup="@(() => HoldDir(3, false))"
+                                @onpointerleave="@(() => HoldDir(3, false))" @onpointercancel="@(() => HoldDir(3, false))">◀</button>
+                        <button type="button" class="right" aria-label="向右行驶"
+                                @onpointerdown="@(() => HoldDir(1, true))" @onpointerup="@(() => HoldDir(1, false))"
+                                @onpointerleave="@(() => HoldDir(1, false))" @onpointercancel="@(() => HoldDir(1, false))">▶</button>
+                        <button type="button" class="down" aria-label="向下行驶"
+                                @onpointerdown="@(() => HoldDir(2, true))" @onpointerup="@(() => HoldDir(2, false))"
+                                @onpointerleave="@(() => HoldDir(2, false))" @onpointercancel="@(() => HoldDir(2, false))">▼</button>
+                    </div>
+                    <button type="button" class="fire" aria-label="开炮"
+                            @onpointerdown="@(() => HoldFire(true))" @onpointerup="@(() => HoldFire(false))"
+                            @onpointerleave="@(() => HoldFire(false))" @onpointercancel="@(() => HoldFire(false))">💣 开炮</button>
+                </div>
+            </div>
+
+            @if (_message is not null && _status == "running")
+            {
+                <div class="mg-notice mg-notice-info">@_message</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Lives, int EnemiesPerWave, int Waves, double EnemySpeed, int EnemyFireMs, int Par);
+
+    /// <summary>波次更多、同屏敌人更密、开火更勤更快即更难；Par 是本难度「一局好局」的归一化参照分</summary>
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(5, 3, 3, 52, 2100, 4800),
+        GameDifficulty.Hard => new(3, 5, 5, 86, 1050, 10500),
+        _ => new(4, 4, 4, 68, 1500, 7500)
+    };
+
+    private sealed class Tank
+    {
+        public double X;
+        public double Y;
+        public double Speed;
+        public int Dir;
+        public int Hp = 1;
+        public bool Heavy;
+        public bool Enemy;
+        public bool Dead;
+        public double FireLeft;
+        public double TurnLeft;
+    }
+
+    private sealed class Shot
+    {
+        public double X;
+        public double Y;
+        public double VX;
+        public double VY;
+        public bool FromPlayer;
+        public bool Dead;
+    }
+
+    private sealed class Boom
+    {
+        public double X;
+        public double Y;
+        public double T;
+        public double Max;
+    }
+
+    private const int Cols = 13, Rows = 11, Cell = 40;
+    private const int BaseCol = 6, BaseRow = 10;
+    private const byte TerrainEmpty = 0, TerrainBrick = 1, TerrainSteel = 2, TerrainWater = 3, TerrainGrass = 4;
+    private const double TankHalf = 16;
+    private const double ShotHalf = 4;
+    private const double PlayerSpeed = 112;
+    private const double PlayerShotSpeed = 310;
+    private const double EnemyShotSpeed = 245;
+    private const double TickSeconds = 0.033;
+    private const double PlayerFireCooldown = 0.26;
+    private const string AutoFireKey = "miniGameTankAutoFire";
+    private const double PlayerSpawnX = 3 * Cell + Cell / 2.0;
+    private const double PlayerSpawnY = (Rows - 1) * Cell + Cell / 2.0;
+    private static readonly int[] SpawnCols = [0, 6, 12];
+    private static readonly double[] DirX = [0, 1, 0, -1];
+    private static readonly double[] DirY = [-1, 0, 1, 0];
+
+    private readonly Random _random = new();
+    private readonly List<Tank> _enemies = [];
+    private readonly List<Shot> _shots = [];
+    private readonly List<Boom> _booms = [];
+    private readonly List<int> _heldDirs = [];
+    private ElementReference focusTarget;
+    private System.Threading.Timer? _timer;
+    private GamePreset _conf = Preset(GameDifficulty.Normal);
+    private Tank _player = new() { X = PlayerSpawnX, Y = PlayerSpawnY, Dir = 0 };
+    private byte[] _map = new byte[Cols * Rows];
+
+    private int _ticking;
+    private bool _disposed;
+    private bool _won;
+    private bool _baseLost;
+    private bool _playerAlive = true;
+    private bool _firing;
+    private bool _autoFire;
+    private int _moveDir = -1;
+    private string _status = "ready";
+    private string? _message;
+
+    private int _lives;
+    private int _score;
+    private int _kills;
+    private int _wave;
+    private int _waveTotal;
+    private int _spawnedInWave;
+    private double _spawnLeft;
+    private double _intermissionLeft;
+    private double _invulnLeft;
+    private double _respawnLeft;
+    private double _fireLeft;
+    private DateTime _lastTick = DateTime.Now;
+
+    /// <summary>就绪页先藏起坦克，开局才登场</summary>
+    private bool ShowTank => _status != "ready";
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+
+    protected override void OnInitialized() => Reset();
+
+    /// <summary>自动开炮是玩家偏好而非局内状态，重开和换难度都要保留</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", AutoFireKey);
+            if (saved != "1" || _disposed) return;
+            _autoFire = true;
+            StateHasChanged();
+        }
+        catch (Exception)
+        {
+            // 服务端预渲染阶段没有 JS 运行时，保持默认关闭
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        StopTimer();
+        GC.SuppressFinalize(this);
+    }
+
+    // ---- 生命周期 ----
+
+    private void Reset()
+    {
+        StopTimer();
+        _conf = Preset(Level);
+        BuildMap();
+        _enemies.Clear();
+        _shots.Clear();
+        _booms.Clear();
+        _heldDirs.Clear();
+        _moveDir = -1;
+        _firing = false;
+        _player.X = PlayerSpawnX;
+        _player.Y = PlayerSpawnY;
+        _player.Dir = 0;
+        _lives = _conf.Lives;
+        _score = 0;
+        _kills = 0;
+        _wave = 1;
+        _waveTotal = EnemiesOfWave(1);
+        _spawnedInWave = 0;
+        _spawnLeft = 1.0;
+        _intermissionLeft = 1.4;
+        _invulnLeft = 1.5;
+        _respawnLeft = 0;
+        _fireLeft = 0;
+        _playerAlive = true;
+        _won = false;
+        _baseLost = false;
+        _message = null;
+        _status = "ready";
+        MarkStart();
+    }
+
+    private void Restart()
+    {
+        Reset();
+        _ = RefocusAsync(focusTarget);
+    }
+
+    private void Start()
+    {
+        if (_status != "ready") return;
+        _status = "running";
+        _lastTick = DateTime.Now;
+        MarkStart();
+        StartTimer();
+    }
+
+    private void TogglePause()
+    {
+        if (_status == "running") { _status = "paused"; StopTimer(); }
+        else if (_status == "paused") { _status = "running"; _lastTick = DateTime.Now; StartTimer(); }
+    }
+
+    private void StartTimer()
+    {
+        StopTimer();
+        _timer = new System.Threading.Timer(OnTick, null, (int)(TickSeconds * 1000), (int)(TickSeconds * 1000));
+    }
+
+    private void StopTimer()
+    {
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void OnTick(object? state)
+    {
+        // 上一帧还没渲染完就跳过，避免 WASM 单线程下回调堆积
+        if (_disposed || Interlocked.Exchange(ref _ticking, 1) == 1) return;
+
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                Step();
+                if (!_disposed) StateHasChanged();
+            }
+            finally { Interlocked.Exchange(ref _ticking, 0); }
+        });
+    }
+
+    private void Step()
+    {
+        if (_status != "running") return;
+
+        // 用真实经过时间推进，但拆成固定小步长，避免卡顿一帧把炮弹瞬移穿墙
+        var now = DateTime.Now;
+        var left = Math.Clamp((now - _lastTick).TotalSeconds, 0, 0.25);
+        _lastTick = now;
+        while (left > 0.0001 && _status == "running")
+        {
+            var dt = Math.Min(left, 0.035);
+            Sim(dt);
+            left -= dt;
+        }
+    }
+
+    // ---- 地图 ----
+
+    private int EnemiesOfWave(int wave) => _conf.EnemiesPerWave * 2 + 4;
+
+    private void BuildMap()
+    {
+        _map = new byte[Cols * Rows];
+
+        // 砖墙群：随机 1~3 x 1~3 的矩形块
+        for (var i = 0; i < 18; i++)
+        {
+            var w = _random.Next(1, 4);
+            var h = _random.Next(1, 4);
+            var c0 = _random.Next(0, Cols - w + 1);
+            var r0 = _random.Next(1, Rows - h);
+            for (var r = r0; r < r0 + h; r++)
+            {
+                for (var c = c0; c < c0 + w; c++)
+                {
+                    if (!Reserved(c, r)) _map[r * Cols + c] = TerrainBrick;
+                }
+            }
+        }
+        // 钢墙散点
+        for (var i = 0; i < 9; i++)
+        {
+            var c = _random.Next(0, Cols);
+            var r = _random.Next(2, Rows - 1);
+            if (!Reserved(c, r)) _map[r * Cols + c] = TerrainSteel;
+        }
+        // 水塘：挡坦克、不挡炮弹
+        for (var i = 0; i < 2; i++)
+        {
+            var w = _random.Next(2, 4);
+            var h = _random.Next(1, 3);
+            var c0 = _random.Next(1, Cols - w - 1);
+            var r0 = _random.Next(4, Rows - 3);
+            for (var r = r0; r < r0 + h; r++)
+            {
+                for (var c = c0; c < c0 + w; c++)
+                {
+                    if (_map[r * Cols + c] == TerrainEmpty && !Reserved(c, r)) _map[r * Cols + c] = TerrainWater;
+                }
+            }
+        }
+        // 草丛：盖在坦克上方
+        for (var i = 0; i < 3; i++)
+        {
+            var w = _random.Next(2, 4);
+            var h = _random.Next(1, 3);
+            var c0 = _random.Next(0, Cols - w);
+            var r0 = _random.Next(5, Rows - 2);
+            for (var r = r0; r < r0 + h; r++)
+            {
+                for (var c = c0; c < c0 + w; c++)
+                {
+                    if (_map[r * Cols + c] == TerrainEmpty && !Reserved(c, r)) _map[r * Cols + c] = TerrainGrass;
+                }
+            }
+        }
+
+        // 保底通路：左右边列、中路直插基地前方、底行横向机动道
+        for (var r = 0; r < Rows; r++)
+        {
+            _map[r * Cols] = TerrainEmpty;
+            _map[r * Cols + Cols - 1] = TerrainEmpty;
+        }
+        for (var r = 0; r <= BaseRow - 1; r++) _map[r * Cols + BaseCol] = TerrainEmpty;
+        for (var c = 0; c < Cols; c++)
+        {
+            if (c != BaseCol) _map[(Rows - 1) * Cols + c] = TerrainEmpty;
+            if (c != BaseCol && c != BaseCol - 1 && c != BaseCol + 1) _map[(Rows - 2) * Cols + c] = TerrainEmpty;
+        }
+        // 基地围栏：最后铺，保证环绕砖墙不被通路清理冲掉
+        _map[(BaseRow - 1) * Cols + BaseCol - 1] = TerrainBrick;
+        _map[(BaseRow - 1) * Cols + BaseCol] = TerrainBrick;
+        _map[(BaseRow - 1) * Cols + BaseCol + 1] = TerrainBrick;
+        _map[BaseRow * Cols + BaseCol - 1] = TerrainBrick;
+        _map[BaseRow * Cols + BaseCol + 1] = TerrainBrick;
+    }
+
+    /// <summary>这些格子在装饰阶段保持空旷：出生带、保底走廊、基地前厅、玩家出发点</summary>
+    private static bool Reserved(int c, int r)
+    {
+        if (r == 0) return true;
+        if (c == 0 || c == Cols - 1 || c == BaseCol) return true;
+        if (r >= Rows - 2) return true;
+        if (r >= BaseRow - 3 && c >= BaseCol - 4 && c <= BaseCol + 4) return true;
+        if (c == 3 || c == 4) return true;
+        return false;
+    }
+
+    // ---- 几何与碰撞 ----
+
+    private bool SolidForTank(int c, int r)
+    {
+        if (c < 0 || r < 0 || c >= Cols || r >= Rows) return true;
+        if (c == BaseCol && r == BaseRow) return true;
+        var t = _map[r * Cols + c];
+        return t is TerrainBrick or TerrainSteel or TerrainWater;
+    }
+
+    /// <summary>中心 (x,y)、半边长 half 的方形车体是否整格可行（不出界、不压砖钢水）</summary>
+    private bool FreeBox(double x, double y, double half)
+    {
+        var c0 = (int)Math.Floor((x - half) / Cell);
+        var c1 = (int)Math.Floor((x + half - 0.001) / Cell);
+        var r0 = (int)Math.Floor((y - half) / Cell);
+        var r1 = (int)Math.Floor((y + half - 0.001) / Cell);
+        for (var r = r0; r <= r1; r++)
+        {
+            for (var c = c0; c <= c1; c++)
+            {
+                if (SolidForTank(c, r)) return false;
+            }
+        }
+        return true;
+    }
+
+    private bool BlockedByTank(Tank self, double x, double y)
+    {
+        // 玩家自己的车位不算障碍，否则每帧的小步位移都会「撞到自己」而原地不动
+        if (!self.Enemy && _playerAlive && !ReferenceEquals(self, _player) && Overlaps(x, y, _player)) return true;
+        for (var i = 0; i < _enemies.Count; i++)
+        {
+            var e = _enemies[i];
+            if (!ReferenceEquals(e, self) && !e.Dead && Overlaps(x, y, e)) return true;
+        }
+        return false;
+    }
+
+    private static bool Overlaps(double x, double y, Tank t)
+        => Math.Abs(x - t.X) < TankHalf * 2 - 2 && Math.Abs(y - t.Y) < TankHalf * 2 - 2;
+
+    /// <summary>转向时把垂直坐标吸附到最近车道中心（原作手感）；吸不进去就保留位置贴墙磨</summary>
+    private void TurnTo(Tank t, int dir)
+    {
+        if (t.Dir == dir) return;
+        t.Dir = dir;
+        if ((dir & 1) == 1)
+        {
+            var lane = (int)Math.Round((t.Y - Cell / 2.0) / Cell);
+            if (lane < 0) lane = 0;
+            var ny = lane * Cell + Cell / 2.0;
+            if (FreeBox(t.X, ny, TankHalf)) t.Y = ny;
+        }
+        else
+        {
+            var lane = (int)Math.Round((t.X - Cell / 2.0) / Cell);
+            if (lane < 0) lane = 0;
+            var nx = lane * Cell + Cell / 2.0;
+            if (FreeBox(nx, t.Y, TankHalf)) t.X = nx;
+        }
+    }
+
+    private bool Advance(Tank t, double speed, double dt)
+    {
+        var nx = t.X + DirX[t.Dir] * speed * dt;
+        var ny = t.Y + DirY[t.Dir] * speed * dt;
+        if (!FreeBox(nx, ny, TankHalf)) return false;
+        if (BlockedByTank(t, nx, ny)) return false;
+        t.X = nx;
+        t.Y = ny;
+        return true;
+    }
+
+    /// <summary>轴线对齐且砖 / 钢 / 基地不挡视线才算「瞄准完成」（水面与草地不挡炮弹）</summary>
+    private bool LineClear(double x1, double y1, double x2, double y2)
+    {
+        var c1 = (int)(x1 / Cell);
+        var r1 = (int)(y1 / Cell);
+        var c2 = (int)(x2 / Cell);
+        var r2 = (int)(y2 / Cell);
+        if (c1 == c2)
+        {
+            for (var r = Math.Min(r1, r2) + 1; r < Math.Max(r1, r2); r++)
+            {
+                if (BlocksShot(c1, r)) return false;
+            }
+            return true;
+        }
+        if (r1 == r2)
+        {
+            for (var c = Math.Min(c1, c2) + 1; c < Math.Max(c1, c2); c++)
+            {
+                if (BlocksShot(c, r1)) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private bool BlocksShot(int c, int r)
+    {
+        if (c < 0 || r < 0 || c >= Cols || r >= Rows) return true;
+        if (c == BaseCol && r == BaseRow) return !_baseLost;
+        var t = _map[r * Cols + c];
+        return t is TerrainBrick or TerrainSteel;
+    }
+
+    private static bool SameLane(double x1, double y1, double x2, double y2)
+        => Math.Abs(x1 - x2) <= 13 || Math.Abs(y1 - y2) <= 13;
+
+    private static int FaceDir(Tank t, double tx, double ty)
+        => Math.Abs(ty - t.Y) > Math.Abs(tx - t.X) ? (ty > t.Y ? 2 : 0) : (tx > t.X ? 1 : 3);
+
+    // ---- 模拟主循环 ----
+
+    private void Sim(double dt)
+    {
+        if (_status != "running") return;
+
+        SimPlayer(dt);
+        if (_status != "running") return;
+
+        for (var i = 0; i < _enemies.Count; i++) SimEnemy(_enemies[i], dt);
+
+        SimShots(dt);
+        if (_status != "running") return;
+
+        for (var i = _booms.Count - 1; i >= 0; i--)
+        {
+            var b = _booms[i];
+            b.T -= dt;
+            if (b.T <= 0) _booms.RemoveAt(i);
+        }
+
+        StepSpawns(dt);
+        CheckWaveCleared();
+    }
+
+    private void SimPlayer(double dt)
+    {
+        _fireLeft -= dt;
+        if (!_playerAlive)
+        {
+            _respawnLeft -= dt;
+            if (_respawnLeft <= 0 && _lives > 0 && _status == "running")
+            {
+                _player.X = PlayerSpawnX;
+                _player.Y = PlayerSpawnY;
+                _player.Dir = 0;
+                _playerAlive = true;
+                _invulnLeft = 1.8;
+            }
+            return;
+        }
+
+        if (_invulnLeft > 0) _invulnLeft = Math.Max(0, _invulnLeft - dt);
+        if (_moveDir >= 0)
+        {
+            TurnTo(_player, _moveDir);
+            Advance(_player, PlayerSpeed, dt);
+        }
+
+        if ((_firing || _autoFire) && _fireLeft <= 0)
+        {
+            var active = 0;
+            for (var i = 0; i < _shots.Count; i++)
+            {
+                if (_shots[i].FromPlayer && !_shots[i].Dead) active++;
+            }
+            if (active < 2)
+            {
+                FireShot(_player, true);
+                _fireLeft = PlayerFireCooldown;
+            }
+        }
+    }
+
+    private void SimEnemy(Tank e, double dt)
+    {
+        e.FireLeft -= dt;
+        e.TurnLeft -= dt;
+        if (e.FireLeft <= 0) TryEnemyAim(e);
+        if (!Advance(e, e.Speed, dt) || e.TurnLeft <= 0)
+        {
+            PickEnemyDir(e);
+            e.TurnLeft = 1.0 + _random.NextDouble() * 1.4;
+        }
+    }
+
+    private void SimShots(double dt)
+    {
+        for (var i = 0; i < _shots.Count; i++)
+        {
+            var s = _shots[i];
+            if (s.Dead) continue;
+            s.X += s.VX * dt;
+            s.Y += s.VY * dt;
+
+            if (s.X < ShotHalf || s.X > Cols * Cell - ShotHalf || s.Y < ShotHalf || s.Y > Rows * Cell - ShotHalf)
+            {
+                s.Dead = true;
+                continue;
+            }
+
+            var c = (int)(s.X / Cell);
+            var r = (int)(s.Y / Cell);
+            if (c == BaseCol && r == BaseRow)
+            {
+                s.Dead = true;
+                BoomAt(s.X, s.Y, 0.7);
+                _baseLost = true;
+                _ = FinishAsync(false, "基地被摧毁");
+                return;
+            }
+            var t = _map[r * Cols + c];
+            if (t == TerrainBrick)
+            {
+                _map[r * Cols + c] = TerrainEmpty;
+                s.Dead = true;
+                BoomAt(s.X, s.Y, 0.3);
+                if (s.FromPlayer) _score += 5;
+                continue;
+            }
+            if (t == TerrainSteel)
+            {
+                s.Dead = true;
+                BoomAt(s.X, s.Y, 0.18);
+                continue;
+            }
+
+            if (s.FromPlayer)
+            {
+                for (var k = 0; k < _enemies.Count; k++)
+                {
+                    var e = _enemies[k];
+                    if (Math.Abs(s.X - e.X) < TankHalf + ShotHalf && Math.Abs(s.Y - e.Y) < TankHalf + ShotHalf)
+                    {
+                        s.Dead = true;
+                        e.Hp--;
+                        if (e.Hp <= 0)
+                        {
+                            e.Dead = true;
+                            _kills++;
+                            _score += e.Heavy ? 200 : 100;
+                            BoomAt(e.X, e.Y, 0.5);
+                        }
+                        else
+                        {
+                            BoomAt(s.X, s.Y, 0.22);
+                        }
+                        break;
+                    }
+                }
+            }
+            else if (_playerAlive && Math.Abs(s.X - _player.X) < TankHalf + ShotHalf && Math.Abs(s.Y - _player.Y) < TankHalf + ShotHalf)
+            {
+                s.Dead = true;
+                if (_invulnLeft <= 0) HitPlayer();
+            }
+        }
+
+        // 敌我炮弹对撞互相湮灭
+        for (var a = 0; a < _shots.Count; a++)
+        {
+            for (var b = a + 1; b < _shots.Count; b++)
+            {
+                var sa = _shots[a];
+                var sb = _shots[b];
+                if (sa.Dead || sb.Dead || sa.FromPlayer == sb.FromPlayer) continue;
+                if (Math.Abs(sa.X - sb.X) < ShotHalf * 2 + 2 && Math.Abs(sa.Y - sb.Y) < ShotHalf * 2 + 2)
+                {
+                    sa.Dead = true;
+                    sb.Dead = true;
+                    BoomAt((sa.X + sb.X) / 2, (sa.Y + sb.Y) / 2, 0.25);
+                    break;
+                }
+            }
+        }
+
+        for (var i = _enemies.Count - 1; i >= 0; i--)
+        {
+            if (_enemies[i].Dead) _enemies.RemoveAt(i);
+        }
+        for (var i = _shots.Count - 1; i >= 0; i--)
+        {
+            if (_shots[i].Dead) _shots.RemoveAt(i);
+        }
+    }
+
+    private void StepSpawns(double dt)
+    {
+        if (_intermissionLeft > 0)
+        {
+            _intermissionLeft -= dt;
+            if (_intermissionLeft <= 0) _message = $"第 {_wave} 波 · {_waveTotal} 辆敌坦来袭";
+            return;
+        }
+        if (_spawnedInWave >= _waveTotal) return;
+
+        _spawnLeft -= dt;
+        if (_spawnLeft > 0) return;
+        if (_enemies.Count < _conf.EnemiesPerWave) TrySpawnEnemy();
+        _spawnLeft = 1.6 + _random.NextDouble() * 2.0;
+    }
+
+    private void CheckWaveCleared()
+    {
+        if (_status != "running") return;
+        if (_intermissionLeft > 0 || _spawnedInWave < _waveTotal || _enemies.Count > 0) return;
+
+        _score += 400;
+        if (_wave >= _conf.Waves)
+        {
+            _score += 500 + _lives * 120;
+            _ = FinishAsync(true, "通关");
+            return;
+        }
+
+        _wave++;
+        _waveTotal = EnemiesOfWave(_wave);
+        _spawnedInWave = 0;
+        _intermissionLeft = 2.2;
+        _spawnLeft = 1.0;
+        _message = $"波次完成 +400 · 第 {_wave} 波 {_waveTotal} 辆敌坦集结中";
+    }
+
+    // ---- 敌方 AI ----
+
+    private void PickEnemyDir(Tank e)
+    {
+        var roll = _random.NextDouble();
+        if (roll < 0.42 && _playerAlive)
+        {
+            // 追猎玩家：先对齐车道再撞线，对不齐就沿主轴逼近
+            var dx = _player.X - e.X;
+            var dy = _player.Y - e.Y;
+            int dir;
+            if (Math.Abs(dy) < 14) dir = dx > 0 ? 1 : 3;
+            else if (Math.Abs(dx) < 14) dir = dy > 0 ? 2 : 0;
+            else dir = _random.NextDouble() < 0.5 ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+            TurnTo(e, dir);
+            return;
+        }
+        if (roll < 0.72)
+        {
+            // 压向基地：优先向下，其次横向找中路
+            var bx = BaseCol * Cell + Cell / 2.0;
+            var dx = bx - e.X;
+            if (e.Y < BaseRow * Cell - Cell && _random.NextDouble() < 0.65)
+            {
+                TurnTo(e, 2);
+                return;
+            }
+            TurnTo(e, Math.Abs(dx) < 14 ? 2 : (dx > 0 ? 1 : 3));
+            return;
+        }
+        TurnTo(e, _random.Next(4));
+    }
+
+    private bool TryEnemyAim(Tank e)
+    {
+        if (_random.NextDouble() < 0.62 && _playerAlive
+            && SameLane(e.X, e.Y, _player.X, _player.Y)
+            && LineClear(e.X, e.Y, _player.X, _player.Y))
+        {
+            TurnTo(e, FaceDir(e, _player.X, _player.Y));
+            FireShot(e, false);
+            e.FireLeft = EnemyDelay();
+            return true;
+        }
+
+        var bx = BaseCol * Cell + Cell / 2.0;
+        var by = BaseRow * Cell + Cell / 2.0;
+        if (!_baseLost && SameLane(e.X, e.Y, bx, by) && LineClear(e.X, e.Y, bx, by))
+        {
+            TurnTo(e, FaceDir(e, bx, by));
+            FireShot(e, false);
+            e.FireLeft = EnemyDelay();
+            return true;
+        }
+        return false;
+    }
+
+    private double EnemyDelay() => _conf.EnemyFireMs / 1000.0 * (0.7 + _random.NextDouble() * 0.7);
+
+    private void TrySpawnEnemy()
+    {
+        var col = SpawnCols[_random.Next(SpawnCols.Length)];
+        var x = col * Cell + Cell / 2.0;
+        var y = Cell / 2.0;
+        if (!FreeBox(x, y, TankHalf)) return;
+        var probe = new Tank { Enemy = true, X = x, Y = y };
+        if (BlockedByTank(probe, x, y)) return;
+
+        var heavy = _random.NextDouble() < 0.18 + _wave * 0.04;
+        var enemy = new Tank
+        {
+            Enemy = true,
+            Heavy = heavy,
+            X = x,
+            Y = y,
+            Dir = 2,
+            Hp = heavy ? 2 : 1,
+            Speed = _conf.EnemySpeed * (heavy ? 0.85 : 1) * (0.9 + _random.NextDouble() * 0.2),
+            FireLeft = 0.8 + _random.NextDouble() * 0.9,
+            TurnLeft = 0
+        };
+        _enemies.Add(enemy);
+        _spawnedInWave++;
+    }
+
+    // ---- 战斗事件 ----
+
+    private void FireShot(Tank t, bool fromPlayer)
+    {
+        var speed = fromPlayer ? PlayerShotSpeed : EnemyShotSpeed;
+        _shots.Add(new Shot
+        {
+            X = t.X + DirX[t.Dir] * (TankHalf + 5),
+            Y = t.Y + DirY[t.Dir] * (TankHalf + 5),
+            VX = DirX[t.Dir] * speed,
+            VY = DirY[t.Dir] * speed,
+            FromPlayer = fromPlayer
+        });
+    }
+
+    private void HitPlayer()
+    {
+        BoomAt(_player.X, _player.Y, 0.6);
+        _lives--;
+        _playerAlive = false;
+        _respawnLeft = 1.1;
+        if (_lives <= 0)
+        {
+            _ = FinishAsync(false, "生命耗尽");
+            return;
+        }
+        _message = $"座车被击中！还剩 {_lives} 条命";
+    }
+
+    private void BoomAt(double x, double y, double t)
+    {
+        if (_booms.Count >= 12) return;
+        _booms.Add(new Boom { X = x, Y = y, T = t, Max = t });
+    }
+
+    private async Task FinishAsync(bool won, string reason)
+    {
+        if (_status == "over") return;
+        _status = "over";
+        _won = won;
+        StopTimer();
+
+        var detail = won
+            ? $"通关 {_conf.Waves} 波 · 击毁 {_kills} 辆 · 剩余生命 {_lives}"
+            : $"{reason} · 坚持到第 {_wave}/{_conf.Waves} 波 · 击毁 {_kills} 辆";
+        await ReportAsync(_score, won ? GameResults.Win : GameResults.Lose, detail);
+    }
+
+    private string FinishSummary() => _won
+        ? $"通关 {_conf.Waves} 波 · 击毁 {_kills} 辆 · 剩余生命 {_lives} · 得分 {_score}"
+        : _baseLost
+            ? $"第 {_wave}/{_conf.Waves} 波基地被炸 · 击毁 {_kills} 辆 · 得分 {_score}"
+            : $"第 {_wave}/{_conf.Waves} 波生命耗尽 · 击毁 {_kills} 辆 · 得分 {_score}";
+
+    /// <summary>受伤 / 无敌时用 mg-tank-hurt 做闪烁淡出</summary>
+    private string TankClass(Tank t)
+    {
+        if (!_playerAlive) return "mg-tank-hurt";
+        if (_invulnLeft <= 0) return string.Empty;
+        return ((int)(_invulnLeft * 8)) % 2 == 1 ? "mg-tank-hurt" : string.Empty;
+    }
+
+    // ---- 输入 ----
+
+    private void HoldDir(int dir, bool on)
+    {
+        if (on && _status == "ready") Start();
+        if (on)
+        {
+            if (_status != "running") return;
+            if (!_heldDirs.Contains(dir)) _heldDirs.Add(dir);
+            _moveDir = dir;
+        }
+        else
+        {
+            _heldDirs.Remove(dir);
+            _moveDir = _heldDirs.Count > 0 ? _heldDirs[^1] : -1;
+        }
+    }
+
+    private void HoldFire(bool on)
+    {
+        if (on && _status == "ready") Start();
+        _firing = on && _status == "running";
+    }
+
+    private void ToggleAutoFire()
+    {
+        _autoFire = !_autoFire;
+        _ = PersistAutoFireAsync();
+    }
+
+    private async Task PersistAutoFireAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", AutoFireKey, _autoFire ? "1" : "0");
+        }
+        catch (Exception)
+        {
+            // 隐私模式下 localStorage 可能不可用，设置只对当前这一局生效
+        }
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowUp" or "w" or "W": HoldDir(0, true); break;
+            case "ArrowRight" or "d" or "D": HoldDir(1, true); break;
+            case "ArrowDown" or "s" or "S": HoldDir(2, true); break;
+            case "ArrowLeft" or "a" or "A": HoldDir(3, true); break;
+            case " " or "j" or "J": HoldFire(true); break;
+            case "f" or "F": ToggleAutoFire(); break;
+            case "p" or "P": TogglePause(); break;
+            case "r" or "R": Restart(); break;
+        }
+    }
+
+    private void HandleKeyUp(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowUp" or "w" or "W": HoldDir(0, false); break;
+            case "ArrowRight" or "d" or "D": HoldDir(1, false); break;
+            case "ArrowDown" or "s" or "S": HoldDir(2, false); break;
+            case "ArrowLeft" or "a" or "A": HoldDir(3, false); break;
+            case " " or "j" or "J": HoldFire(false); break;
+        }
+    }
+}

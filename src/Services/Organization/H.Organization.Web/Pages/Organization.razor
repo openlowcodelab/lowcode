@@ -7,13 +7,14 @@
 @inject IRoleAppService RoleService
 @inject IOrgInviteAppService InviteService
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
 <div class="org-container">
     <!-- 左侧：部门树 -->
     <div class="org-tree-panel">
         <HCard Title="部门">
             <div class="org-toolbar">
-                <span style="color:#999;font-size:12px;">选择部门查看成员</span>
+                <span style="color:#86909C;font-size:12px;">选择部门查看成员</span>
                 <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => ShowOrgDialog(null))">新增根部门</button>
             </div>
             @if (tree == null)
@@ -57,7 +58,7 @@
     <div class="org-member-panel">
         <HCard Title="@(selectedOrg != null ? $"成员 - {selectedOrg.Name}" : "成员")">
             <div class="org-toolbar">
-                <span style="color:#999;font-size:12px;">
+                <span style="color:#86909C;font-size:12px;">
                     @(selectedOrgId == null ? "请先在左侧选择部门" : $"共 {members?.Count ?? 0} 名成员")
                 </span>
                 <button class="h-btn h-btn-primary" disabled="@(selectedOrgId == null)" @onclick="ShowAddMemberDialog">添加成员</button>
@@ -100,7 +101,7 @@
                                     <span class="org-role-tags">
                                         @if (m.RoleNames.Count == 0)
                                         {
-                                            <span style="color:#bbb;">-</span>
+                                            <span style="color:#C9CDD4;">-</span>
                                         }
                                         else
                                         {
@@ -122,10 +123,10 @@
                                     }
                                 </td>
                                 <td>
-                                    <span class="h-space">
-                                        <button class="h-btn h-btn-sm" @onclick="@(() => ShowAssignRolesDialog(m))">分配角色</button>
-                                        <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => EditMember(m))">编辑</button>
-                                        <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => ConfirmDeleteMember(m.Id))">删除</button>
+                                    <span class="row-actions">
+                                        <a @onclick="@(() => ShowAssignRolesDialog(m))">分配角色</a>
+                                        <a @onclick="@(() => EditMember(m))">编辑</a>
+                                        <a class="danger" @onclick="@(() => ConfirmDeleteMember(m.Id))">删除</a>
                                     </span>
                                 </td>
                             </tr>
@@ -256,7 +257,7 @@
                     <input type="text" value="@generatedInviteUrl" class="h-input" readonly />
                     <button class="h-btn" @onclick="CopyInviteLink">复制</button>
                 </div>
-                <div style="color:#999;font-size:12px;margin-top:6px;">链接为一次性使用，@(inviteExpiresAtText) 前有效。</div>
+                <div style="color:#86909C;font-size:12px;margin-top:6px;">链接为一次性使用，@(inviteExpiresAtText) 前有效。</div>
             </div>
         }
     }
@@ -329,7 +330,7 @@
                     <span>@role.Name</span>
                     @if (!string.IsNullOrEmpty(role.Code))
                     {
-                        <span style="color:#999;font-size:12px;">(@role.Code)</span>
+                        <span style="color:#86909C;font-size:12px;">(@role.Code)</span>
                     }
                 </label>
             }
@@ -390,8 +391,8 @@
 
     private async Task LoadTree()
     {
-        tree = await OrgService.GetAllAsTreeAsync();
-        var orgResult = await OrgService.GetListAsync(new OrganizationQueryParams { PageSize = 500 });
+        tree = (await OrgService.GetAllAsTreeAsync()).Data;
+        var orgResult = (await OrgService.GetListAsync(new OrganizationQueryParams { PageSize = 500 })).Data!;
         allOrgs = orgResult.Items;
         RebuildFlatNodes();
     }
@@ -446,7 +447,7 @@
             return;
         }
         members = null;
-        members = await MemberService.GetMembersByOrganizationIdAsync(selectedOrgId.Value);
+        members = (await MemberService.GetMembersByOrganizationIdAsync(selectedOrgId.Value)).Data;
     }
 
     // ===== 部门 CRUD =====
@@ -514,7 +515,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {
@@ -539,7 +540,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
     }
 
@@ -568,25 +569,25 @@
         if (selectedOrgId == null) return;
         if (string.IsNullOrWhiteSpace(inviteInput.Phone))
         {
-            await JS.InvokeVoidAsync("alert", "请输入手机号");
+            Toast.Warning("请输入手机号");
             return;
         }
         isSubmitting = true;
         try
         {
-            var result = await InviteService.CreateInviteAsync(new CreateInviteDto
+            var result = (await InviteService.CreateInviteAsync(new CreateInviteDto
             {
                 OrganizationId = selectedOrgId.Value,
                 MemberType = inviteInput.MemberType,
                 Phone = inviteInput.Phone,
                 ExpireDays = inviteInput.ExpireDays
-            });
+            })).Data!;
             smsInviteSent = result.SmsSent;
             lastInvitePhone = inviteInput.Phone;
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {
@@ -600,19 +601,19 @@
         isSubmitting = true;
         try
         {
-            var result = await InviteService.CreateInviteAsync(new CreateInviteDto
+            var result = (await InviteService.CreateInviteAsync(new CreateInviteDto
             {
                 OrganizationId = selectedOrgId.Value,
                 MemberType = inviteInput.MemberType,
                 Phone = null,
                 ExpireDays = inviteInput.ExpireDays
-            });
+            })).Data!;
             generatedInviteUrl = result.InviteUrl;
             inviteExpiresAtText = result.ExpiresAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {
@@ -626,7 +627,7 @@
         try
         {
             await JS.InvokeVoidAsync("navigator.clipboard.writeText", generatedInviteUrl);
-            await JS.InvokeVoidAsync("alert", "邀请链接已复制");
+            Toast.Success("邀请链接已复制");
         }
         catch
         {
@@ -670,7 +671,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {
@@ -689,7 +690,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
     }
 
@@ -698,9 +699,9 @@
     {
         rolesMemberId = m.Id;
         roleMemberName = m.UserName;
-        var roleResult = await RoleService.GetListAsync(new RoleQueryParams { PageSize = 500, IsEnabled = true });
+        var roleResult = (await RoleService.GetListAsync(new RoleQueryParams { PageSize = 500, IsEnabled = true })).Data!;
         allRoles = roleResult.Items;
-        var assigned = await MemberService.GetMemberRoleIdsAsync(m.Id);
+        var assigned = (await MemberService.GetMemberRoleIdsAsync(m.Id)).Data!;
         selectedRoleIds = new HashSet<Guid>(assigned);
         showRolesDialog = true;
     }
@@ -728,7 +729,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {

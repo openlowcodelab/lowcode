@@ -4,6 +4,7 @@
 @inject IUserAppService UserService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
 <PageTitle>编辑用户</PageTitle>
 
@@ -214,7 +215,7 @@
         isLoading = true;
         try
         {
-            user = await UserService.GetUserDtoByIdAsync(Id);
+            user = (await UserService.GetUserDtoByIdAsync(Id)).Data;
             if (user != null)
             {
                 updateUserDto = new UpdateUserDto
@@ -288,7 +289,7 @@
         {
             await UserService.ResetPasswordAsync(Id, resetPasswordDto);
             showResetPasswordModal = false;
-            _ = JS.InvokeVoidAsync("alert", "密码重置成功");
+            Toast.Success("密码重置成功");
         }
         catch (ArgumentException ex)
         {

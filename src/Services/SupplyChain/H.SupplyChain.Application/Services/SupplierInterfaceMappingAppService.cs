@@ -1,8 +1,8 @@
+using H.Abp.Application.Contracts;
 using H.SupplyChain.Application.Contracts;
 using H.SupplyChain.Application.Mapping;
 using H.SupplyChain.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore;
-using Volo.Abp.Application.Dtos;
+using H.Util.Base;
 using Volo.Abp.Application.Services;
 using Volo.Abp.Domain.Repositories;
 
@@ -13,26 +13,28 @@ namespace H.SupplyChain.Application.Services;
 /// 基于接口定义，配置对应供应商的接口请求参数映射、返回值字段映射。
 /// </summary>
 public class SupplierInterfaceMappingAppService
-    : CrudAppService<SupplierInterfaceMappingEntity, SupplierInterfaceMappingDto, Guid, SupplierInterfaceMappingQueryDto, CreateSupplierInterfaceMappingDto, UpdateSupplierInterfaceMappingDto>,
+    : ApplicationService,
       ISupplierInterfaceMappingAppService
 {
-    private readonly IRepository<SupplierEntity, Guid> _supplierRepo;
-    private readonly IRepository<ApiInterfaceEntity, Guid> _interfaceRepo;
+    protected readonly IRepository<SupplierInterfaceMappingEntity, long> Repository;
+    private readonly IRepository<SupplierEntity, string> _supplierRepo;
+    private readonly IRepository<ApiInterfaceEntity, long> _interfaceRepo;
 
     public SupplierInterfaceMappingAppService(
-        IRepository<SupplierInterfaceMappingEntity, Guid> repository,
-        IRepository<SupplierEntity, Guid> supplierRepo,
-        IRepository<ApiInterfaceEntity, Guid> interfaceRepo) : base(repository)
+        IRepository<SupplierInterfaceMappingEntity, long> repository,
+        IRepository<SupplierEntity, string> supplierRepo,
+        IRepository<ApiInterfaceEntity, long> interfaceRepo)
     {
+        Repository = repository;
         _supplierRepo = supplierRepo;
         _interfaceRepo = interfaceRepo;
     }
 
-    public override async Task<PagedResultDto<SupplierInterfaceMappingDto>> GetListAsync(SupplierInterfaceMappingQueryDto input)
+    public async Task<BaseOutput<PagedResultDto<SupplierInterfaceMappingDto>>> GetListAsync(SupplierInterfaceMappingQueryDto input)
     {
         var query = await Repository.GetQueryableAsync();
-        if (input.SupplierId.HasValue)
-            query = query.Where(x => x.SupplierId == input.SupplierId!.Value);
+        if (string.IsNullOrEmpty(input.SupplierId))
+            query = query.Where(x => x.SupplierId == input.SupplierId);
         if (input.InterfaceId.HasValue)
             query = query.Where(x => x.InterfaceId == input.InterfaceId!.Value);
         if (input.IsEnabled.HasValue)
@@ -44,16 +46,16 @@ public class SupplierInterfaceMappingAppService
             query.OrderByDescending(x => x.CreationTime).Skip(input.SkipCount).Take(maxResult));
 
         var dtos = await BuildDtosAsync(entities);
-        return new PagedResultDto<SupplierInterfaceMappingDto>(totalCount, dtos);
+        return new(new PagedResultDto<SupplierInterfaceMappingDto>(totalCount, dtos));
     }
 
-    public override async Task<SupplierInterfaceMappingDto> GetAsync(Guid id)
+    public async Task<BaseOutput<SupplierInterfaceMappingDto>> GetAsync(long id)
     {
         var entity = await Repository.GetAsync(id);
-        return (await BuildDtosAsync(new[] { entity }))[0];
+        return new((await BuildDtosAsync(new[] { entity }))[0]);
     }
 
-    public override async Task<SupplierInterfaceMappingDto> CreateAsync(CreateSupplierInterfaceMappingDto input)
+    public async Task<BaseOutput<SupplierInterfaceMappingDto>> CreateAsync(CreateSupplierInterfaceMappingDto input)
     {
         var existsQuery = await Repository.GetQueryableAsync();
         var exists = await AsyncExecuter.AnyAsync(
@@ -64,18 +66,24 @@ public class SupplierInterfaceMappingAppService
         }
 
         var entity = input.ToEntity();
-        await Repository.InsertAsync(entity);
+        entity = await Repository.InsertAsync(entity);
         await CurrentUnitOfWork.SaveChangesAsync();
-        return (await BuildDtosAsync(new[] { entity }))[0];
+        return new((await BuildDtosAsync(new[] { entity }))[0]);
     }
 
-    public override async Task<SupplierInterfaceMappingDto> UpdateAsync(Guid id, UpdateSupplierInterfaceMappingDto input)
+    public async Task<BaseOutput<SupplierInterfaceMappingDto>> UpdateAsync(long id, UpdateSupplierInterfaceMappingDto input)
     {
         var entity = await Repository.GetAsync(id);
         input.Apply(entity);
-        await Repository.UpdateAsync(entity);
+        entity = await Repository.UpdateAsync(entity);
         await CurrentUnitOfWork.SaveChangesAsync();
-        return (await BuildDtosAsync(new[] { entity }))[0];
+        return new((await BuildDtosAsync(new[] { entity }))[0]);
+    }
+
+    public async Task<BaseOutput> DeleteAsync(long id)
+    {
+        await Repository.DeleteAsync(id);
+        return new();
     }
 
     /// <summary>加载供应商编码与接口编码，组装展示 DTO</summary>

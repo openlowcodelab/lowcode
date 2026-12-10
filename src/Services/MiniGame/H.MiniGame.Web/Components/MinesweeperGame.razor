@@ -1,0 +1,356 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+<div class="mg-stage">
+    <div class="mg-stage-side">
+        <div class="mg-stats">
+            <div class="mg-stat"><span class="mg-stat-value">@(mineCount - flags)</span><span class="mg-stat-label">剩余雷</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@elapsed</span><span class="mg-stat-label">秒</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@opened/@(rows * cols - mineCount)</span><span class="mg-stat-label">已翻开</span></div>
+            <div class="mg-stat"><span class="mg-stat-value">@score</span><span class="mg-stat-label">得分</span></div>
+        </div>
+        <div class="mg-controls">
+            <button class="h-btn @(flagMode ? "h-btn-primary" : "")" @onclick="@(() => flagMode = !flagMode)">
+                @(flagMode ? "🚩 插旗中" : "🚩 插旗")
+            </button>
+            <button class="h-btn h-btn-primary" @onclick="Restart">重新开局</button>
+        </div>
+    </div>
+
+    <div class="mg-stage-main">
+        <div class="mg-board mg-ms-board" style="grid-template-columns:repeat(@cols, minmax(0, 1fr));grid-template-rows:repeat(@rows, minmax(0, 1fr));width:min(100%, @(cols * 36)px, max(260px, calc(100dvh - 270px)));">
+            @for (var r = 0; r < rows; r++)
+            {
+                for (var c = 0; c < cols; c++)
+                {
+                    var rr = r;
+                    var cc = c;
+                    <button class="mg-ms-cell @CellClass(rr, cc)"
+                            @onclick="@(() => Reveal(rr, cc))"
+                            @ondblclick="@(() => Chord(rr, cc))"
+                            @oncontextmenu="@(() => ToggleFlag(rr, cc))"
+                            @oncontextmenu:preventDefault="true">@CellText(rr, cc)</button>
+                }
+            }
+        </div>
+
+        @if (finished)
+        {
+            <div class="mg-notice @(won ? "mg-notice-win" : "mg-notice-lose")">
+                @(won ? $"🎉 排雷成功！本局得分 {score}" : $"💥 踩到雷了，本局得分 {score}")
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Rows, int Cols, int Mines, int TimeTarget);
+
+    // 初级 9×9 → 中级 12×12 → 高级 16×16，棋盘与雷数同步进阶；TimeTarget 是满分时间门限
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(9, 9, 10, 90),
+        GameDifficulty.Hard => new(16, 16, 40, 300),
+        _ => new(12, 12, 26, 150)
+    };
+
+    private int Par => mineCount * 20 + timeTarget;
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, Par);
+
+    private sealed class Cell
+    {
+        public bool Mine;
+        public bool Open;
+        public bool Flag;
+        public int Adjacent;
+    }
+
+    private readonly Random random = new();
+    private Cell[,] cells = new Cell[0, 0];
+    private int rows = 9;
+    private int cols = 9;
+    private int mineCount = 10;
+    private int timeTarget = 150;
+    private bool placed;
+    private bool finished;
+    private bool won;
+    private bool flagMode;
+    private int opened;
+    private int flags;
+    private int score;
+    private int elapsed;
+    private DateTime startedAt;
+    private System.Threading.Timer? timer;
+    private int ticking;
+    private bool disposed;
+
+    protected override void OnInitialized() => Restart();
+
+    private void Restart()
+    {
+        StopTimer();
+        var preset = Preset(Level);
+        rows = preset.Rows;
+        cols = preset.Cols;
+        mineCount = Math.Clamp(preset.Mines, 1, Math.Max(1, rows * cols - 9));
+        timeTarget = preset.TimeTarget;
+
+        cells = new Cell[rows, cols];
+        for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++)
+                cells[r, c] = new Cell();
+
+        placed = false;
+        finished = false;
+        won = false;
+        flagMode = false;
+        opened = 0;
+        flags = 0;
+        score = 0;
+        elapsed = 0;
+        MarkStart();
+    }
+
+    private async Task Reveal(int r, int c)
+    {
+        if (finished) return;
+        if (flagMode) { ToggleFlag(r, c); return; }
+
+        var cell = cells[r, c];
+        if (cell.Open || cell.Flag) return;
+
+        if (!placed)
+        {
+            PlaceMines(r, c);
+            StartClock();   // 计时从首击开始，避免挂机把用时和得分拖没
+            MarkStart();
+        }
+
+        if (cell.Mine)
+        {
+            await HitMineAsync();
+            return;
+        }
+
+        FloodReveal(r, c);
+
+        if (opened != rows * cols - mineCount) return;
+
+        await WinAsync();
+    }
+
+    /// <summary>和弦：已翻数字格周围旗数等于数字时，一次展开其余相邻格；踩到错标下的雷即失败</summary>
+    private async Task Chord(int r, int c)
+    {
+        if (finished || flagMode || !placed) return;
+        var cell = cells[r, c];
+        if (!cell.Open || cell.Adjacent == 0) return;
+
+        var adjFlags = 0;
+        var toOpen = new List<(int R, int C)>();
+        ForEachNeighbor(r, c, (nr, nc) =>
+        {
+            var n = cells[nr, nc];
+            if (n.Flag) adjFlags++;
+            else if (!n.Open) toOpen.Add((nr, nc));
+        });
+
+        if (adjFlags != cell.Adjacent || toOpen.Count == 0) return;
+
+        foreach (var (nr, nc) in toOpen)
+        {
+            if (!cells[nr, nc].Mine) continue;
+            await HitMineAsync();
+            return;
+        }
+
+        foreach (var (nr, nc) in toOpen)
+            if (!cells[nr, nc].Open && !cells[nr, nc].Flag)
+                FloodReveal(nr, nc);
+
+        if (opened == rows * cols - mineCount) await WinAsync();
+    }
+
+    private async Task HitMineAsync()
+    {
+        finished = true;
+        won = false;
+        StopTimer();
+        elapsed = (int)(DateTime.Now - startedAt).TotalSeconds;
+        score = opened * 2;
+        for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++)
+                if (cells[r, c].Mine) cells[r, c].Open = true;
+        await ReportAsync(score, GameResults.Lose, $"踩雷，已翻开 {opened} 格，用时 {elapsed} 秒");
+    }
+
+    private async Task WinAsync()
+    {
+        finished = true;
+        won = true;
+        StopTimer();
+        var seconds = (int)(DateTime.Now - startedAt).TotalSeconds;
+        elapsed = seconds;
+        // 只有插错旗才扣分：和弦要求靠插旗，正确的旗不该被惩罚
+        var wrongFlags = 0;
+        for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++)
+                if (cells[r, c].Flag && !cells[r, c].Mine) wrongFlags++;
+
+        score = Math.Max(0, mineCount * 20 + Math.Max(0, timeTarget - seconds) - wrongFlags * 15);
+        await ReportAsync(score, GameResults.Win, $"{rows}×{cols} / {mineCount} 雷，用时 {seconds} 秒");
+    }
+
+    private void StartClock()
+    {
+        StopTimer();
+        startedAt = DateTime.Now;
+        timer = new System.Threading.Timer(_ =>
+        {
+            if (disposed || Interlocked.Exchange(ref ticking, 1) == 1) return;
+            _ = InvokeAsync(() =>
+            {
+                if (!disposed && !finished) elapsed = (int)(DateTime.Now - startedAt).TotalSeconds;
+                if (!disposed) StateHasChanged();
+                Interlocked.Exchange(ref ticking, 0);
+            });
+        }, null, 1000, 1000);
+    }
+
+    private void StopTimer()
+    {
+        timer?.Dispose();
+        timer = null;
+    }
+
+    private void ForEachNeighbor(int r, int c, Action<int, int> action)
+    {
+        for (var dr = -1; dr <= 1; dr++)
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                if (dr == 0 && dc == 0) continue;
+                var nr = r + dr;
+                var nc = c + dc;
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols) action(nr, nc);
+            }
+    }
+
+    private void PlaceMines(int safeR, int safeC)
+    {
+        var safe = new HashSet<(int R, int C)>();
+        // 首击保护：首次点击及周围 8 格不布雷
+        for (var dr = -1; dr <= 1; dr++)
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                var r = safeR + dr;
+                var c = safeC + dc;
+                if (r >= 0 && r < rows && c >= 0 && c < cols) safe.Add((r, c));
+            }
+
+        var candidates = new List<(int R, int C)>();
+        for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++)
+                if (!safe.Contains((r, c))) candidates.Add((r, c));
+
+        mineCount = Math.Min(mineCount, candidates.Count);
+
+        for (var i = candidates.Count - 1; i > 0; i--)
+        {
+            var j = random.Next(i + 1);
+            (candidates[i], candidates[j]) = (candidates[j], candidates[i]);
+        }
+
+        for (var i = 0; i < mineCount; i++)
+            cells[candidates[i].R, candidates[i].C].Mine = true;
+
+        for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++)
+                if (!cells[r, c].Mine) cells[r, c].Adjacent = CountNeighborMines(r, c);
+
+        placed = true;
+    }
+
+    private int CountNeighborMines(int r, int c)
+    {
+        var count = 0;
+        for (var dr = -1; dr <= 1; dr++)
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                if (dr == 0 && dc == 0) continue;
+                var nr = r + dr;
+                var nc = c + dc;
+                if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && cells[nr, nc].Mine) count++;
+            }
+        return count;
+    }
+
+    /// <summary>从空白格向外泛洪展开，遇到有数字的格子即停</summary>
+    private void FloodReveal(int startR, int startC)
+    {
+        var stack = new Stack<(int R, int C)>();
+        stack.Push((startR, startC));
+
+        while (stack.Count > 0)
+        {
+            var (r, c) = stack.Pop();
+            if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
+
+            var cell = cells[r, c];
+            if (cell.Open || cell.Flag || cell.Mine) continue;
+
+            cell.Open = true;
+            opened++;
+            if (cell.Adjacent != 0) continue;
+
+            for (var dr = -1; dr <= 1; dr++)
+                for (var dc = -1; dc <= 1; dc++)
+                {
+                    if (dr == 0 && dc == 0) continue;
+                    var nr = r + dr;
+                    var nc = c + dc;
+                    if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+
+                    var next = cells[nr, nc];
+                    if (!next.Open && !next.Flag && !next.Mine) stack.Push((nr, nc));
+                }
+        }
+    }
+
+    private void ToggleFlag(int r, int c)
+    {
+        if (finished) return;
+        var cell = cells[r, c];
+        if (cell.Open) return;
+        // 旗子数不能超过雷数，否则「剩余雷」会出现负数
+        if (!cell.Flag && flags >= mineCount) return;
+
+        cell.Flag = !cell.Flag;
+        flags += cell.Flag ? 1 : -1;
+    }
+
+    private string CellText(int r, int c)
+    {
+        var cell = cells[r, c];
+        if (cell.Flag) return "🚩";
+        if (!cell.Open) return finished && cell.Mine ? "💣" : string.Empty;
+        if (cell.Mine) return "💣";
+        return cell.Adjacent > 0 ? cell.Adjacent.ToString() : string.Empty;
+    }
+
+    private string CellClass(int r, int c)
+    {
+        var cell = cells[r, c];
+        if (cell.Open && cell.Mine) return "mg-ms-mine";
+        if (cell.Open) return cell.Adjacent > 0 ? $"mg-ms-open mg-ms-n{cell.Adjacent}" : "mg-ms-open";
+        return cell.Flag ? "mg-ms-flag" : string.Empty;
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        StopTimer();
+        GC.SuppressFinalize(this);
+    }
+}

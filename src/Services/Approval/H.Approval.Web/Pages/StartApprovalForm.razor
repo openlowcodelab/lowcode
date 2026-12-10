@@ -5,6 +5,7 @@
 @inject IApprovalInstanceAppService InstanceService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
 @if (isLoading)
 {
@@ -19,7 +20,8 @@ else if (definition == null)
 }
 else
 {
-    <h3>@(string.IsNullOrEmpty(definition.Icon) ? "📄" : definition.Icon) @definition.Name</h3>
+    <div class="page-fill">
+    <h3 style="margin-top: 0;">@(string.IsNullOrEmpty(definition.Icon) ? "📄" : definition.Icon) @definition.Name</h3>
     @if (!string.IsNullOrWhiteSpace(definition.Description))
     {
         <div class="h-alert h-alert-success">@definition.Description</div>
@@ -87,6 +89,7 @@ else
             </div>
         </div>
     </form>
+    </div>
 }
 
 @code {
@@ -104,13 +107,13 @@ else
     {
         try
         {
-            definition = await DefinitionService.GetByIdAsync(DefinitionId);
+            definition = (await DefinitionService.GetByIdAsync(DefinitionId)).Data;
             model.DefinitionId = DefinitionId;
             schema = FormSchema.Parse(definition?.FormJson);
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"加载审批定义失败: {ex.Message}");
+            Toast.Error($"加载审批定义失败: {ex.Message}");
             definition = null;
         }
         finally
@@ -375,7 +378,7 @@ else
     {
         if (string.IsNullOrWhiteSpace(model.Title))
         {
-            await JS.InvokeVoidAsync("alert", "请输入审批标题");
+            Toast.Warning("请输入审批标题");
             return;
         }
 
@@ -385,7 +388,7 @@ else
             var val = formValues.TryGetValue(field.Id, out var v) ? v : "";
             if (string.IsNullOrWhiteSpace(val))
             {
-                await JS.InvokeVoidAsync("alert", $"请填写：{field.Label}");
+                Toast.Warning($"请填写：{field.Label}");
                 return;
             }
         }
@@ -419,13 +422,13 @@ else
         isSubmitting = true;
         try
         {
-            var result = await InstanceService.StartAsync(model);
-            await JS.InvokeVoidAsync("alert", "审批已提交");
-            Nav.NavigateTo($"/approval/detail/{result.Id}");
+            var result = (await InstanceService.StartAsync(model)).Data;
+            Toast.Success("审批已提交");
+            Nav.NavigateTo($"/approval/detail/{result!.Id}");
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"提交失败: {ex.Message}");
+            Toast.Error($"提交失败: {ex.Message}");
         }
         finally
         {

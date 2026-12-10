@@ -1,18 +1,18 @@
 @page "/organization/enterprise"
 
 @layout OrganizationLayout
-@using H.Enterprise.Application.Contracts
-@inject IEnterpriseAppService EnterpriseService
+@using System.Net.Http.Json
+@inject HttpClient HttpClient
 
 <HCard Title="基本信息">
     <div style="max-width: 640px;">
         @if (loading)
         {
-            <div style="padding: 40px; color: #999;">加载中...</div>
+            <div style="padding: 40px; color: #86909C;">加载中...</div>
         }
         else if (enterprise == null)
         {
-            <div style="padding: 24px; color: #999;">
+            <div style="padding: 24px; color: #86909C;">
                 未选择企业，请先选择或创建企业。
             </div>
         }
@@ -20,20 +20,20 @@
         {
             @if (!string.IsNullOrEmpty(message))
             {
-                <div style="color: #52c41a; margin-bottom: 16px; padding: 8px; background: #f6ffed; border: 1px solid #b7eb8f; border-radius: 4px;">
+                <div style="color: #00B42A; margin-bottom: 16px; padding: 8px; background: #E8FFEA; border: 1px solid #AFF0B5; border-radius: 4px;">
                     @message
                 </div>
             }
             @if (!string.IsNullOrEmpty(errorMessage))
             {
-                <div style="color: red; margin-bottom: 16px; padding: 8px; background: #fff2f0; border: 1px solid #ffccc7; border-radius: 4px;">
+                <div style="color: red; margin-bottom: 16px; padding: 8px; background: #FFECE8; border: 1px solid #FDCDC5; border-radius: 4px;">
                     @errorMessage
                 </div>
             }
 
             @if (!isOwner)
             {
-                <div style="margin-bottom: 16px; color: #999; font-size: 13px;">
+                <div style="margin-bottom: 16px; color: #86909C; font-size: 13px;">
                     仅企业拥有者可修改企业信息，当前为只读。
                 </div>
             }
@@ -81,7 +81,7 @@
                 </div>
             </div>
 
-            <div style="margin: 24px 0 8px; border-top: 1px solid #f0f0f0;"></div>
+            <div style="margin: 24px 0 8px; border-top: 1px solid #F2F3F5;"></div>
 
             <div class="h-form-item h-form-horizontal">
                 <label class="h-form-label">状态</label>
@@ -92,18 +92,12 @@
                     }
                     else if (enterprise.Status == "Pending")
                     {
-                        <span class="h-tag" style="background:#fffbe6;color:#ad6800;border:1px solid #ffe58f;">待激活</span>
+                        <span class="h-tag" style="background:#FFF7E8;color:#ad6800;border:1px solid #FFCF8B;">待激活</span>
                     }
                     else
                     {
                         <span class="h-tag h-tag-red">已禁用</span>
                     }
-                </div>
-            </div>
-            <div class="h-form-item h-form-horizontal">
-                <label class="h-form-label">数据库模式</label>
-                <div class="h-form-control" style="padding-top: 6px;">
-                    @(enterprise.DatabaseMode == "Shared" ? "共用数据库" : "独立数据库")
                 </div>
             </div>
             <div class="h-form-item h-form-horizontal">
@@ -128,13 +122,78 @@
 </HCard>
 
 @code {
-    private EnterpriseDto? enterprise;
-    private UpdateEnterpriseDto editModel = new();
+    private EnterpriseInfoModel? enterprise;
+    private UpdateEnterpriseModel editModel = new();
     private bool isOwner;
     private bool loading = true;
     private bool submitting;
     private string? message;
     private string? errorMessage;
+
+    // 企业信息视图模型（通过 HttpClient 调用 /api/app/enterprise/*，不依赖 System 层 Contracts）
+    private class EnterpriseInfoModel
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string? Code { get; set; }
+        public string? Description { get; set; }
+        public string? Logo { get; set; }
+        public string? ContactName { get; set; }
+        public string? ContactPhone { get; set; }
+        public string? ContactEmail { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public DateTime CreatedAt { get; set; }
+        public string? Remark { get; set; }
+        public int UserCount { get; set; }
+    }
+
+    private class UpdateEnterpriseModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string? Logo { get; set; }
+        public string? ContactName { get; set; }
+        public string? ContactPhone { get; set; }
+        public string? ContactEmail { get; set; }
+        public string? Remark { get; set; }
+    }
+
+    /// <summary>
+    /// GET 并反序列化；服务端返回 null 时（204 或空 body）返回 default；
+    /// string 结果兼容裸文本响应（ABP 对 string 返回值输出 text/plain）；
+    /// BaseOutput 包装：从 data 字段解包业务数据
+    /// </summary>
+    private async Task<T?> GetJsonOrDefaultAsync<T>(string url)
+    {
+        var response = await HttpClient.GetAsync(url);
+        response.EnsureSuccessStatusCode();
+        var content = await response.Content.ReadAsStringAsync();
+        if (string.IsNullOrWhiteSpace(content) || content == "null")
+        {
+            return default;
+        }
+
+        // BaseOutput 包装：响应为 { success, code, message, data } 时从 data 字段解包
+        using (var doc = System.Text.Json.JsonDocument.Parse(content))
+        {
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("data", out var dataProp))
+            {
+                if (dataProp.ValueKind == System.Text.Json.JsonValueKind.Null)
+                {
+                    return default;
+                }
+                content = dataProp.GetRawText();
+            }
+        }
+
+        if (typeof(T) == typeof(string) && !content.StartsWith('"'))
+        {
+            return (T)(object)content;
+        }
+        return System.Text.Json.JsonSerializer.Deserialize<T>(content,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -146,13 +205,13 @@
         loading = true;
         try
         {
-            enterprise = await EnterpriseService.GetCurrentEnterpriseAsync();
-            var role = await EnterpriseService.GetCurrentEnterpriseRoleAsync();
+            enterprise = await GetJsonOrDefaultAsync<EnterpriseInfoModel>("/api/app/enterprise/current-enterprise");
+            var role = await GetJsonOrDefaultAsync<string>("/api/app/enterprise/current-enterprise-role");
             isOwner = string.Equals(role, "Owner", StringComparison.OrdinalIgnoreCase);
 
             if (enterprise != null)
             {
-                editModel = new UpdateEnterpriseDto
+                editModel = new UpdateEnterpriseModel
                 {
                     Name = enterprise.Name,
                     Description = enterprise.Description,
@@ -190,8 +249,40 @@
         message = null;
         try
         {
-            enterprise = await EnterpriseService.UpdateCurrentEnterpriseAsync(editModel);
-            message = "保存成功";
+            var response = await HttpClient.PutAsJsonAsync("/api/app/enterprise/current-enterprise", editModel);
+            if (response.IsSuccessStatusCode)
+            {
+                // BaseOutput 包装：从 data 字段解包企业信息
+                var savedContent = await response.Content.ReadAsStringAsync();
+                enterprise = null;
+                if (!string.IsNullOrWhiteSpace(savedContent) && savedContent != "null")
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(savedContent);
+                    if (doc.RootElement.TryGetProperty("data", out var dataProp) &&
+                        dataProp.ValueKind != System.Text.Json.JsonValueKind.Null)
+                    {
+                        enterprise = System.Text.Json.JsonSerializer.Deserialize<EnterpriseInfoModel>(dataProp.GetRawText(),
+                            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+                    }
+                }
+                message = "保存成功";
+            }
+            else
+            {
+                var content = await response.Content.ReadAsStringAsync();
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(content);
+                    errorMessage = doc.RootElement.TryGetProperty("error", out var error)
+                        && error.TryGetProperty("message", out var msgProp)
+                        ? msgProp.GetString() ?? "保存失败"
+                        : "保存失败";
+                }
+                catch
+                {
+                    errorMessage = "保存失败";
+                }
+            }
         }
         catch (Exception ex)
         {

@@ -4,6 +4,7 @@
 @inject IOrgInviteAppService InviteService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
 <div style="display:flex; justify-content:center; padding-top:48px;">
     <HCard Title="加入组织" Style="width:420px;">
@@ -36,7 +37,7 @@
             <div style="text-align:center; padding:8px 0 16px;">
                 <p style="font-size:15px;">邀请你加入</p>
                 <p style="font-size:20px; font-weight:600; margin:8px 0;">@info.OrganizationName</p>
-                <p style="color:#999; font-size:13px;">成员类型：@MemberTypeName(info.MemberType)</p>
+                <p style="color:#86909C; font-size:13px;">成员类型：@MemberTypeName(info.MemberType)</p>
             </div>
             <div style="text-align:center;">
                 <button class="h-btn h-btn-primary h-btn-block" disabled="@submitting" @onclick="Accept">确认加入</button>
@@ -66,7 +67,7 @@
 
         try
         {
-            info = await InviteService.GetInviteInfoAsync(Token);
+            info = (await InviteService.GetInviteInfoAsync(Token)).Data;
         }
         catch (Exception ex)
         {
@@ -89,7 +90,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            Toast.Error(ex.Message);
         }
         finally
         {

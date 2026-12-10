@@ -1,0 +1,290 @@
+@page "/mini-game/records"
+
+@layout MiniGameLayout
+@inject IMiniGameAppService GameService
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject HToastService Toast
+
+<HCard Title="排行榜与游玩记录" Description="每局结算都会写入游玩记录表；排行榜按玩家聚合，分数为跨游戏可比的 0–1000 综合分，可按游戏 / 难度 / 时间筛选。">
+    <Extra>
+        <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo("/mini-game"))">返回大厅</button>
+        <button class="h-btn h-btn-sm" @onclick="LoadAsync">刷新</button>
+    </Extra>
+    <ChildContent>
+
+    <div class="mg-tabs">
+        <button class="h-btn @(tab == "rank" ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab("rank"))">🏆 排行榜</button>
+        <button class="h-btn @(tab == "records" ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab("records"))">📋 游玩记录</button>
+    </div>
+
+    @if (tab == "rank")
+    {
+        <div class="h-toolbar">
+            <select class="h-input" style="width:200px;" @bind="rankGame">
+                <option value="">全部游戏</option>
+                @foreach (var g in GameCatalog.All)
+                {
+                    <option value="@g.Code">@g.Icon @g.Name</option>
+                }
+            </select>
+            <select class="h-input" style="width:130px;" @bind="rankDifficulty">
+                <option value="">全部难度</option>
+                @foreach (var d in GameDifficulty.All)
+                {
+                    <option value="@d">@d</option>
+                }
+            </select>
+            <select class="h-input" style="width:140px;" @bind="rankDays">
+                <option value="0">全部时间</option>
+                <option value="7">近 7 天</option>
+                <option value="30">近 30 天</option>
+            </select>
+            <button class="h-btn h-btn-primary" @onclick="LoadAsync">查询</button>
+        </div>
+
+        <HTable Loading="@loading" ShowEmpty="@(!loading && leaderboard.Length == 0)">
+            <thead>
+                <tr>
+                    <th style="width:70px;">名次</th>
+                    <th>玩家</th>
+                    <th style="width:80px;">局数</th>
+                    <th style="width:80px;">胜场</th>
+                    <th style="width:100px;" title="0–1000 综合分">最高综合</th>
+                    <th style="width:100px;" title="综合分累计">综合累计</th>
+                    <th style="width:90px;">综合场均</th>
+                    <th>最近游玩</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in leaderboard)
+                {
+                    <tr>
+                        <td><span class="mg-rank @RankClass(item.Rank)">@item.Rank</span></td>
+                        <td><strong>@item.PlayerName</strong></td>
+                        <td>@item.Games</td>
+                        <td>@item.Wins</td>
+                        <td><strong style="color:var(--h-primary,#165dff);">@item.BestScore</strong></td>
+                        <td>@item.TotalScore</td>
+                        <td>@item.AvgScore</td>
+                        <td>@item.LastPlayedAt.ToString("yyyy-MM-dd HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
+        </HTable>
+        @if (!loading && leaderboard.Length == 0)
+        {
+            <div class="mg-empty-tip">还没有成绩，去大厅玩一局就能上榜。</div>
+        }
+    }
+    else
+    {
+        <div class="h-toolbar">
+            <input type="text" class="h-input" style="width:160px;" placeholder="玩家昵称"
+                   @bind="recordPlayer" @bind:event="oninput" @onkeyup="OnRecordFilterKeyUp" />
+            <select class="h-input" style="width:180px;" @bind="recordGame">
+                <option value="">全部游戏</option>
+                @foreach (var g in GameCatalog.All)
+                {
+                    <option value="@g.Code">@g.Icon @g.Name</option>
+                }
+            </select>
+            <select class="h-input" style="width:120px;" @bind="recordResult">
+                <option value="">全部结果</option>
+                <option value="win">获胜</option>
+                <option value="lose">失败</option>
+                <option value="draw">平局</option>
+                <option value="complete">完成</option>
+            </select>
+            <select class="h-input" style="width:120px;" @bind="recordDifficulty">
+                <option value="">全部难度</option>
+                @foreach (var d in GameDifficulty.All)
+                {
+                    <option value="@d">@d</option>
+                }
+            </select>
+            <button class="h-btn h-btn-primary" @onclick="@(() => ReloadRecordsAsync(0))">查询</button>
+        </div>
+
+        <HTable Loading="@loading" ShowEmpty="@(!loading && records.Length == 0)">
+            <thead>
+                <tr>
+                    <th style="width:140px;">时间</th>
+                    <th>玩家</th>
+                    <th>游戏</th>
+                    <th style="width:80px;">难度</th>
+                    <th style="width:80px;">结果</th>
+                    <th style="width:90px;">得分</th>
+                    <th style="width:80px;" title="0–1000 综合分">综合</th>
+                    <th style="width:80px;">用时</th>
+                    <th>说明</th>
+                    <th style="width:60px;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in records)
+                {
+                    <tr>
+                        <td>@item.CreationTime.ToString("MM-dd HH:mm")</td>
+                        <td><strong>@item.PlayerName</strong></td>
+                        <td>@item.GameName</td>
+                        <td><span class="mg-tag @DifficultyClass(item.Difficulty)">@item.Difficulty</span></td>
+                        <td><span class="mg-tag @GameResults.GetCssClass(item.Result)">@item.ResultName</span></td>
+                        <td>@item.Score</td>
+                        <td><strong>@item.NormalizedScore</strong></td>
+                        <td>@item.DurationSeconds s</td>
+                        <td>@item.Detail</td>
+                        <td><span class="row-actions"><button type="button" class="link-action link-action-danger" @onclick="@(() => ConfirmDeleteRecord(item.Id))">删除</button></span></td>
+                    </tr>
+                }
+            </tbody>
+        </HTable>
+
+        <div class="mg-pager">
+            <span>共 @totalRecords 条 · 第 @(pageIndex + 1) / @TotalPages 页</span>
+            <span class="h-space">
+                <button class="h-btn h-btn-sm" disabled="@(pageIndex <= 0)"
+                        @onclick="@(() => ReloadRecordsAsync(pageIndex - 1))">上一页</button>
+                <button class="h-btn h-btn-sm" disabled="@(pageIndex + 1 >= TotalPages)"
+                        @onclick="@(() => ReloadRecordsAsync(pageIndex + 1))">下一页</button>
+            </span>
+        </div>
+    }
+
+    </ChildContent>
+</HCard>
+
+@code {
+    private const int PageSize = 10;
+
+    private string tab = "rank";
+    private bool loading = true;
+    private LeaderboardItemDto[] leaderboard = [];
+    private PlayRecordDto[] records = [];
+    private long totalRecords;
+    private int pageIndex;
+
+    private string rankGame = string.Empty;
+    private string rankDifficulty = string.Empty;
+    private int rankDays;
+    private string recordGame = string.Empty;
+    private string recordPlayer = string.Empty;
+    private string recordResult = string.Empty;
+    private string recordDifficulty = string.Empty;
+
+    private int TotalPages => (int)Math.Max(1, Math.Ceiling(totalRecords / (double)PageSize));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task SwitchTab(string value)
+    {
+        tab = value;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            if (tab == "rank")
+            {
+                leaderboard = (await GameService.GetLeaderboardAsync(new LeaderboardQueryDto
+                {
+                    GameCode = string.IsNullOrWhiteSpace(rankGame) ? null : rankGame,
+                    Difficulty = string.IsNullOrWhiteSpace(rankDifficulty) ? null : rankDifficulty,
+                    Days = rankDays,
+                    Top = 20
+                })).Data ?? [];
+            }
+            else
+            {
+                await LoadRecordsAsync(pageIndex);
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"加载失败：{ex.Message}");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task ReloadRecordsAsync(int page)
+    {
+        pageIndex = Math.Max(0, page);
+        loading = true;
+        try
+        {
+            await LoadRecordsAsync(pageIndex);
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"加载失败：{ex.Message}");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadRecordsAsync(int page)
+    {
+        var result = (await GameService.GetPlayRecordsAsync(new PlayRecordQueryDto
+        {
+            GameCode = string.IsNullOrWhiteSpace(recordGame) ? null : recordGame,
+            PlayerName = string.IsNullOrWhiteSpace(recordPlayer) ? null : recordPlayer.Trim(),
+            Result = string.IsNullOrWhiteSpace(recordResult) ? null : recordResult,
+            Difficulty = string.IsNullOrWhiteSpace(recordDifficulty) ? null : recordDifficulty,
+            SkipCount = page * PageSize,
+            MaxResultCount = PageSize
+        })).Data;
+
+        totalRecords = result?.TotalCount ?? 0;
+        records = result?.Items?.ToArray() ?? [];
+        if (page > 0 && records.Length == 0)
+        {
+            pageIndex = page - 1;
+            await LoadRecordsAsync(pageIndex);
+        }
+    }
+
+    private void OnRecordFilterKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") _ = ReloadRecordsAsync(0);
+    }
+
+    private async Task ConfirmDeleteRecord(Guid id)
+    {
+        var ok = await JS.InvokeAsync<bool>("confirm", "确定删除这条游玩记录？排行榜会重新计算。");
+        if (!ok) return;
+
+        try
+        {
+            await GameService.DeletePlayRecordAsync(id);
+            Toast.Success("已删除");
+            await ReloadRecordsAsync(pageIndex);
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"删除失败：{ex.Message}");
+        }
+    }
+
+    private static string DifficultyClass(string difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => "mg-tag-green",
+        GameDifficulty.Hard => "mg-tag-orange",
+        _ => "mg-tag-blue"
+    };
+
+    private static string RankClass(int rank) => rank switch
+    {
+        1 => "mg-rank-1",
+        2 => "mg-rank-2",
+        3 => "mg-rank-3",
+        _ => string.Empty
+    };
+}

@@ -1,0 +1,932 @@
+@page "/education/practice/{Game}"
+@page "/education/practice/history/{Id}"
+@page "/education/topic/{Game}"
+@page "/education/topic/history/{Id}"
+
+@layout EducationLayout
+@implements IAsyncDisposable
+@using System.Text.RegularExpressions
+@inject IPracticeAppService PracticeService
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject HToastService Toast
+
+@if (error is not null)
+{
+    <HCard Title="练习">
+        <div class="h-alert h-alert-error">@error</div>
+        <button class="h-btn" style="margin-top:12px;" @onclick="@(() => Nav.NavigateTo(ListUrl))">返回练习列表</button>
+    </HCard>
+}
+else if (stage == Stage.Config && gameInfo is not null)
+{
+    <HCard Title="@GameTitle" Description="@gameInfo.Description">
+        <Extra>
+            <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo(ListUrl))">返回列表</button>
+        </Extra>
+        <ChildContent>
+
+        <div class="h-form-row" style="flex-wrap:wrap;">
+            <div class="h-form-item" style="max-width:140px;">
+                <label class="h-form-label">年级</label>
+                <select class="h-input" @bind="grade">
+                    @foreach (var item in PracticeGrades)
+                    {
+                        <option value="@item">@item</option>
+                    }
+                </select>
+            </div>
+            @if (gameInfo.Modes.Count > 0)
+            {
+                <div class="h-form-item" style="max-width:140px;">
+                    <label class="h-form-label">模式</label>
+                    <select class="h-input" @bind="mode">
+                        @foreach (var item in gameInfo.Modes)
+                        {
+                            <option value="@item.Value">@item.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+            @if (!gameInfo.IsWriting)
+            {
+                <div class="h-form-item" style="max-width:140px;">
+                    <label class="h-form-label">关卡</label>
+                    <select class="h-input" @bind="level">
+                        @foreach (var item in Levels)
+                        {
+                            <option value="@item">第 @item 关</option>
+                        }
+                    </select>
+                </div>
+                <div class="h-form-item" style="max-width:140px;">
+                    <label class="h-form-label">题量</label>
+                    <select class="h-input" @bind="count">
+                        @foreach (var item in gameInfo.CountOptions)
+                        {
+                            <option value="@item">@item 题</option>
+                        }
+                    </select>
+                </div>
+            }
+            @if (gameInfo.NeedsKeyword)
+            {
+                <div class="h-form-item" style="@(gameInfo.IsWriting ? "max-width:520px;flex:1;min-width:260px;" : "max-width:220px;")">
+                    <label class="h-form-label">@(gameInfo.IsWriting ? "写作主题" : "关键字或词")</label>
+                    <input type="text" class="h-input" maxlength="@gameInfo.KeywordMaxLength" autocomplete="off"
+                           placeholder="@gameInfo.KeywordHint" @bind="keyword" @bind:event="oninput"
+                           @onkeyup="OnKeywordKeyUp" />
+                </div>
+            }
+        </div>
+
+        <div class="h-space" style="margin-top:8px;">
+            <button class="h-btn h-btn-primary" @onclick="StartSession" disabled="@busy">
+                @if (busy)
+                {
+                    <span class="h-btn-loading"></span>
+                }
+                @(gameInfo.IsWriting ? "开始写作" : "开始闯关")
+            </button>
+            <span class="edu-score-label">@ConfigHint</span>
+        </div>
+        </ChildContent>
+    </HCard>
+}
+else if (stage == Stage.Playing && current is not null)
+{
+    <HCard Title="@PlayTitle" Style="flex:0 0 auto;">
+        <Extra>
+            <div class="h-space">
+                <span class="edu-timer">用时 @FormatDuration(elapsedSeconds)</span>
+                @if (!IsWritingSession)
+                {
+                    <span class="h-tag h-tag-green">答对 @correctCount</span>
+                    <span class="h-tag h-tag-blue">连对 @combo</span>
+                    <button class="h-btn h-btn-sm" @onclick="Finish" disabled="@busy">结束并结算</button>
+                }
+                else
+                {
+                    <button class="h-btn h-btn-sm h-btn-primary" @onclick="SubmitTyped"
+                            disabled="@(busy || string.IsNullOrWhiteSpace(typingAnswer))">提交作文</button>
+                }
+            </div>
+        </Extra>
+        <ChildContent>
+
+        <div class="h-toolbar">
+            <span class="edu-score-label">@(IsWritingSession ? "围绕主题完成写作，提交后查看 AI 点评" : $"第 {index + 1} / {questions.Count} 题")</span>
+            <span class="edu-timer" style="margin-left:auto;">@InputHint</span>
+        </div>
+        @if (!IsWritingSession)
+        {
+            <div class="edu-quiz-progress">
+                <div class="edu-quiz-progress-bar" style="width:@((index * 100) / Math.Max(1, questions.Count))%"></div>
+            </div>
+        }
+        </ChildContent>
+    </HCard>
+
+    <HCard Style="margin-top:12px;">
+        <PracticeStem Content="@current.Content" />
+        @if (!string.IsNullOrWhiteSpace(current.Hint))
+        {
+            <div class="edu-quiz-hint">提示：@current.Hint</div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(current.AudioText))
+        {
+            <div class="h-space" style="margin-bottom:14px;">
+                <button class="h-btn h-btn-primary" @onclick="@(() => PlayAsync(current.AudioText, false))" disabled="@speechBusy">
+                    @if (speechBusy)
+                    {
+                        <span class="h-btn-loading"></span>
+                    }
+                    🔊 播放录音
+                </button>
+                <button class="h-btn" @onclick="@(() => PlayAsync(current.AudioText, true))" disabled="@speechBusy">🐢 慢速一遍</button>
+                <button class="h-btn h-btn-text" @onclick="ToggleScript">@(showScript ? "隐藏原文" : "看原文")</button>
+            </div>
+            @if (showScript)
+            {
+                <div class="edu-answer-box" style="margin-top:0;">原文：@current.AudioText</div>
+            }
+        }
+
+        @if (feedback is null)
+        {
+            @if (current.InputType == PracticeInputTypeEnum.Composition)
+            {
+                <textarea class="h-input edu-writing-input" rows="14" maxlength="20000"
+                          placeholder="@(IsEnglishWriting ? "Write your composition here..." : "请在这里输入作文正文...")"
+                          @bind="typingAnswer" @bind:event="oninput" disabled="@busy"></textarea>
+                <div class="h-space" style="margin-top:10px;">
+                    <span class="edu-score-label">@WritingCountText</span>
+                    <button class="h-btn h-btn-primary" style="margin-left:auto;" @onclick="SubmitTyped"
+                            disabled="@(busy || string.IsNullOrWhiteSpace(typingAnswer))">
+                        @if (busy)
+                        {
+                            <span class="h-btn-loading"></span>
+                        }
+                        提交并查看点评
+                    </button>
+                </div>
+            }
+            else if (current.Options.Count > 0)
+            {
+                <div style="margin-top:12px;">
+                    @foreach (var option in current.Options)
+                    {
+                        <button class="edu-quiz-option" disabled="@busy" @onclick="@(() => Answer(option))">@option</button>
+                    }
+                </div>
+            }
+            else if (current.BlankCount > 0)
+            {
+                <div class="edu-quiz-hint" style="margin:10px 0 0;">一词一格，共 @current.BlankCount 个词，写完按回车提交</div>
+                <div class="edu-blanks">
+                    @foreach (var slot in Slots)
+                    {
+                        var index = slot;
+                        <input @key="BlankKey(index)" type="text" class="edu-blank-input" maxlength="24" autocomplete="off"
+                               aria-label="@($"第 {index + 1} 个单词")" disabled="@busy"
+                               @oninput="e => OnBlankInput(index, e)" @onkeyup="OnBlankKeyUp" />
+                    }
+                </div>
+                <button class="h-btn h-btn-primary" style="margin-top:12px;" @onclick="SubmitBlanks" disabled="@(busy || string.IsNullOrWhiteSpace(JoinedBlanks))">
+                    @if (busy)
+                    {
+                        <span class="h-btn-loading"></span>
+                    }
+                    提交答案
+                </button>
+            }
+            else
+            {
+                <input type="text" class="h-input edu-quiz-answer-input" placeholder="输入答案后按回车"
+                       @bind="typingAnswer" @bind:event="oninput" @onkeyup="OnTypingKeyUp" disabled="@busy" />
+                <button class="h-btn h-btn-primary" style="margin-top:12px;" @onclick="SubmitTyped" disabled="@(busy || string.IsNullOrWhiteSpace(typingAnswer))">
+                    @if (busy)
+                    {
+                        <span class="h-btn-loading"></span>
+                    }
+                    提交答案
+                </button>
+            }
+        }
+        else
+        {
+            @if (current.InputType == PracticeInputTypeEnum.Composition)
+            {
+                <div class="edu-feedback edu-writing-feedback">
+                    <div class="h-space">
+                        <strong>本次写作得分</strong>
+                        <span class="h-tag @(feedback.Score >= 60 ? "h-tag-green" : "h-tag-red")">@feedback.Score 分</span>
+                    </div>
+                    <div style="margin-top:8px;line-height:1.8;white-space:pre-wrap;">@feedback.Feedback</div>
+                </div>
+            }
+            else
+            {
+                <div class="edu-feedback @(feedback.IsCorrect ? "edu-feedback-right" : "edu-feedback-wrong")">
+                    @if (feedback.IsCorrect)
+                    {
+                        <div>
+                            回答正确！当前连对 @feedback.Combo 题
+                            @if (autoAdvancePending)
+                            {
+                                <span class="edu-auto-next">@(index + 1 >= questions.Count ? "即将看成绩" : "即将进入下一题")…</span>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div>回答错误，正确答案：@feedback.Answer</div>
+                    }
+                    <div class="edu-score-label" style="margin-top:4px;">
+                        已判 @feedback.AnsweredCount / @questions.Count 题 · 已答对 @feedback.CorrectCount 题
+                    </div>
+                </div>
+            }
+            <button class="h-btn h-btn-primary" @onclick="Next">
+                @(IsWritingSession ? "完成" : index + 1 >= questions.Count ? "看成绩" : "下一题")
+            </button>
+        }
+    </HCard>
+}
+else if (outcome is not null)
+{
+    <HCard Title="本局成绩">
+        <Extra>
+            <div class="h-space">
+                <button class="h-btn h-btn-sm" @onclick="Restart">再来一局</button>
+                <button class="h-btn h-btn-sm" @onclick="@(() => Nav.NavigateTo(ListUrl))">返回练习列表</button>
+            </div>
+        </Extra>
+        <ChildContent>
+
+        @if (IsWritingSession)
+        {
+            <div class="edu-score-panel">
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.Score</span>
+                    <span class="edu-score-label">写作得分</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@FormatDuration(outcome.DurationSeconds)</span>
+                    <span class="edu-score-label">用时</span>
+                </div>
+            </div>
+            <div class="h-alert h-alert-info">
+                写作练习按百分制评分，60 分及以上视为完成本次写作目标。
+            </div>
+        }
+        else
+        {
+            <div class="edu-score-panel">
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.Score</span>
+                    <span class="edu-score-label">得分</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.CorrectCount / @outcome.TotalCount</span>
+                    <span class="edu-score-label">答对题数</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.AccuracyRate.ToString("0.#")%</span>
+                    <span class="edu-score-label">正确率</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@outcome.MaxCombo</span>
+                    <span class="edu-score-label">最长连对</span>
+                </div>
+                <div class="edu-score-item">
+                    <span class="edu-score-value">@FormatDuration(outcome.DurationSeconds)</span>
+                    <span class="edu-score-label">用时</span>
+                </div>
+            </div>
+            <div class="h-alert h-alert-info">
+                得分规则：每题答对得 10 分，最长连对超过 3 题的部分额外加 5 分/题。
+            </div>
+        }
+
+        @foreach (var item in outcome.Items)
+        {
+            <div class="edu-question @(item.InputType == PracticeInputTypeEnum.Composition ? null : item.IsCorrect ? "edu-right" : "edu-wrong")">
+                <div class="edu-question-head">
+                    <span class="edu-question-index">@item.Sort.</span>
+                    @if (item.InputType == PracticeInputTypeEnum.Composition)
+                    {
+                        <span class="h-tag @(item.Score >= 60 ? "h-tag-green" : "h-tag-red")">@item.Score 分</span>
+                    }
+                    else
+                    {
+                        <span class="h-tag @(item.IsCorrect ? "h-tag-green" : "h-tag-red")">@(item.IsCorrect ? "答对" : "答错")</span>
+                    }
+                </div>
+                <PracticeStem Content="@item.Content" Compact="true" />
+                @if (item.InputType == PracticeInputTypeEnum.Composition)
+                {
+                    <div class="edu-analysis-box">
+                        <strong>我的作文</strong>
+                        <div class="edu-writing-review">@(string.IsNullOrWhiteSpace(item.StudentAnswer) ? "（未作答）" : item.StudentAnswer)</div>
+                        <div style="margin-top:10px;"><strong>写作要求：</strong>@item.Answer</div>
+                        @if (!string.IsNullOrWhiteSpace(item.Hint))
+                        {
+                            <div style="margin-top:10px;"><strong>AI 点评：</strong>@item.Hint</div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    @if (item.Options.Count > 0)
+                    {
+                        <div class="edu-options">
+                            @foreach (var option in item.Options)
+                            {
+                                <div class="edu-answer-option">
+                                    <span>@(option == item.Answer ? "✓" : option == item.StudentAnswer ? "✕" : "·")</span>
+                                    <span>@option</span>
+                                </div>
+                            }
+                        </div>
+                    }
+                    <div class="edu-analysis-box">
+                        我的答案：@(string.IsNullOrWhiteSpace(item.StudentAnswer) ? "（未作答）" : item.StudentAnswer) · 正确答案：@item.Answer
+                        @if (!string.IsNullOrWhiteSpace(item.Hint))
+                        {
+                            <div>@item.Hint</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(item.AudioText))
+                        {
+                            <div class="h-space" style="margin-top:6px;align-items:center;">
+                                <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.AudioText, false))">🔊 上句</button>
+                                @if (item.InputType == PracticeInputTypeEnum.Typing)
+                                {
+                                    <button class="h-btn h-btn-sm" @onclick="@(() => PlayAsync(item.Answer, false))">🔊 参考答案</button>
+                                }
+                                <span>原文：@item.AudioText</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+        </ChildContent>
+    </HCard>
+}
+
+<style>
+    .edu-writing-input {
+        width: 100%;
+        min-height: 320px;
+        padding: 12px 14px;
+        resize: vertical;
+        box-sizing: border-box;
+        font-family: inherit;
+        font-size: 15px;
+        line-height: 1.8;
+    }
+
+    .edu-writing-feedback {
+        background: #f5f7fa;
+        border: 1px solid #d9dee7;
+        color: #1d2129;
+    }
+
+    .edu-writing-review {
+        margin-top: 6px;
+        white-space: pre-wrap;
+        line-height: 1.8;
+    }
+
+    .edu-auto-next {
+        margin-left: 8px;
+        font-size: 13px;
+        opacity: .75;
+    }
+</style>
+
+@code {
+    [Parameter] public string? Game { get; set; }
+
+    // 路由参数只会以字符串传入，声明成 Guid 会在赋值时抛 InvalidCastException，这里收到字符串再解析
+    [Parameter] public string? Id { get; set; }
+
+    private enum Stage { Config, Playing, Finished }
+
+    private static readonly string[] PracticeGrades = ["小学", "初中", "高中"];
+
+    private Stage stage = Stage.Config;
+    private PracticeGameDto? gameInfo;
+    private PracticeGameTypeEnum gameType;
+    private int level = 1;
+    private int count = 10;
+    private string grade = "小学";
+    private string mode = string.Empty;
+    private string keyword = string.Empty;
+    private bool busy;
+    private string? error;
+
+    private string ModeName => gameInfo?.Modes.FirstOrDefault(m => m.Value == mode)?.Name ?? string.Empty;
+
+    private bool IsWritingSession => gameInfo?.IsWriting == true
+        || gameType is PracticeGameTypeEnum.ChineseWriting or PracticeGameTypeEnum.EnglishWriting;
+
+    private bool IsEnglishWriting => gameType == PracticeGameTypeEnum.EnglishWriting;
+
+    private string InputHint => current?.InputType switch
+    {
+        PracticeInputTypeEnum.Choice => "点选答案",
+        PracticeInputTypeEnum.Composition => "写作并提交",
+        _ => "输入答案"
+    };
+
+    private string WritingCountText
+    {
+        get
+        {
+            if (IsEnglishWriting)
+            {
+                var words = Regex.Matches(typingAnswer, @"\b[\w'-]+\b").Count;
+                return $"已写 {words} 词";
+            }
+
+            var characters = typingAnswer.Count(char.IsLetterOrDigit);
+            return $"已写 {characters} 字";
+        }
+    }
+
+    private string ConfigHint
+    {
+        get
+        {
+            if (gameInfo is null) return string.Empty;
+
+            if (gameInfo.IsWriting)
+            {
+                var theme = string.IsNullOrWhiteSpace(keyword) ? "自选主题" : $"「{keyword.Trim()}」";
+                return $"围绕{theme}写作，按 {grade} 水平生成写作要求，提交后获得百分制点评";
+            }
+
+            if (gameInfo.NeedsKeyword)
+            {
+                var term = string.IsNullOrWhiteSpace(keyword) ? "关键字" : $"「{keyword.Trim()}」";
+                return $"按{term}出含它的课内诗句填空，共 {gameInfo.MaxLevel} 关，第 3 关起要自己想一句";
+            }
+
+            var modeNote = ModeName.Length == 0 ? string.Empty : $"（{ModeName}模式）";
+            return $"{gameInfo.Name}{modeNote} 按 {grade} 出题，共 {gameInfo.MaxLevel} 关，关卡越高题目越难";
+        }
+    }
+
+    private Guid sessionId;
+    private List<PracticeQuestionDto> questions = [];
+    private int index;
+    private int combo;
+    private int correctCount;
+    private string typingAnswer = string.Empty;
+    private PracticeItemResultDto? feedback;
+    private Dictionary<Guid, string> answers = new();
+    private int elapsedSeconds;
+    private System.Threading.Timer? timer;
+    private PracticeResultDto? outcome;
+
+    /// <summary>答对后留一段时间让孩子看清反馈，再自动跳到下一题</summary>
+    private const int AutoAdvanceDelayMs = 900;
+    private bool autoAdvancePending;
+    private bool disposed;
+
+    private IJSObjectReference? ttsModule;
+    private bool showScript;
+    private bool speechBusy;
+    private Guid autoPlayedItemId;
+
+    private PracticeQuestionDto? current =>
+        index >= 0 && index < questions.Count ? questions[index] : null;
+
+    private string GameTitle => gameInfo is null ? "练习" : gameInfo.Icon + " " + gameInfo.Name;
+
+    /// <summary>从当前地址判断属于哪个分区，保证「返回列表」和侧边栏高亮落在同一处</summary>
+    private string ListUrl =>
+        Nav.ToBaseRelativePath(Nav.Uri).StartsWith("education/topic", StringComparison.OrdinalIgnoreCase)
+            ? "/education/topic"
+            : "/education/practice";
+
+    /// <summary>做题时把令字或模式写在标题上，孩子知道自己在玩哪一种</summary>
+    private string PlayTitle
+    {
+        get
+        {
+            if (IsWritingSession)
+            {
+                var theme = string.IsNullOrWhiteSpace(keyword) ? "主题写作" : $"「{keyword.Trim()}」";
+                return $"{GameTitle} · {theme}";
+            }
+
+            var note = string.IsNullOrWhiteSpace(keyword) ? ModeName : $"「{keyword.Trim()}」";
+            return note.Length == 0 ? $"{GameTitle} · 第 {level} 关" : $"{GameTitle} · {note} · 第 {level} 关";
+        }
+    }
+
+    private IEnumerable<int> Levels => Enumerable.Range(1, Math.Max(1, gameInfo?.MaxLevel ?? 1));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Guid.TryParse(Id, out var sessionId))
+        {
+            await LoadHistoryAsync(sessionId);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Id))
+        {
+            error = "练习记录地址无效，请从「练习记录」里点「回顾」进入。";
+            return;
+        }
+
+        var parsed = PracticeSlugs.FromSlug(Game);
+        if (parsed is null)
+        {
+            error = $"未识别的练习游戏「{Game}」";
+            return;
+        }
+
+        gameType = parsed.Value;
+        error = null;
+        outcome = null;
+        stage = Stage.Config;
+        keyword = string.Empty;
+        typingAnswer = string.Empty;
+        feedback = null;
+
+        try
+        {
+            var games = (await PracticeService.GetGamesAsync()).Data ?? [];
+            gameInfo = games.FirstOrDefault(g => g.GameType == gameType);
+            level = 1;
+            mode = gameInfo?.Modes.FirstOrDefault()?.Value ?? string.Empty;
+
+            if (gameInfo is not null)
+            {
+                count = gameInfo.CountOptions.FirstOrDefault(x => x >= 10);
+                if (count <= 0) count = gameInfo.CountOptions.FirstOrDefault(x => x > 0);
+                if (count <= 0) count = 10;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = $"加载游戏信息失败：{ex.Message}";
+        }
+    }
+
+    private async Task LoadHistoryAsync(Guid historyId)
+    {
+        try
+        {
+            outcome = (await PracticeService.GetResultAsync(historyId)).Data;
+            gameInfo = (await PracticeService.GetGamesAsync()).Data?
+                .FirstOrDefault(g => g.GameType == outcome?.GameType);
+            gameType = outcome?.GameType ?? default;
+            stage = Stage.Finished;
+        }
+        catch (Exception ex)
+        {
+            error = $"加载练习结果失败：{ex.Message}";
+        }
+    }
+
+    private async Task StartSession()
+    {
+        if (gameInfo?.NeedsKeyword == true && string.IsNullOrWhiteSpace(keyword))
+        {
+            Toast.Warning(gameInfo.IsWriting ? "请先输入一个写作主题" : $"请先输入一个关键字或词，例如「{gameInfo.KeywordHint.Replace("如：", string.Empty)}」");
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var result = await PracticeService.StartAsync(new StartPracticeInputDto
+            {
+                GameType = gameType,
+                Grade = grade,
+                Level = level,
+                Count = count,
+                Keyword = keyword.Trim(),
+                Mode = mode
+            });
+
+            var start = result.Data!;
+            sessionId = start.SessionId;
+            questions = start.Questions;
+            answers = new Dictionary<Guid, string>();
+            index = 0;
+            combo = 0;
+            correctCount = 0;
+            feedback = null;
+            typingAnswer = string.Empty;
+            EnsureBlanks();
+            showScript = false;
+            autoPlayedItemId = Guid.Empty;
+            elapsedSeconds = 0;
+            outcome = null;
+            stage = Stage.Playing;
+
+            timer = new System.Threading.Timer(_ => _ = InvokeAsync(() =>
+            {
+                elapsedSeconds++;
+                StateHasChanged();
+            }), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"开始练习失败：{ex.Message}", 6000);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    /// <summary>配置页输入完令字直接回车就能开局，省一次点击</summary>
+    private async Task OnKeywordKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !busy && !string.IsNullOrWhiteSpace(keyword))
+        {
+            await StartSession();
+        }
+    }
+
+    private async Task OnTypingKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !busy && !string.IsNullOrWhiteSpace(typingAnswer))
+        {
+            await SubmitTyped();
+        }
+    }
+
+    private Task SubmitTyped() => Answer(typingAnswer.Trim());
+
+    /// <summary>对话题的空格：一词一格，格子数由服务端按参考答案词数给出</summary>
+    private string[] blankAnswers = [];
+
+    private IEnumerable<int> Slots => Enumerable.Range(0, current?.BlankCount ?? 0);
+
+    private string BlankKey(int index) => $"{current?.Id}-{index}";
+
+    private string JoinedBlanks => string.Join(' ', blankAnswers
+        .Where(x => !string.IsNullOrWhiteSpace(x))
+        .Select(x => x.Trim()));
+
+    private void EnsureBlanks()
+    {
+        var need = current?.BlankCount ?? 0;
+        if (blankAnswers.Length != need)
+        {
+            Array.Resize(ref blankAnswers, need);
+        }
+        else
+        {
+            Array.Clear(blankAnswers);
+        }
+    }
+
+    private void OnBlankInput(int index, ChangeEventArgs args)
+    {
+        if (index < blankAnswers.Length)
+        {
+            blankAnswers[index] = args.Value?.ToString() ?? string.Empty;
+        }
+    }
+
+    private async Task OnBlankKeyUp(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !busy && !string.IsNullOrWhiteSpace(JoinedBlanks))
+        {
+            await SubmitBlanks();
+        }
+    }
+
+    private Task SubmitBlanks() => Answer(JoinedBlanks);
+
+    private async Task Answer(string answer)
+    {
+        if (current is null) return;
+
+        busy = true;
+        try
+        {
+            var result = await PracticeService.SubmitItemAsync(new SubmitPracticeItemInputDto
+            {
+                SessionId = sessionId,
+                ItemId = current.Id,
+                Answer = answer
+            });
+
+            feedback = result.Data;
+            answers[current.Id] = answer;
+
+            if (feedback is not null)
+            {
+                combo = feedback.Combo;
+                correctCount = feedback.CorrectCount;
+
+                // 作文要孩子读完 AI 点评，答错要留下正确答案可看，这两种都不自动跳
+                if (feedback.IsCorrect && current.InputType != PracticeInputTypeEnum.Composition)
+                {
+                    ScheduleAutoNext();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"提交失败：{ex.Message}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void ScheduleAutoNext()
+    {
+        autoAdvancePending = true;
+        _ = AutoAdvanceAsync();
+    }
+
+    /// <summary>延迟挂在事件循环之外，靠「反馈还在不在」作废：期间手动翻页、重开一局、离开页面都不再跳转</summary>
+    private async Task AutoAdvanceAsync()
+    {
+        try
+        {
+            await Task.Delay(AutoAdvanceDelayMs);
+            if (disposed) return;
+
+            await InvokeAsync(async () =>
+            {
+                if (stage != Stage.Playing || feedback is not { IsCorrect: true }) return;
+
+                await Next();
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task Next()
+    {
+        autoAdvancePending = false;
+        feedback = null;
+        typingAnswer = string.Empty;
+        showScript = false;
+
+        if (index + 1 >= questions.Count)
+        {
+            await Finish();
+            return;
+        }
+
+        index++;
+        EnsureBlanks();
+    }
+
+    private async Task Finish()
+    {
+        timer?.Dispose();
+        timer = null;
+        busy = true;
+
+        try
+        {
+            var input = new SubmitPracticeInputDto
+            {
+                DurationSeconds = elapsedSeconds,
+                Items = questions.Select(question => new PracticeAnswerInputDto
+                {
+                    ItemId = question.Id,
+                    Answer = answers.TryGetValue(question.Id, out var answer) ? answer : null
+                }).ToList()
+            };
+
+            outcome = (await PracticeService.SubmitAsync(sessionId, input)).Data;
+            stage = Stage.Finished;
+            Toast.Success(IsWritingSession
+                ? $"本次写作得分 {outcome?.Score ?? 0} 分"
+                : $"本局得分 {outcome?.Score ?? 0} 分，答对 {outcome?.CorrectCount ?? 0}/{outcome?.TotalCount ?? 0} 题");
+        }
+        catch (Exception ex)
+        {
+            Toast.Error($"结算失败：{ex.Message}", 6000);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private void Restart()
+    {
+        stage = Stage.Config;
+        outcome = null;
+        showScript = false;
+        autoPlayedItemId = Guid.Empty;
+        questions = [];
+        index = 0;
+        combo = 0;
+        correctCount = 0;
+        feedback = null;
+        answers = new Dictionary<Guid, string>();
+        elapsedSeconds = 0;
+        StateHasChanged();
+    }
+
+    private static string FormatDuration(int seconds) =>
+        seconds < 60 ? $"{seconds} 秒" : $"{seconds / 60} 分 {seconds % 60} 秒";
+
+    private void ToggleScript() => showScript = !showScript;
+
+    /// <summary>
+    /// 朗读：先放服务端 Edge 在线朗读合成的人声，浏览器本地合成只在合成失败时兜底。
+    /// 很多机器只装了中文桌面音色，英文交给它会念得洋腔洋调，所以本地合成不作首选；
+    /// 自动播放被浏览器策略拦下时也不兜底，等孩子自己点播放。
+    /// </summary>
+    private async Task PlayAsync(string? text, bool slow = false)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        speechBusy = true;
+        StateHasChanged();
+        try
+        {
+            ttsModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/H.Education.Web/js/tts.js");
+
+            var url = Nav.ToAbsoluteUri($"/api/education/speech?text={Uri.EscapeDataString(text)}").ToString();
+            var status = await ttsModule.InvokeAsync<string>("playAudio", url, slow ? 0.7 : 1.0);
+            if (status == "error")
+            {
+                await ttsModule.InvokeAsync<bool>("speak", text, slow ? 0.6 : 0.9);
+            }
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
+        {
+            // 不弹错误打断答题，孩子点「看原文」即可
+        }
+        finally
+        {
+            speechBusy = false;
+        }
+    }
+
+    private async Task StopSpeechAsync()
+    {
+        if (ttsModule is null) return;
+
+        try
+        {
+            await ttsModule.InvokeVoidAsync("stop");
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
+        {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // 进入新的一题自动放一遍录音；已经作答（显示反馈）后不再重复播
+        if (stage != Stage.Playing || current is null || feedback is not null) return;
+
+        if (!string.IsNullOrWhiteSpace(current.AudioText) && current.Id != autoPlayedItemId)
+        {
+            autoPlayedItemId = current.Id;
+            await PlayAsync(current.AudioText);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        timer?.Dispose();
+        timer = null;
+
+        await StopSpeechAsync();
+
+        if (ttsModule is not null)
+        {
+            try
+            {
+                await ttsModule.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
+            {
+            }
+
+            ttsModule = null;
+        }
+
+        GC.SuppressFinalize(this);
+    }
+}

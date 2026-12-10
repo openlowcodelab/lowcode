@@ -1,21 +1,16 @@
-﻿using H.LowCode.DesignEngine.Model;
+﻿using H.Abp.Application.Contracts;
 using H.LowCode.MetaSchema.DesignEngine;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using Volo.Abp.Application.Services;
+using H.Util.Base;
 
 namespace H.LowCode.DesignEngine.Application.Contracts;
 
-public interface IComponentLibraryAppService : IApplicationService
+public interface IComponentLibraryAppService : IAppService
 {
-    Task<List<ComponentLibrarySchema>> GetListAsync();
+    Task<BaseOutput<List<ComponentLibrarySchema>>> GetListAsync();
 
-    Task<ComponentLibrarySchema> GetByIdAsync(string libraryId);
+    Task<BaseOutput<ComponentLibrarySchema>> GetByIdAsync(string libraryId);
 
-    Task<bool> SaveAsync(ComponentLibrarySchema componentLibrary);
+    Task<BaseOutput<bool>> SaveAsync(ComponentLibrarySchema componentLibrary);
 
-    Task<bool> DeleteAsync(string libraryId);
+    Task<BaseOutput<bool>> DeleteAsync(string libraryId);
 }

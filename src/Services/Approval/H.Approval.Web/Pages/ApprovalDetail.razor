@@ -4,6 +4,7 @@
 @inject IApprovalInstanceAppService InstanceService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
 <PageTitle>审批详情</PageTitle>
 
@@ -13,6 +14,7 @@
 }
 else
 {
+    <div class="page-fill">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
         <h3 style="margin: 0;">@instance.Title</h3>
         <button class="h-btn h-btn-ghost h-btn-sm" @onclick="GoBack">返回</button>
@@ -78,6 +80,7 @@ else
             </HTable>
         </HCard>
     </div>
+    </div>
 }
 
 @code {
@@ -90,11 +93,11 @@ else
     {
         try
         {
-            instance = await InstanceService.GetByIdAsync(InstanceId);
+            instance = (await InstanceService.GetByIdAsync(InstanceId)).Data;
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"加载失败: {ex.Message}");
+            Toast.Error($"加载失败: {ex.Message}");
         }
     }
 

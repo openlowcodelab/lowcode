@@ -4,8 +4,9 @@
 @inject IApprovalDefinitionAppService DefinitionService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
-<div class="start-approval">
+<div class="start-approval page-fill">
     <div class="start-header">
         <div class="start-search">
             <span class="start-search-icon">🔍</span>
@@ -93,13 +94,13 @@
     {
         try
         {
-            var all = await DefinitionService.GetAllAsync();
+            var all = (await DefinitionService.GetAllAsync()).Data ?? new List<ApprovalDefinitionDto>();
             // 仅展示已启用的审批定义
             approvalDefinitions = all.Where(d => d.IsEnabled).ToList();
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"加载审批定义失败: {ex.Message}");
+            Toast.Error($"加载审批定义失败: {ex.Message}");
         }
         finally
         {

@@ -1,4 +1,4 @@
-﻿@namespace H.LowCode.MyApp
+@namespace H.LowCode.MyApp
 @inherits LowCodeComponentBase
 
 @inject IDataSourceAppService DataSourceAppService
@@ -37,9 +37,9 @@
                     </label>
                 </td>
                 <td>
-                    <div class="space">
+                    <div class="row-actions">
                         <a @onclick='() => EditAsync(item.Id)'>编辑</a>
-                        <a @onclick='() => DeleteAsync(item.Id)' style="color:#ff4d4f">删除</a>
+                        <a @onclick='() => DeleteAsync(item.Id)' class="danger">删除</a>
                     </div>
                 </td>
             </tr>
@@ -52,7 +52,7 @@
         <tr>
             <th>表名</th>
             <td>
-                <input class="inp" @bind="_dataSource.Name" disabled="@(!_dataSource.Name.IsNullOrEmpty())" />
+                <input class="inp" @bind="_dataSource.Name" disabled="@(!string.IsNullOrEmpty(_dataSource.Name))" />
             </td>
         </tr>
         <tr>
@@ -128,7 +128,7 @@
                         {
                             @if (field.IsPrimaryKey)
                             {
-                                <span style="color:#ff4d4f;">是</span>
+                                <span style="color:#F53F3F;">是</span>
                             }
                             else
                             {
@@ -145,7 +145,7 @@
                         {
                             @if(field.IsUnique)
                             {
-                                <span style="color:#ff4d4f;">是</span>
+                                <span style="color:#F53F3F;">是</span>
                             }
                             else
                             {
@@ -166,7 +166,7 @@
                             }
                             else
                             {
-                                <span style="color:#ff4d4f;">否</span>
+                                <span style="color:#F53F3F;">否</span>
                             }
                         }
                         else
@@ -175,16 +175,18 @@
                         }
                     </td>
                     <td>
+                        <div class="row-actions">
                         @if (!_fieldEditCache[field.Id].edit)
                         {
                             <a @onclick='() => FieldStartEdit(field.Id)'>编辑</a>
-                            <a @onclick='() => DeleteFieldAsync(field.Id)' style="color:#ff4d4f">删除</a>
+                            <a @onclick='() => DeleteFieldAsync(field.Id)' class="danger">删除</a>
                         }
                         else
                         {
                             <a @onclick='() => SaveFieldAsync(field.Id)' class="save">保存</a>
                             <a @onclick='() => FieldCancelEditAsync(field.Id)'>取消</a>
                         }
+                        </div>
                     </td>
                 </tr>
             }
@@ -220,12 +222,12 @@
 
     private async Task<IList<DataSourceListModel>> LoadDataSourcesAsync(int pageIndex, int pageSize)
     {
-        return await DataSourceAppService.GetListAsync(AppId, new() { DataSourceType = ComponentDataSourceTypeEnum.DB });
+        return (await DataSourceAppService.GetListAsync(AppId, new() { DataSourceType = ComponentDataSourceTypeEnum.DB })).Data;
     }
 
     private async Task<DataSourceSchema> GetDataSourceAsync(string dataSourceId)
     {
-        var dataSourceSchema = await DataSourceAppService.GetByIdAsync(AppId, dataSourceId);
+        var dataSourceSchema = (await DataSourceAppService.GetByIdAsync(AppId, dataSourceId)).Data!;
 
         //初始化缓存
         foreach (var item in dataSourceSchema.TableFields)
@@ -246,7 +248,7 @@
         {
             _visible = false;
             //_form.Submit();
-            await Message.SuccessAsync("保存成功");
+            Toast.Success("保存成功");
             //_form.Reset();
 
             //StateHasChanged();
@@ -254,7 +256,7 @@
         else
         {
             _visible = true;
-            await Message.ErrorAsync($"保存失败");
+            Toast.Error($"保存失败");
         }
         // }
         // else
@@ -272,10 +274,10 @@
     {
         //过滤空字段
         _dataSource.TableFields = _dataSource.TableFields
-            .Where(t => !t.Name.IsNullOrEmpty() && !t.DisplayName.IsNullOrEmpty())
+            .Where(t => !string.IsNullOrEmpty(t.Name) && !string.IsNullOrEmpty(t.DisplayName))
             .ToList();
 
-        return await DataSourceAppService.SaveAsync(AppId, _dataSource);
+        return (await DataSourceAppService.SaveAsync(AppId, _dataSource)).Data == true;
     }
 
     private async Task CreateAsync()
@@ -307,7 +309,7 @@
     {
         await DataSourceAppService.DeleteAsync(AppId, id);
 
-        await Message.SuccessAsync("删除成功！");
+        Toast.Success("删除成功！");
     }
 
     private async Task PublishAsync(string id)
@@ -332,7 +334,7 @@
     private async Task SaveFieldAsync(string id)
     {
         await Task.Delay(1);
-        var index = _dataSource.TableFields.FindIndex(item => item.Id == id);
+        var index = _dataSource.TableFields.ToList().FindIndex(item => item.Id == id);
         _dataSource.TableFields[index] = _fieldEditCache[id].field; // apply the copy to data source
         _fieldEditCache[id] = (false, _dataSource.TableFields[index]); // don't affect rows in editing
 

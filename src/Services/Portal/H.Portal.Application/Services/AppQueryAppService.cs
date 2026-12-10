@@ -1,6 +1,5 @@
 using H.AppDrawer.Components;
-using H.Portal.Application.Contracts;
-using System.Text.Json;
+using H.Util.Base;
 using Volo.Abp;
 using Volo.Abp.Application.Services;
 
@@ -8,9 +7,10 @@ namespace H.Portal.Application;
 
 /// <summary>
 /// 应用查询服务（只读），负责从 JSON 文件读取应用数据
+/// 前端通过 HttpClient 调用 /api/app/app-query/*（ABP 约定路由）
 /// </summary>
 [RemoteService]
-public class AppQueryAppService : ApplicationService, IAppQueryAppService
+public class AppQueryAppService : ApplicationService
 {
     private readonly string _jsonFilePath;
 
@@ -20,33 +20,53 @@ public class AppQueryAppService : ApplicationService, IAppQueryAppService
     }
 
     /// <summary>
-    /// 查找 apps.json 文件
+    /// 定位 apps.json 文件：宿主可能从项目目录(dotnet run)或输出目录(直接运行 exe)启动，
+    /// 仅依赖工作目录会静默取不到应用列表，故按候选位置逐级向上探测
     /// </summary>
-    private string FindAppsJsonFile()
+    private static string FindAppsJsonFile()
     {
-#if DEBUG
-        var jsonFilePath = Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "System", "SystemPortal", "data", "apps.json");
-        return jsonFilePath;
-#else
-        var jsonFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "apps.json");
-        return jsonFilePath;
-#endif
+        var startDirectories = new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory };
+
+        // 发布布局：data 目录与可执行文件同级
+        foreach (var start in startDirectories)
+        {
+            var besideExecutable = Path.Combine(start, "data", "apps.json");
+            if (File.Exists(besideExecutable))
+            {
+                return besideExecutable;
+            }
+        }
+
+        // 仓库布局：向上查找 System/SystemPortal/data/apps.json
+        foreach (var start in startDirectories)
+        {
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                var inRepository = Path.Combine(dir.FullName, "System", "SystemPortal", "data", "apps.json");
+                if (File.Exists(inRepository))
+                {
+                    return inRepository;
+                }
+            }
+        }
+
+        return Path.Combine(Directory.GetCurrentDirectory(), "System", "SystemPortal", "data", "apps.json");
     }
 
     /// <summary>
     /// 获取所有应用分类
     /// </summary>
-    public async Task<AppCategoryInfo[]> GetAllCategoriesAsync()
+    public async Task<BaseOutput<AppCategoryInfo[]>> GetAllCategoriesAsync()
     {
-        return LoadAppsFromJson();
+        return new(LoadAppsFromJson());
     }
 
     /// <summary>
     /// 获取所有应用（扁平化）
     /// </summary>
-    public async Task<AppItemInfo[]> GetAllAppsAsync()
+    public async Task<BaseOutput<AppItemInfo[]>> GetAllAppsAsync()
     {
-        var categories = await GetAllCategoriesAsync();
+        var categories = (await GetAllCategoriesAsync()).Data ?? [];
         var allApps = new List<AppItemInfo>();
 
         foreach (var category in categories)
@@ -57,26 +77,26 @@ public class AppQueryAppService : ApplicationService, IAppQueryAppService
             }
         }
 
-        return allApps.OrderBy(a => a.Order).ToArray();
+        return new(allApps.OrderBy(a => a.Order).ToArray());
     }
 
     /// <summary>
     /// 根据 ID 获取应用
     /// </summary>
-    public async Task<AppItemInfo?> GetAppByIdAsync(string appId)
+    public async Task<BaseOutput<AppItemInfo?>> GetAppByIdAsync(string appId)
     {
-        var categories = await GetAllCategoriesAsync();
+        var categories = (await GetAllCategoriesAsync()).Data ?? [];
 
         foreach (var category in categories)
         {
             var app = category.Apps?.FirstOrDefault(a => a.Id == appId);
             if (app != null)
             {
-                return app;
+                return new(app);
             }
         }
 
-        return null;
+        return new(null);
     }
 
     /// <summary>
@@ -103,6 +123,7 @@ public class AppQueryAppService : ApplicationService, IAppQueryAppService
         {
             if (!File.Exists(_jsonFilePath))
             {
+                Console.WriteLine($"未找到 apps.json，应用列表为空: {_jsonFilePath}");
                 return [];
             }
 

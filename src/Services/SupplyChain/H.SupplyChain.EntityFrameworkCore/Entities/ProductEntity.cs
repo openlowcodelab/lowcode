@@ -1,7 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using Volo.Abp.Domain.Entities.Auditing;
+﻿using Volo.Abp.Domain.Entities.Auditing;
 using Volo.Abp.MultiTenancy;
 
 namespace H.SupplyChain.EntityFrameworkCore;
@@ -9,7 +6,7 @@ namespace H.SupplyChain.EntityFrameworkCore;
 /// <summary>
 /// 商品主表（存储商品基本信息）
 /// </summary>
-public class ProductEntity : FullAuditedEntity<Guid>, IMultiTenant
+public class ProductEntity : AuditedEntity<long>, IMultiTenant
 {
     /// <summary>租户ID（多租户）</summary>
     public virtual Guid? TenantId { get; set; }

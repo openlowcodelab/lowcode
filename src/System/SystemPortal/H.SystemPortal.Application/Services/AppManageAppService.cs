@@ -1,5 +1,6 @@
 using H.AppDrawer.Components;
 using H.SystemPortal.Application.Contracts;
+using H.Util.Base;
 using System.Text.Json;
 using Volo.Abp;
 using Volo.Abp.Application.Services;
@@ -20,37 +21,58 @@ public class AppManageAppService : ApplicationService, IAppManageAppService
     }
 
     /// <summary>
-    /// 查找 apps.json 文件
+    /// 定位 apps.json 文件：宿主可能从项目目录(dotnet run)或输出目录(直接运行 exe)启动，
+    /// 仅依赖工作目录会静默取不到应用列表，故按候选位置逐级向上探测。
+    /// 与 AppQueryAppService 使用同一套规则，保证管理页读写的文件与应用抽屉读到的是同一份
     /// </summary>
-    private string FindAppsJsonFile()
+    private static string FindAppsJsonFile()
     {
-#if DEBUG
-        var jsonFilePath = Path.Combine(Directory.GetCurrentDirectory(), "..", "..", "..", "System", "SystemPortal", "data", "apps.json");
-        return jsonFilePath;
-#else
-        var jsonFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "apps.json");
-        return jsonFilePath;
-#endif
+        var startDirectories = new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory };
+
+        // 发布布局：data 目录与可执行文件同级
+        foreach (var start in startDirectories)
+        {
+            var besideExecutable = Path.Combine(start, "data", "apps.json");
+            if (File.Exists(besideExecutable))
+            {
+                return besideExecutable;
+            }
+        }
+
+        // 仓库布局：向上查找 System/SystemPortal/data/apps.json
+        foreach (var start in startDirectories)
+        {
+            for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+            {
+                var inRepository = Path.Combine(dir.FullName, "System", "SystemPortal", "data", "apps.json");
+                if (File.Exists(inRepository))
+                {
+                    return inRepository;
+                }
+            }
+        }
+
+        return Path.Combine(Directory.GetCurrentDirectory(), "System", "SystemPortal", "data", "apps.json");
     }
 
     /// <summary>
     /// 获取所有应用分类
     /// </summary>
-    public async Task<AppCategoryInfo[]> GetAllCategoriesAsync()
+    public async Task<BaseOutput<AppCategoryInfo[]>> GetAllCategoriesAsync()
     {
-        return LoadAppsFromJson();
+        return new(LoadAppsFromJson());
     }
 
     /// <summary>
     /// 添加新应用
     /// </summary>
-    public async Task<bool> AddAppAsync(string categoryId, AppItemInfo app)
+    public async Task<BaseOutput<bool>> AddAppAsync(string categoryId, AppItemInfo app)
     {
         try
         {
             var appData = LoadAppData();
             var category = appData.AppCategories.FirstOrDefault(c => c.CategoryName == categoryId);
-            
+
             if (category == null)
             {
                 // 创建新分类
@@ -61,156 +83,156 @@ public class AppManageAppService : ApplicationService, IAppManageAppService
                 };
                 appData.AppCategories.Add(category);
             }
-            
+
             if (category.Apps == null)
             {
                 category.Apps = [];
             }
-            
+
             // 检查 ID 是否已存在
             if (category.Apps.Any(a => a.Id == app.Id))
             {
                 throw new Exception($"应用 ID '{app.Id}' 已存在");
             }
-            
+
             category.Apps.Add(app);
-            
+
             await SaveAppDataAsync(appData);
-            
-            return true;
+
+            return new(true);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"添加应用失败: {ex.Message}");
-            return false;
+            return new(false);
         }
     }
 
     /// <summary>
     /// 更新应用
     /// </summary>
-    public async Task<bool> UpdateAppAsync(string appId, AppItemInfo updatedApp)
+    public async Task<BaseOutput<bool>> UpdateAppAsync(string appId, AppItemInfo updatedApp)
     {
         try
         {
             var appData = LoadAppData();
-            
+
             foreach (var category in appData.AppCategories)
             {
                 var appIndex = category.Apps?.FindIndex(a => a.Id == appId) ?? -1;
-                
+
                 if (appIndex >= 0 && category.Apps != null)
                 {
                     category.Apps[appIndex] = updatedApp;
-                    
+
                     await SaveAppDataAsync(appData);
-                    
-                    return true;
+
+                    return new(true);
                 }
             }
-            
+
             throw new Exception($"应用 ID '{appId}' 不存在");
         }
         catch (Exception ex)
         {
             Console.WriteLine($"更新应用失败: {ex.Message}");
-            return false;
+            return new(false);
         }
     }
 
     /// <summary>
     /// 删除应用
     /// </summary>
-    public async Task<bool> DeleteAppAsync(string appId)
+    public async Task<BaseOutput<bool>> DeleteAppAsync(string appId)
     {
         try
         {
             var appData = LoadAppData();
-            
+
             foreach (var category in appData.AppCategories)
             {
                 var app = category.Apps?.FirstOrDefault(a => a.Id == appId);
-                
+
                 if (app != null && category.Apps != null)
                 {
                     category.Apps.Remove(app);
-                    
+
                     await SaveAppDataAsync(appData);
-                    
-                    return true;
+
+                    return new(true);
                 }
             }
-            
+
             throw new Exception($"应用 ID '{appId}' 不存在");
         }
         catch (Exception ex)
         {
             Console.WriteLine($"删除应用失败: {ex.Message}");
-            return false;
+            return new(false);
         }
     }
 
     /// <summary>
     /// 添加分类
     /// </summary>
-    public async Task<bool> AddCategoryAsync(string categoryName)
+    public async Task<BaseOutput<bool>> AddCategoryAsync(string categoryName)
     {
         try
         {
             var appData = LoadAppData();
-            
+
             if (appData.AppCategories.Any(c => c.CategoryName == categoryName))
             {
                 throw new Exception($"分类 '{categoryName}' 已存在");
             }
-            
+
             appData.AppCategories.Add(new AppCategoryInfo
             {
                 CategoryName = categoryName,
                 Apps = new List<AppItemInfo>()
             });
-            
+
             await SaveAppDataAsync(appData);
-            
-            return true;
+
+            return new(true);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"添加分类失败: {ex.Message}");
-            return false;
+            return new(false);
         }
     }
 
     /// <summary>
     /// 删除分类
     /// </summary>
-    public async Task<bool> DeleteCategoryAsync(string categoryName)
+    public async Task<BaseOutput<bool>> DeleteCategoryAsync(string categoryName)
     {
         try
         {
             var appData = LoadAppData();
             var category = appData.AppCategories.FirstOrDefault(c => c.CategoryName == categoryName);
-            
+
             if (category == null)
             {
                 throw new Exception($"分类 '{categoryName}' 不存在");
             }
-            
+
             if (category.Apps != null && category.Apps.Count > 0)
             {
                 throw new Exception($"分类 '{categoryName}' 下还有应用，无法删除");
             }
-            
+
             appData.AppCategories.Remove(category);
-            
+
             await SaveAppDataAsync(appData);
-            
-            return true;
+
+            return new(true);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"删除分类失败: {ex.Message}");
-            return false;
+            return new(false);
         }
     }
 
@@ -223,9 +245,9 @@ public class AppManageAppService : ApplicationService, IAppManageAppService
         {
             return new AppData();
         }
-        
+
         var jsonContent = File.ReadAllText(_jsonFilePath);
-                
+
         var appData = jsonContent.FromJson<AppData>();
         return appData ?? new AppData();
     }
@@ -240,16 +262,16 @@ public class AppManageAppService : ApplicationService, IAppManageAppService
             WriteIndented = true,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
-        
+
         var jsonContent = JsonSerializer.Serialize(appData, options);
-        
+
         // 确保目录存在
         var directory = Path.GetDirectoryName(_jsonFilePath);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
         {
             Directory.CreateDirectory(directory);
         }
-        
+
         await File.WriteAllTextAsync(_jsonFilePath, jsonContent);
     }
 
@@ -262,6 +284,7 @@ public class AppManageAppService : ApplicationService, IAppManageAppService
         {
             if (!File.Exists(_jsonFilePath))
             {
+                Console.WriteLine($"未找到 apps.json，应用列表为空: {_jsonFilePath}");
                 return [];
             }
 

@@ -1,0 +1,506 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKeyDown" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@_humanMoves</span><span class="mg-stat-label">你的手数</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@($"{_wins}/{_losses}")</span><span class="mg-stat-label">胜 / 负</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_undos</span><span class="mg-stat-label">悔棋次数</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@(_over ? _lastRaw.ToString() : "—")</span><span class="mg-stat-label">本局得分</span></div>
+                <div class="mg-stat"><span class="mg-stat-value mg-gomoku-status">@TurnText</span><span class="mg-stat-label">当前回合</span></div>
+            </div>
+
+            <div class="mg-controls">
+                <button class="h-btn" disabled="@(!CanUndo)" @onclick="Undo">悔棋</button>
+                <button class="h-btn h-btn-primary" @onclick="Restart">重新开局</button>
+            </div>
+
+            <p class="mg-gomoku-tip">你执黑先行，横、竖、斜任意方向先连成五子者获胜；键盘 U 悔棋、R 重开。</p>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-gomoku-board @BoardClass">
+                <div class="mg-gomoku-lines" aria-hidden="true"></div>
+                @foreach (var (sr, sc) in StarPoints)
+                {
+                    <span class="mg-gomoku-star" style="@($"left:calc({sc} * 100% / {Size - 1});top:calc({sr} * 100% / {Size - 1})")"></span>
+                }
+                @for (var r = 0; r < Size; r++)
+                {
+                    for (var c = 0; c < Size; c++)
+                    {
+                        var rr = r;
+                        var cc = c;
+                        <button class="mg-gomoku-cell @CellClass(rr, cc)"
+                                style="@($"left:calc({cc} * 100% / {Size - 1});top:calc({rr} * 100% / {Size - 1})")"
+                                disabled="@(_over || _thinking || _grid[rr, cc] != 0)"
+                                @onclick="@(() => PlayerPlay(rr, cc))">
+                            @if (_grid[rr, cc] == 1)
+                            {
+                                <span class="mg-gomoku-stone mg-gomoku-stone-black @LastMark(rr, cc)"></span>
+                            }
+                            else if (_grid[rr, cc] == 2)
+                            {
+                                <span class="mg-gomoku-stone mg-gomoku-stone-white @LastMark(rr, cc)"></span>
+                            }
+                        </button>
+                    }
+                }
+            </div>
+
+            @if (_over)
+            {
+                <div class="mg-notice @ResultClass">@ResultText</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Size, int Lookahead, int ThinkMs, int Par);
+
+    /// <summary>
+    /// 三档都是 15×15 标准棋盘：简单为纯贪心且带随机扰动（会偶尔漏防），
+    /// 中等为 1 层准确评估，挑战在高分候选上再做一层对手应对搜索（能防双三 / 双四）。
+    /// Par 是「一局好局」的原始分参照值，归一化满分线。
+    /// </summary>
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(15, 1, 600, 240),
+        GameDifficulty.Hard => new(15, 2, 340, 380),
+        _ => new(15, 1, 450, 300)
+    };
+
+    private const int Size = 15;
+    private const int Black = 1;   // 玩家
+    private const int White = 2;   // 电脑
+    private const int FiveWin = 10_000_000;      // 落子即成五连的分数门槛
+    private const int LosePenalty = 50_000_000;  // 让对手下一步能五连的候选点罚分
+
+    private static readonly (int Dr, int Dc)[] DirDelta = [(1, 0), (0, 1), (1, 1), (1, -1)];
+    private static readonly int[] Signs = [1, -1];
+    private static readonly (int R, int C)[] StarPoints = [(3, 3), (3, 11), (7, 7), (11, 3), (11, 11)];
+
+    private readonly Random _rand = new();
+    private readonly List<(int R, int C)> _history = [];
+    private readonly HashSet<(int R, int C)> _winSet = [];
+    private int[,] _grid = new int[Size, Size];
+    private ElementReference focusTarget;
+    private GamePreset _conf = Preset(GameDifficulty.Normal);
+    private bool _over;
+    private bool _thinking;
+    private bool _disposed;
+    private int _generation;
+    private int _result;           // 0 未结束 / 1 胜 / 2 负 / 3 平
+    private int _humanMoves;
+    private int _undos;
+    private int _wins;
+    private int _losses;
+    private int _draws;
+    private int _lastRaw;
+    private (int R, int C) _lastMove = (-1, -1);
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+
+    protected override void OnInitialized() => NewGame();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RefocusAsync(focusTarget);
+    }
+
+    private bool CanPlay => !_over && !_thinking;
+
+    private bool CanUndo => !_over && !_thinking && _history.Count > 0;
+
+    private string TurnText => _over
+        ? _result switch { 1 => "你获胜", 2 => "电脑胜", _ => "平局" }
+        : _thinking ? "电脑思考" : "轮到你";
+
+    private string BoardClass => _over ? string.Empty : _thinking ? "mg-gomoku-thinking" : "mg-gomoku-playable";
+
+    private string ResultClass => _result switch { 1 => "mg-notice-win", 2 => "mg-notice-lose", _ => "mg-notice-info" };
+
+    private string ResultText => _result switch
+    {
+        1 => $"🎉 五连成线，你赢了！共用 {_humanMoves} 手",
+        2 => "🤖 电脑连成五子，这局输了",
+        _ => "🤝 棋盘已满，本局平局"
+    };
+
+    private void Restart()
+    {
+        // 电脑思考中重开：换代作废挂起的落子流程，再直接开新局
+        _generation++;
+        NewGame();
+    }
+
+    private void NewGame()
+    {
+        _conf = Preset(Level);
+        _grid = new int[Size, Size];
+        _history.Clear();
+        _winSet.Clear();
+        _over = false;
+        _thinking = false;
+        _result = 0;
+        _humanMoves = 0;
+        _undos = 0;
+        _lastRaw = 0;
+        _lastMove = (-1, -1);
+        MarkStart();
+    }
+
+    private async Task PlayerPlay(int r, int c)
+    {
+        if (!CanPlay || _grid[r, c] != 0) return;
+        await Place(Black, r, c);
+        if (_over) return;
+        await ScheduleAiAsync();
+    }
+
+    /// <summary>悔棋一次撤销「玩家 + 电脑」两手；思考中或已结算不允许</summary>
+    private void Undo()
+    {
+        if (!CanUndo) return;
+        _undos++;
+        var pop = Math.Min(2, _history.Count);
+        for (var i = 0; i < pop; i++)
+        {
+            var (r, c) = _history[^1];
+            if (_grid[r, c] == Black) _humanMoves--;
+            _grid[r, c] = 0;
+            _history.RemoveAt(_history.Count - 1);
+        }
+        _lastMove = _history.Count > 0 ? _history[^1] : (-1, -1);
+        _winSet.Clear();
+    }
+
+    private async Task Place(int color, int r, int c)
+    {
+        _grid[r, c] = color;
+        _history.Add((r, c));
+        _lastMove = (r, c);
+        if (color == Black) _humanMoves++;
+
+        if (FindWin(_grid, Size, r, c) is { } line)
+        {
+            foreach (var cell in line) _winSet.Add(cell);
+            await SettleAsync(color == Black);
+            return;
+        }
+        if (_history.Count >= Size * Size) await SettleDrawAsync();
+    }
+
+    /// <summary>电脑落子：延迟 ThinkMs 制造思考感，_thinking 期间禁止玩家操作；generation 防止重开后旧流程继续落子</summary>
+    private async Task ScheduleAiAsync()
+    {
+        if (_thinking || _disposed || _over) return;
+        _thinking = true;
+        var generation = _generation;
+        try
+        {
+            await Task.Delay(_conf.ThinkMs);
+            if (_disposed || generation != _generation || _over) return;
+            var move = ChooseAiMove(_grid, Size, _conf.Lookahead, Level == GameDifficulty.Easy, _rand);
+            if (_disposed || generation != _generation || _over) return;
+            if (move is { } mv) await Place(White, mv.R, mv.C);
+            else if (_history.Count < Size * Size) return;
+        }
+        finally
+        {
+            if (!_disposed && generation == _generation)
+            {
+                _thinking = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task SettleAsync(bool won)
+    {
+        _over = true;
+        if (won)
+        {
+            _result = 1;
+            _wins++;
+            _lastRaw = Math.Max(0, _conf.Par + Math.Max(0, 36 - _humanMoves) * 10 - _undos * 20);
+            await ReportAsync(_lastRaw, GameResults.Win, $"你 {_humanMoves} 手取胜 · 胜 {_wins} 负 {_losses}");
+        }
+        else
+        {
+            _result = 2;
+            _losses++;
+            _lastRaw = Math.Max(20, _humanMoves * 3);
+            await ReportAsync(_lastRaw, GameResults.Lose, $"你坚持 {_humanMoves} 手落败 · 胜 {_wins} 负 {_losses}");
+        }
+    }
+
+    private async Task SettleDrawAsync()
+    {
+        _over = true;
+        _result = 3;
+        _draws++;
+        _lastRaw = _conf.Par / 2;
+        await ReportAsync(_lastRaw, GameResults.Draw, $"棋盘下满成平局 · 胜 {_wins} 负 {_losses} 平 {_draws}");
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "u" or "U":
+                Undo();
+                break;
+            case "r" or "R":
+                Restart();
+                break;
+        }
+    }
+
+    // ---- 棋盘渲染辅助 ----
+
+    private string CellClass(int r, int c)
+    {
+        if (_winSet.Contains((r, c))) return "mg-gomoku-cell-win";
+        return _grid[r, c] == 0 ? "mg-gomoku-cell-empty" : string.Empty;
+    }
+
+    private string LastMark(int r, int c) => _lastMove == (r, c) ? "mg-gomoku-last" : string.Empty;
+
+    // ---- 纯逻辑（与 .qoder-tmp 自测脚本保持一致） ----
+
+    private static bool IsInside(int r, int c, int size) => r >= 0 && r < size && c >= 0 && c < size;
+
+    /// <summary>以 (r,c) 为最后一子检查四方向连珠，返回最长的一条 5 及以上连线（含端点外延伸）</summary>
+    private static List<(int R, int C)>? FindWin(int[,] grid, int size, int r, int c)
+    {
+        var color = grid[r, c];
+        if (color == 0) return null;
+        List<(int R, int C)>? best = null;
+        foreach (var (dr, dc) in DirDelta)
+        {
+            var line = new List<(int R, int C)> { (r, c) };
+            for (var k = 1; ; k++)
+            {
+                var nr = r + dr * k;
+                var nc = c + dc * k;
+                if (!IsInside(nr, nc, size) || grid[nr, nc] != color) break;
+                line.Add((nr, nc));
+            }
+            for (var k = 1; ; k++)
+            {
+                var nr = r - dr * k;
+                var nc = c - dc * k;
+                if (!IsInside(nr, nc, size) || grid[nr, nc] != color) break;
+                line.Insert(0, (nr, nc));
+            }
+            if (line.Count >= 5 && (best == null || line.Count > best.Count)) best = line;
+        }
+        return best;
+    }
+
+    /// <summary>棋型分级：连五 > 活四 > 冲四 > 活三 > 眠三 > 活二…，双活三求和后与冲四同档</summary>
+    private static int ShapeScore(int count, int blocked, int gap) => count switch
+    {
+        >= 5 => 10_000_000,
+        4 => blocked == 0 ? (gap > 0 ? 300_000 : 1_000_000)
+            : blocked == 1 ? (gap > 0 ? 100_000 : 100_000)
+            : gap > 0 ? 80_000 : 0,
+        3 => blocked == 0 ? (gap > 0 ? 30_000 : 50_000)
+            : blocked == 1 ? (gap > 0 ? 5_000 : 3_000)
+            : 0,
+        2 => blocked == 0 ? (gap > 0 ? 250 : 500) : blocked == 1 ? 100 : 0,
+        _ => blocked == 0 ? 25 : 5
+    };
+
+    /// <summary>假设 color 在空点 (r,c) 落子，按四个方向的后延棋型求和打分（含隔位跳型）</summary>
+    private static int PointScore(int[,] grid, int size, int r, int c, int color)
+    {
+        var other = 3 - color;
+        var total = 0;
+        foreach (var (dr, dc) in DirDelta)
+        {
+            var count = 1;
+            var blocked = 0;
+            var gap = 0;
+            foreach (var sign in Signs)
+            {
+                var i = 1;
+                while (true)
+                {
+                    var rr = r + dr * sign * i;
+                    var cc = c + dc * sign * i;
+                    if (!IsInside(rr, cc, size) || grid[rr, cc] != color) break;
+                    count++;
+                    i++;
+                }
+                var er = r + dr * sign * i;
+                var ec = c + dc * sign * i;
+                if (!IsInside(er, ec, size) || grid[er, ec] == other)
+                {
+                    blocked++;
+                    continue;
+                }
+                var jr = r + dr * sign * (i + 1);
+                var jc = c + dc * sign * (i + 1);
+                if (IsInside(jr, jc, size) && grid[jr, jc] == color)
+                {
+                    gap++;
+                    count++;
+                    var k = i + 2;
+                    while (true)
+                    {
+                        var rr2 = r + dr * sign * k;
+                        var cc2 = c + dc * sign * k;
+                        if (!IsInside(rr2, cc2, size) || grid[rr2, cc2] != color) break;
+                        count++;
+                        k++;
+                    }
+                    var kr = r + dr * sign * k;
+                    var kc = c + dc * sign * k;
+                    if (!IsInside(kr, kc, size) || grid[kr, kc] == other) blocked++;
+                }
+            }
+            total += ShapeScore(count, blocked, gap);
+        }
+        return total;
+    }
+
+    private static int CenterBias(int size, int r, int c) =>
+        (size - 1 - Math.Abs(r - size / 2) - Math.Abs(c - size / 2)) * 8;
+
+    /// <summary>候选点限定为已有棋子周围 2 格内的空点；空盘直接天元</summary>
+    private static List<(int R, int C)> Candidates(int[,] grid, int size)
+    {
+        var list = new List<(int R, int C)>();
+        var seen = new bool[size, size];
+        var any = false;
+        for (var r = 0; r < size; r++)
+        {
+            for (var c = 0; c < size; c++)
+            {
+                if (grid[r, c] == 0) continue;
+                any = true;
+                for (var dr = -2; dr <= 2; dr++)
+                {
+                    for (var dc = -2; dc <= 2; dc++)
+                    {
+                        var nr = r + dr;
+                        var nc = c + dc;
+                        if (!IsInside(nr, nc, size) || grid[nr, nc] != 0 || seen[nr, nc]) continue;
+                        seen[nr, nc] = true;
+                        list.Add((nr, nc));
+                    }
+                }
+            }
+        }
+        if (!any) list.Add((size / 2, size / 2));
+        return list;
+    }
+
+    /// <summary>
+    /// AI 选点：1) 自己能五连直接赢；2) 对手能五连必须堵（多个堵点选附带进攻最好的）；
+    /// 3) 其余按「自己棋型 + 0.9 × 对手棋型」启发式取最高。
+    /// 简单档在此基础上乘随机扰动并压低防守权重（会偶尔漏防）；挑战档对高分前 8 候选
+    /// 再模拟一层对手最佳反击，重罚「下完这步对手仍能手能手五连」的点，用于防双三 / 双四。
+    /// </summary>
+    private static (int R, int C)? ChooseAiMove(int[,] grid, int size, int lookahead, bool forgiving, Random rand)
+    {
+        var cands = Candidates(grid, size);
+        if (cands.Count == 0) return null;
+
+        var n = cands.Count;
+        var att = new int[n];
+        var def = new int[n];
+        var bestAtt = -1;
+        var bestAttIdx = 0;
+        var maxDef = -1;
+        for (var i = 0; i < n; i++)
+        {
+            var (r, c) = cands[i];
+            att[i] = PointScore(grid, size, r, c, White);
+            def[i] = PointScore(grid, size, r, c, Black);
+            if (att[i] > bestAtt) { bestAtt = att[i]; bestAttIdx = i; }
+            if (def[i] > maxDef) maxDef = def[i];
+        }
+
+        if (bestAtt >= FiveWin) return cands[bestAttIdx];
+
+        if (maxDef >= FiveWin)
+        {
+            // 堵五连点时选「堵完后对方残余最强威胁最小」的那个，避免只堵跳五而放掉直接成五
+            var pick = -1;
+            var pickResidual = int.MaxValue;
+            var pickTie = int.MinValue;
+            for (var i = 0; i < n; i++)
+            {
+                if (def[i] < FiveWin) continue;
+                var (r, c) = cands[i];
+                grid[r, c] = White;
+                var residual = 0;
+                foreach (var (xr, xc) in Candidates(grid, size))
+                {
+                    var threat = PointScore(grid, size, xr, xc, Black);
+                    if (threat > residual) residual = threat;
+                }
+                grid[r, c] = 0;
+                var tie = att[i] + CenterBias(size, r, c);
+                if (residual < pickResidual || (residual == pickResidual && tie > pickTie))
+                {
+                    pickResidual = residual;
+                    pickTie = tie;
+                    pick = i;
+                }
+            }
+            if (pick >= 0) return cands[pick];
+        }
+
+        var defWeight = forgiving ? (rand.NextDouble() < 0.35 ? 0.3 : 0.55) : 0.9;
+        var order = new List<(int Idx, int Val)>(n);
+        for (var i = 0; i < n; i++)
+        {
+            var v = att[i] + (int)(def[i] * defWeight) + CenterBias(size, cands[i].R, cands[i].C);
+            if (forgiving) v = (int)(v * (0.55 + rand.NextDouble() * 0.9));
+            order.Add((i, v));
+        }
+        order.Sort((a, b) => b.Val.CompareTo(a.Val));
+
+        if (lookahead <= 1 || order.Count <= 1) return cands[order[0].Idx];
+
+        var branch = Math.Min(8, order.Count);
+        var bestIdx = order[0].Idx;
+        var bestValue = int.MinValue;
+        for (var k = 0; k < branch; k++)
+        {
+            var i = order[k].Idx;
+            var (r, c) = cands[i];
+            grid[r, c] = White;
+            var oppBest = 0;
+            foreach (var (xr, xc) in Candidates(grid, size))
+            {
+                var threat = PointScore(grid, size, xr, xc, Black);
+                if (threat > oppBest) oppBest = threat;
+                if (oppBest >= FiveWin) break;
+            }
+            grid[r, c] = 0;
+
+            var value = att[i] + (int)(def[i] * 0.9) + CenterBias(size, r, c)
+                      - (oppBest >= FiveWin ? LosePenalty : (int)(oppBest * 0.7));
+            if (value > bestValue) { bestValue = value; bestIdx = i; }
+        }
+        return cands[bestIdx];
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _generation++;
+        GC.SuppressFinalize(this);
+    }
+}

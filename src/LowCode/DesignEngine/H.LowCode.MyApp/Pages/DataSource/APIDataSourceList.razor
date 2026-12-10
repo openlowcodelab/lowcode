@@ -1,4 +1,4 @@
-﻿@namespace H.LowCode.MyApp
+@namespace H.LowCode.MyApp
 @inherits LowCodeComponentBase
 
 @inject IDataSourceAppService DataSourceAppService
@@ -39,9 +39,9 @@
                     </label>
                 </td>
                 <td>
-                    <div class="space">
+                    <div class="row-actions">
                         <a @onclick='() => EditAsync(item.Id)'>编辑</a>
-                        <a @onclick='() => DeleteAsync(item.Id)' style="color:#ff4d4f">删除</a>
+                        <a @onclick='() => DeleteAsync(item.Id)' class="danger">删除</a>
                     </div>
                 </td>
             </tr>
@@ -95,12 +95,12 @@
 
     private async Task<IList<DataSourceListModel>> LoadDataSourcesAsync(int pageIndex, int pageSize)
     {
-        return await DataSourceAppService.GetListAsync(AppId, new() { DataSourceType = ComponentDataSourceTypeEnum.API });
+        return (await DataSourceAppService.GetListAsync(AppId, new() { DataSourceType = ComponentDataSourceTypeEnum.API })).Data;
     }
 
     private async Task<DataSourceSchema> GetDataSourceAsync(string dataSourceId)
     {
-        var dataSourceSchema = await DataSourceAppService.GetByIdAsync(AppId, dataSourceId);
+        var dataSourceSchema = (await DataSourceAppService.GetByIdAsync(AppId, dataSourceId)).Data;
         if (dataSourceSchema == null)
             throw new NullReferenceException(nameof(dataSourceSchema));
 
@@ -116,12 +116,12 @@
         {
             await SaveDataSourceSchemaAsync();
             _visible = false;
-            await Message.SuccessAsync("保存成功！");
+            Toast.Success("保存成功！");
         }
         catch (Exception ex)
         {
             _visible = true;
-            await Message.ErrorAsync($"保存失败: {ex.Message}");
+            Toast.Error($"保存失败: {ex.Message}");
         }
     }
 
@@ -133,10 +133,10 @@
     private async Task SaveDataSourceSchemaAsync()
     {
         _dataSource.API.Queries = _dataSource.API.Queries
-            .Where(t => !t.Name.IsNullOrEmpty() && !t.Type.IsNullOrEmpty())
+            .Where(t => !string.IsNullOrEmpty(t.Name) && !string.IsNullOrEmpty(t.Type))
             .ToList();
         _dataSource.API.Headers = _dataSource.API.Headers
-            .Where(t => !t.Name.IsNullOrEmpty() && !t.Type.IsNullOrEmpty())
+            .Where(t => !string.IsNullOrEmpty(t.Name) && !string.IsNullOrEmpty(t.Type))
             .ToList();
 
         await DataSourceAppService.SaveAsync(AppId, _dataSource);
@@ -174,7 +174,7 @@
     {
         await DataSourceAppService.DeleteAsync(AppId, id);
         
-        await Message.SuccessAsync("删除成功！");
+        Toast.Success("删除成功！");
     }
 
     private async Task PublishAsync(string id)

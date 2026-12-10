@@ -1,0 +1,1413 @@
+@namespace H.MiniGame.Web
+@inherits LayoutComponentBase
+@inject IJSRuntime JS
+
+<DefaultLayoutComponent
+    AppName="小游戏"
+    AuthMode="AuthenticationMode.Optional"
+    MenuItems="@MenuItems">
+    <CascadingValue Value="this">
+        <div class="mg-app @(reduceMotion ? "mg-reduce" : "")">
+            @Body
+        </div>
+    </CascadingValue>
+</DefaultLayoutComponent>
+
+@code {
+    private bool reduceMotion;
+
+    /// <summary>供游玩页左栏的设置项读取 / 切换，动效开关只在游戏中有意义</summary>
+    public bool ReduceMotion => reduceMotion;
+
+    public async Task SetReduceMotionAsync(bool value)
+    {
+        reduceMotion = value;
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "miniGameReduceMotion", value ? "1" : "0");
+        }
+        catch (Exception) { /* 忽略 */ }
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", "miniGameReduceMotion");
+            if (saved == "1")
+            {
+                reduceMotion = true;
+                StateHasChanged();
+            }
+        }
+        catch (Exception) { /* 预渲染 / 隐私模式无 JS，忽略 */ }
+    }
+}
+
+<style>
+    /* ---------- 大厅 ---------- */
+    .mg-hero {
+        background: linear-gradient(120deg, #165dff 0%, #6a5cff 55%, #b14cff 100%);
+        border-radius: 12px;
+        padding: 22px 26px;
+        color: #fff;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        flex-wrap: wrap;
+    }
+
+    .mg-hero-icon { font-size: 42px; line-height: 1; }
+    .mg-hero-title { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+    .mg-hero-sub { font-size: 13px; opacity: .88; line-height: 1.7; }
+    .mg-hero-count {
+        margin-left: auto;
+        background: rgba(255,255,255,.18);
+        border: 1px solid rgba(255,255,255,.3);
+        border-radius: 20px;
+        padding: 6px 16px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    .mg-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+        gap: 14px;
+    }
+
+    .mg-filters { margin: 14px 0 16px; display: flex; flex-direction: column; gap: 8px; }
+    .mg-filter-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .mg-filter-label { flex: 0 0 32px; font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .mg-filter-count { margin-left: auto; font-size: 12px; color: var(--h-text-3, #86909c); }
+
+    .mg-card {
+        border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 12px;
+        background: #fff;
+        padding: 16px 18px 14px;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        min-height: 200px;
+        box-sizing: border-box;
+        transition: transform .15s, box-shadow .15s, border-color .15s;
+    }
+
+    .mg-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 22px rgba(22, 93, 255, .14);
+        border-color: var(--h-primary, #165dff);
+    }
+
+    .mg-card-head { display: flex; align-items: flex-start; gap: 12px; }
+    .mg-card-icon { font-size: 34px; line-height: 1; }
+    .mg-card-title { font-size: 16px; font-weight: 600; color: #1d2129; }
+    .mg-card-tags { margin-top: 7px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .mg-card-foot {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--h-border-light, #f2f3f5);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+    .mg-card-stat { font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-card-foot-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+    .mg-tag {
+        display: inline-block;
+        font-size: 12px;
+        line-height: 20px;
+        padding: 0 8px;
+        border-radius: 4px;
+        background: var(--h-fill-2, #f2f3f5);
+        color: var(--h-text-2, #4e5969);
+    }
+    .mg-tag-blue { background: #e8f3ff; color: #165dff; }
+    .mg-tag-green { background: #e8ffea; color: #00a870; }
+    .mg-tag-orange { background: #fff3e8; color: #d25f00; }
+    .mg-tag-purple { background: #f3e8ff; color: #722ed1; }
+
+    /* ---------- 游玩页：顶部必要操作，游戏区全宽，其余内容收进弹窗 ---------- */
+    .mg-app:has(.mg-play) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .mg-play { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+    .mg-play-toolbar {
+        flex: 0 0 auto; display: flex; align-items: center; gap: 12px; min-width: 0;
+        padding: 10px 12px; background: #fff; border: 1px solid var(--mg-line); border-radius: 14px;
+    }
+    .mg-play-back { width: 36px; height: 36px; flex: 0 0 36px; padding: 0; font-size: 18px; }
+    .mg-play-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+    .mg-play-toolbar .mg-difficulty-switch { width: 210px; }
+    .mg-play-right {
+        flex: 1; min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto;
+        display: flex; flex-direction: column; padding: 12px;
+        background: #fff; border: 1px solid var(--mg-line); border-radius: 14px;
+        container-type: inline-size;
+    }
+    .mg-play-head { display: flex; align-items: center; gap: 12px; }
+    .mg-play-icon {
+        flex: 0 0 44px; width: 44px; height: 44px; font-size: 28px; line-height: 1;
+        display: flex; align-items: center; justify-content: center;
+        background: var(--h-fill-1, #f7f8fa); border-radius: 10px;
+    }
+    .mg-play-head-main { min-width: 0; }
+    .mg-play-head-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mg-play-title { font-size: 18px; font-weight: 600; color: #1d2129; }
+    .mg-play-tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .mg-play-sub { font-size: 12px; line-height: 1.6; color: var(--h-text-3, #86909c); }
+    .mg-play-stats {
+        display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+        font-size: 12px; color: var(--h-text-3, #86909c);
+    }
+    .mg-play-stats strong { color: var(--h-primary, #165dff); font-size: 14px; }
+    .mg-play-hint {
+        margin-top: 0;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--h-text-2, #4e5969);
+        background: var(--h-fill-1, #f7f8fa);
+        border-left: 3px solid var(--h-primary, #165dff);
+        border-radius: 0 6px 6px 0;
+        padding: 8px 12px;
+    }
+    .mg-play-settings {
+        display: flex; flex-direction: column; gap: 10px;
+        background: var(--h-fill-1, #f7f8fa); border-radius: 8px; padding: 12px;
+    }
+    .mg-setting-row { display: flex; align-items: center; gap: 8px; }
+    .mg-setting-row label { flex: 0 0 56px; font-size: 12px; color: var(--h-text-3, #86909c); }
+    .mg-setting-row input.h-input { flex: 1; min-width: 0; }
+    .mg-play-nav { margin-top: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+    .mg-stage-wrap { margin-top: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    /* 有富余高度时垂直居中；内容超高时 auto margin 归零，交给右栏滚动 */
+    .mg-stage-wrap > div { margin-block: auto; }
+
+    /* 棋盘 + 操作区作为一个整体居中，侧栏收成一张信息卡，不再撑满剩余宽度 */
+    .mg-stage {
+        display: flex;
+        gap: 20px;
+        flex-wrap: nowrap;
+        align-items: stretch;
+        justify-content: center;
+        margin-top: 0;
+    }
+    .mg-stage-main { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; }
+    .mg-stage-side {
+        flex: 0 0 240px; min-width: 0; box-sizing: border-box; overflow-y: auto;
+        background: var(--h-fill-1, #f7f8fa);
+        border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 10px;
+        padding: 14px 16px 16px;
+    }
+
+    .mg-app {
+        --mg-primary: #5651d9;
+        --mg-primary-dark: #4338b8;
+        --mg-primary-soft: #eeedff;
+        --mg-ink: #20243a;
+        --mg-muted: #7a8197;
+        --mg-line: #e8eaf2;
+        --mg-canvas: #f4f5fa;
+        width: 100%;
+    }
+    body:has(.mg-app) .content-container { background: var(--mg-canvas); padding: 16px; }
+    body:has(.mg-app) .menu-sidebar { padding: 12px 8px; }
+    body:has(.mg-app) .menu-item { margin: 3px 4px; border-radius: 10px; }
+    body:has(.mg-app) .menu-item.active { border-right: 0; }
+    .mg-app .h-btn { border-radius: 9px; font-weight: 500; }
+    .mg-app .h-btn-primary { background: var(--mg-primary); border-color: var(--mg-primary); }
+    .mg-app .h-btn-primary:hover { background: var(--mg-primary-dark); border-color: var(--mg-primary-dark); }
+    .mg-app .h-input { border-radius: 9px; }
+
+    .mg-app .h-card.mg-lobby { background: transparent; border: 0; box-shadow: none; }
+    .mg-app .mg-lobby .h-card-body { padding: 0; }
+    .mg-hero {
+        position: relative; isolation: isolate; overflow: hidden;
+        min-height: 0; box-sizing: border-box; margin-bottom: 12px;
+        display: grid; grid-template-columns: 52px minmax(0, 1fr) auto;
+        align-items: center; gap: 16px; padding: 15px 24px;
+        color: #fff; border-radius: 18px;
+        background: linear-gradient(115deg, #20234f 0%, #39358c 52%, #6157df 100%);
+        box-shadow: 0 10px 26px rgba(54, 51, 133, .16);
+    }
+    .mg-hero::before, .mg-hero::after {
+        content: ""; position: absolute; z-index: -1; border-radius: 50%;
+        border: 1px solid rgba(255,255,255,.12); pointer-events: none;
+    }
+    .mg-hero::before { width: 220px; height: 220px; right: -60px; top: -120px; }
+    .mg-hero::after { width: 150px; height: 150px; right: 90px; bottom: -110px; }
+    .mg-hero-icon {
+        width: 52px; height: 52px; display: grid; place-items: center;
+        border-radius: 16px; font-size: 27px; line-height: 1;
+        background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.16);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+    }
+    .mg-hero-copy { min-width: 0; }
+    .mg-hero-eyebrow, .mg-profile-eyebrow, .mg-section-eyebrow {
+        display: block; font-size: 10px; font-weight: 700; letter-spacing: .14em;
+        color: rgba(255,255,255,.62); margin-bottom: 8px;
+    }
+    .mg-hero-eyebrow { margin-bottom: 4px; }
+    .mg-hero h1 { margin: 0; font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+    /* 标题不是可交互元素，拿到焦点时不画浏览器默认焦点环 */
+    .mg-app :is(h1, h2, h3) { outline: none; }
+    .mg-hero p { margin: 4px 0 0; max-width: 560px; font-size: 12px; line-height: 1.55; color: rgba(255,255,255,.72); }
+    .mg-hero-aside {
+        display: flex; align-items: center; gap: 11px; padding-left: 22px;
+        border-left: 1px solid rgba(255,255,255,.18);
+    }
+    .mg-hero-aside strong { font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -.06em; }
+    .mg-hero-aside span { font-size: 11px; line-height: 1.5; color: rgba(255,255,255,.68); white-space: nowrap; }
+
+    .mg-search { position: relative; display: block; flex: 0 1 280px; min-width: 160px; margin-left: auto; }
+    .mg-search > span {
+        position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+        color: var(--mg-muted); font-size: 19px; line-height: 1; pointer-events: none;
+    }
+    .mg-search .h-input { height: 30px; padding-left: 32px; background: #f8f9fc; border-color: transparent; }
+    .mg-search .h-input:focus { background: #fff; }
+
+    .mg-filters { display: flex; flex-direction: column; gap: 7px; margin: 2px 2px 14px; }
+    .mg-filter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .mg-filter-label { flex: 0 0 58px; font-size: 12px; color: var(--mg-muted); }
+    .mg-filter-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+    .mg-chip {
+        min-width: 48px; height: 28px; padding: 0 13px; border: 1px solid transparent;
+        border-radius: 8px; background: transparent; color: #697087;
+        font: 500 12px/1 inherit; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s;
+    }
+    .mg-chip:hover { background: #fff; color: var(--mg-primary); }
+    .mg-chip.active { background: var(--mg-primary-soft); color: var(--mg-primary); font-weight: 600; }
+
+    .mg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .mg-card {
+        --card-accent: #5651d9; --card-soft: #eeedff;
+        position: relative; overflow: hidden; min-height: 0; box-sizing: border-box;
+        display: flex; flex-direction: column; padding: 14px;
+        background: #fff; border: 1px solid var(--mg-line); border-radius: 15px;
+        cursor: pointer; box-shadow: 0 3px 12px rgba(35, 41, 70, .025);
+        transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+    }
+    .mg-card::after {
+        content: ""; position: absolute; inset: 0 0 auto; height: 3px;
+        background: var(--card-accent); opacity: 0; transition: opacity .2s;
+    }
+    .mg-card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--card-accent) 35%, #fff); box-shadow: 0 14px 30px rgba(35, 41, 70, .09); }
+    .mg-card:hover::after { opacity: 1; }
+    .mg-tone-snake { --card-accent: #159a78; --card-soft: #e4f7f0; }
+    .mg-tone-mines { --card-accent: #64738d; --card-soft: #edf0f6; }
+    .mg-tone-tetris { --card-accent: #d26845; --card-soft: #fff0e8; }
+    .mg-tone-mario { --card-accent: #cf4436; --card-soft: #ffe9e4; }
+    .mg-tone-ddz { --card-accent: #2f7d5c; --card-soft: #e2f4ea; }
+    .mg-tone-racing { --card-accent: #e07a2f; --card-soft: #ffeee0; }
+    .mg-tone-hill { --card-accent: #5a8f3c; --card-soft: #eaf5df; }
+    .mg-tone-xiangqi { --card-accent: #a8452f; --card-soft: #fbe9e2; }
+    /* 象棋用子力字「象」当图标，衬线加粗才像棋子而不是普通字母 */
+    .mg-tone-xiangqi .mg-card-icon { font-family: "Songti SC", "SimSun", "STSong", serif; font-size: 27px; font-weight: 700; color: var(--card-accent); }
+    .mg-tone-gomoku { --card-accent: #44506b; --card-soft: #eaedf5; }
+    .mg-tone-tank { --card-accent: #4d6b32; --card-soft: #eaf3e2; }
+    .mg-card-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 12px; }
+    .mg-card-head-main { flex: 1 1 auto; min-width: 0; }
+    .mg-card-icon {
+        flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center;
+        border-radius: 13px; background: var(--card-soft); font-size: 23px; line-height: 1;
+    }
+    .mg-card-head-main h3 { margin: 0; font-size: 15px; line-height: 1.25; font-weight: 650; color: var(--mg-ink); }
+    .mg-card-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+    .mg-tag {
+        display: inline-flex; align-items: center; min-height: 19px; padding: 0 7px;
+        border-radius: 6px; background: #f2f3f7; color: #6d7488;
+        font-size: 10.5px; line-height: 1; font-weight: 500;
+    }
+    .mg-tag-blue { background: #eaf0ff; color: #4b67c5; }
+    .mg-tag-green { background: #e6f6ef; color: #188260; }
+    .mg-tag-orange { background: #fff0e2; color: #bd681f; }
+    .mg-tag-purple { background: #f1eaff; color: #7950b8; }
+    .mg-card-foot {
+        display: flex; align-items: center; gap: 10px;
+        margin-top: auto; padding-top: 11px; border-top: 1px solid #f0f1f5;
+    }
+    .mg-card-metrics { display: flex; gap: 14px; }
+    .mg-card-metrics > span { display: flex; flex-direction: column; gap: 2px; }
+    .mg-card-metrics small { font-size: 10px; color: #9298aa; white-space: nowrap; }
+    .mg-card-metrics strong { font-size: 14px; line-height: 1.2; font-weight: 650; color: #30364c; font-variant-numeric: tabular-nums; }
+    .mg-empty-state {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        min-height: 280px; padding: 36px; text-align: center; background: #fff;
+        border: 1px dashed #dfe2eb; border-radius: 18px;
+    }
+    .mg-empty-state > span { color: #b1b6c5; font-size: 42px; line-height: 1; }
+    .mg-empty-state strong { margin-top: 14px; color: var(--mg-ink); font-size: 15px; }
+    .mg-empty-state p { margin: 7px 0 18px; color: var(--mg-muted); font-size: 12px; }
+
+    .mg-app:has(.mg-play) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .mg-play { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+    .mg-play-guide, .mg-play-settings, .mg-more-summary {
+        background: #fff; border: 1px solid var(--mg-line); border-radius: 14px;
+        box-shadow: 0 3px 12px rgba(35, 41, 70, .025);
+    }
+    .mg-play-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mg-play-icon {
+        flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center;
+        border-radius: 11px; background: var(--mg-primary-soft); font-size: 22px; line-height: 1;
+    }
+    .mg-play-head-main { min-width: 0; }
+    .mg-profile-eyebrow, .mg-section-eyebrow { color: #9298aa; margin-bottom: 5px; font-size: 9px; }
+    .mg-play-title { margin: 0; font-size: 17px; line-height: 1.2; font-weight: 700; color: var(--mg-ink); letter-spacing: -.02em; }
+    .mg-play-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+    .mg-play-sub { margin: 12px 0 0; font-size: 12px; line-height: 1.75; color: #7a8194; }
+    .mg-play-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 14px; }
+    .mg-profile-stat {
+        display: flex; flex-direction: column; gap: 5px; padding: 10px 12px;
+        border-radius: 10px; background: #f7f8fc;
+    }
+    .mg-profile-stat > span { font-size: 10px; color: #8b92a5; }
+    .mg-profile-stat strong { color: var(--mg-primary); font-size: 21px; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .mg-profile-stat small { margin-left: 3px; font-size: 10px; font-weight: 500; color: #9a9fb0; }
+    .mg-last-result {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-top: 11px; padding-top: 11px; border-top: 1px solid #f0f1f5;
+        color: #858c9f; font-size: 11px;
+    }
+    .mg-last-result strong { color: #4d5469; font-size: 13px; }
+    .mg-more-content { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
+    .mg-more-content .mg-play-guide, .mg-more-content .mg-more-summary { grid-column: 1; }
+    .mg-more-content .mg-play-settings { grid-column: 2; grid-row: 1 / span 2; }
+    .mg-play-guide, .mg-play-settings, .mg-more-summary { padding: 16px 18px; }
+    .mg-play-guide h2, .mg-play-settings h2, .mg-more-summary h2 { margin: 0; color: var(--mg-ink); font-size: 14px; font-weight: 650; }
+    .mg-play-guide p { margin: 9px 0 0; color: #70778b; font-size: 12px; line-height: 1.8; }
+    .mg-play-guide .mg-play-sub { margin-top: 9px; }
+    .mg-play-settings { display: flex; flex-direction: column; gap: 12px; }
+    .mg-play-settings h2 { margin-bottom: 2px; }
+    .mg-setting-row { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+    .mg-setting-row label { font-size: 11px; color: #858c9f; }
+    .mg-setting-row input.h-input { height: 35px; background: #f8f9fc; }
+    .mg-difficulty-switch {
+        display: flex; width: 100%; padding: 3px; border: 0; border-radius: 9px;
+        overflow: hidden; background: #f1f2f7;
+    }
+    .mg-diff-btn {
+        flex: 1; border: 0; border-radius: 7px; background: transparent; color: #7a8194;
+        font: 500 11px/1 inherit; padding: 7px 6px; cursor: pointer;
+        transition: background .15s, color .15s, box-shadow .15s;
+    }
+    .mg-diff-btn:hover { color: var(--mg-primary); }
+    .mg-diff-btn.active { background: #fff; color: var(--mg-primary); box-shadow: 0 2px 6px rgba(35, 41, 70, .08); font-weight: 600; }
+    .mg-motion-toggle { display: flex; align-items: center; gap: 7px; font-size: 11px; color: #858c9f; cursor: pointer; user-select: none; }
+    .mg-motion-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--mg-primary); }
+    .mg-play-nav { display: flex; gap: 8px; margin-top: 14px; }
+    .mg-play-nav .h-btn { flex: 1; height: 34px; padding-inline: 8px; font-size: 12px; }
+
+    /* ---------- 更多弹窗与 Toast：跟画布同一套半透明玻璃，只在小游戏游玩页生效 ---------- */
+    body:has(.mg-play) .h-modal-mask { background: rgba(8, 14, 24, .55); backdrop-filter: blur(2px); }
+    body:has(.mg-play) .h-modal-content {
+        background: rgba(16, 28, 42, .78); border: 1px solid rgba(255, 255, 255, .26); border-radius: 14px;
+        color: #f0f6ff; backdrop-filter: blur(10px); box-shadow: 0 18px 48px rgba(6, 16, 30, .45);
+    }
+    body:has(.mg-play) .h-modal-header { border-bottom-color: rgba(255, 255, 255, .16); }
+    body:has(.mg-play) .h-modal-title { color: #f0f6ff; }
+    body:has(.mg-play) .h-modal-close { color: rgba(240, 246, 255, .72); }
+    body:has(.mg-play) .h-modal-close:hover { color: #fff; background: rgba(255, 255, 255, .12); }
+    body:has(.mg-play) .mg-play-guide,
+    body:has(.mg-play) .mg-play-settings,
+    body:has(.mg-play) .mg-more-summary { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .16); box-shadow: none; }
+    body:has(.mg-play) .mg-play-guide h2,
+    body:has(.mg-play) .mg-play-settings h2,
+    body:has(.mg-play) .mg-more-summary h2 { color: #f0f6ff; }
+    body:has(.mg-play) .mg-play-guide p, body:has(.mg-play) .mg-play-sub { color: rgba(240, 246, 255, .74); }
+    body:has(.mg-play) .mg-section-eyebrow { color: #b9e6a8; }
+    body:has(.mg-play) .mg-setting-row label, body:has(.mg-play) .mg-motion-toggle { color: rgba(240, 246, 255, .74); }
+    body:has(.mg-play) .mg-setting-row input.h-input { background: rgba(8, 16, 28, .5); border: 1px solid rgba(255, 255, 255, .24); color: #f0f6ff; }
+    body:has(.mg-play) .mg-profile-stat { background: rgba(255, 255, 255, .08); }
+    body:has(.mg-play) .mg-profile-stat > span, body:has(.mg-play) .mg-profile-stat small { color: rgba(240, 246, 255, .66); }
+    body:has(.mg-play) .mg-profile-stat strong { color: #ffd23f; }
+    body:has(.mg-play) .mg-last-result { border-top-color: rgba(255, 255, 255, .16); color: rgba(240, 246, 255, .74); }
+    body:has(.mg-play) .mg-last-result strong { color: #f0f6ff; }
+    body:has(.mg-play) .mg-play-nav .h-btn { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .22); color: #f0f6ff; }
+    body:has(.mg-play) .mg-play-nav .h-btn:hover { border-color: #ffd23f; background: rgba(255, 255, 255, .16); }
+    body:has(.mg-play) .h-toast {
+        background: rgba(16, 28, 42, .82); border: 1px solid rgba(255, 255, 255, .24); color: #f0f6ff;
+        backdrop-filter: blur(8px); box-shadow: 0 12px 34px rgba(6, 16, 30, .35);
+    }
+    body:has(.mg-play) .h-toast-success .h-toast-icon { background: rgba(0, 168, 112, .28); color: #7ee2bd; }
+    body:has(.mg-play) .h-toast-error .h-toast-icon { background: rgba(192, 57, 43, .32); color: #ff9d94; }
+    body:has(.mg-play) .h-toast-warning .h-toast-icon { background: rgba(210, 95, 0, .32); color: #ffcf7a; }
+    body:has(.mg-play) .h-toast-info .h-toast-icon { background: rgba(22, 93, 255, .32); color: #9dc0ff; }
+    .mg-play-right {
+        position: relative; min-width: 0; min-height: 0; box-sizing: border-box; overflow: auto;
+        display: flex; flex-direction: column; padding: 12px;
+        background: #fff; border: 0; border-radius: 14px;
+        box-shadow: 0 3px 12px rgba(35, 41, 70, .025); container-type: inline-size;
+    }
+    .mg-stage-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .mg-stage-wrap > div { margin-block: auto; }
+
+    .mg-stage { display: flex; flex-direction: column; gap: 12px; align-items: stretch; justify-content: center; }
+    .mg-stage-main { flex: 0 0 auto; width: min(960px, 100%); min-width: 0; margin-inline: auto; overflow-x: auto; }
+    .mg-stage-side {
+        flex: 0 0 auto; width: min(960px, 100%); min-width: 0; margin-inline: auto; box-sizing: border-box;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; overflow: visible;
+        background: #f7f8fc; border: 1px solid #eceef5; border-radius: 12px;
+    }
+    .mg-stage-side .mg-stats { flex: 1 1 250px; margin: 0; }
+    .mg-stage-side .mg-controls, .mg-stage-side .mg-dpad, .mg-stage-side .mg-tt-pieces { margin: 0; }
+    .mg-stage-side .mg-play-hint { display: none; }
+
+    /* ---------- 画布右上角：全屏与更多浮在画布上，工具栏不再占一行 ---------- */
+    .mg-canvas-actions { position: absolute; z-index: 4; top: 10px; right: 12px; display: flex; gap: 6px; }
+    .mg-canvas-chip {
+        height: 28px; padding: 0 11px; display: inline-flex; align-items: center; border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, .28); background: rgba(16, 28, 42, .62); color: #f0f6ff;
+        font: 500 11px/1 inherit; font-family: inherit; cursor: pointer; backdrop-filter: blur(4px);
+        box-shadow: 0 2px 8px rgba(10, 27, 50, .18);
+    }
+    .mg-canvas-chip:hover { border-color: #ffd23f; background: rgba(16, 28, 42, .84); }
+    .mg-canvas-chip.exit { display: none; }
+    /* 退出入口只在真的全屏时出现；全屏时画面优先，鼠标移进画面才浮出这一簇 */
+    .mg-play-right:fullscreen .mg-canvas-actions { opacity: 0; transition: opacity .15s; }
+    .mg-play-right:fullscreen:hover .mg-canvas-actions { opacity: 1; }
+    .mg-play-right:fullscreen .mg-canvas-chip.enter { display: none; }
+    .mg-play-right:fullscreen .mg-canvas-chip.exit { display: inline-flex; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-play-right:fullscreen .mg-canvas-actions { opacity: 1; }
+    }
+    /* 目前只有登山赛车用上面这一簇，其他玩法仍是工具栏按钮 + 全屏角落的退出按钮 */
+    .mg-fs-btn { font-size: 12px; }
+    .mg-fs-exit {
+        position: absolute; z-index: 3; top: 10px; right: 12px; display: none;
+        height: 29px; padding-inline: 11px; font-size: 12px;
+        color: #5b6577; background: rgba(255, 255, 255, .92); border-color: var(--mg-line);
+        box-shadow: 0 2px 8px rgba(35, 41, 70, .1);
+    }
+    /* 画面优先：退出按钮平时不占位，鼠标移进画面才浮出；触屏没有 hover，常驻 */
+    .mg-play-right:fullscreen:hover .mg-fs-exit { display: inline-flex; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-play-right:fullscreen .mg-fs-exit { display: inline-flex; }
+    }
+    /* 全屏元素可能被 UA 强制成黑底，不用 !important 抢不回白卡配色 */
+    .mg-play-right:fullscreen { box-sizing: border-box; padding: 12px 14px; border-radius: 0; background: #fff !important; }
+    /* 全屏换来的空间要真的落到画面上，否则只是换了块背景的白卡 */
+    .mg-play-right:fullscreen .mg-stage-main, .mg-play-right:fullscreen .mg-stage-side { width: min(1280px, 100%); }
+    .mg-play-right:fullscreen .mg-ddz { width: min(1240px, 100%); }
+    .mg-play-right:fullscreen .mg-kart { width: min(1400px, 100%); }
+    .mg-play-right:fullscreen .mg-xq { width: min(760px, 100%); }
+    .mg-play-right:fullscreen .mg-tank { width: min(900px, 100%); }
+
+    /* 超级玛丽：画布自带 HUD，全屏只留画布本身，按 16:9 铺满整屏（非 16:9 屏幕留黑边） */
+    .mg-play-right:fullscreen:has(.mg-mario) { padding: 0; background: #0b0e14 !important; }
+    .mg-play-right:fullscreen .mg-mario .mg-stage-side { display: none; }
+    .mg-play-right:fullscreen .mg-mario .mg-stage-main { display: grid; place-items: center; width: 100%; }
+    .mg-play-right:fullscreen .mg-mario-frame {
+        max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none;
+        width: min(100dvw, calc(100dvh * 16 / 9)); height: min(100dvh, calc(100dvw * 9 / 16));
+    }
+
+    /* 登山赛车：全屏时画布铺满整屏，信息条浮在画布顶部，触屏才保留脚下的油门刹车 */
+    .mg-play-right:fullscreen:has(.mg-hill) { padding: 0; background: #0f1a26 !important; }
+    .mg-play-right:fullscreen .mg-hill { position: relative; width: 100dvw; height: 100dvh; margin: 0; gap: 8px; }
+    .mg-play-right:fullscreen .mg-hill-scene { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+    .mg-play-right:fullscreen .mg-hill-svg { width: 100%; height: 100%; aspect-ratio: auto; }
+    .mg-play-right:fullscreen .mg-hill-touch { display: none; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-play-right:fullscreen .mg-hill-touch { display: grid; }
+    }
+    .mg-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 13px; }
+    .mg-stat {
+        flex: 1 1 62px; min-width: 62px; box-sizing: border-box;
+        display: flex; flex-direction: column; gap: 3px; padding: 9px 10px;
+        background: #fff; border: 1px solid #eceef5; border-radius: 10px;
+    }
+    .mg-stat-value { color: var(--mg-primary); font-size: 20px; line-height: 1.15; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .mg-stat-label { color: #9298aa; font-size: 10px; }
+    .mg-controls { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .mg-controls .h-btn { height: 31px; padding-inline: 11px; font-size: 12px; }
+    .mg-dpad { display: grid; grid-template-columns: repeat(3, 42px); gap: 5px; margin: 0 auto 12px; justify-content: center; }
+    .mg-stage-side .mg-play-hint {
+        margin: 0; padding: 10px; background: #fff; border: 1px solid #eceef5;
+        border-radius: 9px; font-size: 11px; line-height: 1.75; color: #858c9f;
+    }
+    .mg-dpad button {
+        height: 36px; border: 1px solid #e2e5ee; border-radius: 9px; background: #fff;
+        color: #6f778b; font-size: 14px; font-family: inherit; cursor: pointer;
+        display: grid; place-items: center; padding: 0; transition: border-color .15s, color .15s, background .15s;
+    }
+    .mg-dpad button:hover { border-color: var(--mg-primary); color: var(--mg-primary); background: var(--mg-primary-soft); }
+    .mg-dpad .mg-dpad-empty { visibility: hidden; }
+
+    .mg-board {
+        --mg-cell: 16px; --mg-scale: 1;
+        display: grid; gap: 3px; background: #d9ddea; border: 2px solid #d9ddea;
+        border-radius: 12px; padding: 3px; width: max-content; user-select: none; margin-inline: auto;
+        box-shadow: 0 5px 16px rgba(35, 41, 70, .07);
+    }
+    .mg-cell {
+        display: flex; align-items: center; justify-content: center;
+        background: #f7f8fc; border-radius: 4px; font-size: 12px;
+        width: calc(var(--mg-cell) * var(--mg-scale)); height: calc(var(--mg-cell) * var(--mg-scale));
+    }
+    .mg-notice { margin-top: 12px; padding: 10px 13px; border: 1px solid transparent; border-radius: 10px; font-size: 12px; line-height: 1.65; }
+    .mg-notice-win { background: #eaf8f1; border-color: #c7ecd9; color: #177b57; }
+    .mg-notice-lose { background: #fff0ef; border-color: #ffd6d2; color: #bf4d4d; }
+    .mg-notice-info { background: #f0efff; border-color: #dedbff; color: #5852b8; }
+
+    /* 点击游戏区任意位置都能把键盘焦点找回来（含点方向按钮） */
+    .mg-focus { outline: none; width: 100%; }
+
+    .mg-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .mg-stat {
+        flex: 1 1 64px; min-width: 64px; box-sizing: border-box;
+        display: flex; flex-direction: column; gap: 2px;
+        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 8px; padding: 8px 10px;
+    }
+    .mg-stat-value { font-size: 20px; font-weight: 600; color: var(--h-primary, #165dff); line-height: 1.2; }
+    .mg-stat-label { font-size: 11px; color: var(--h-text-3, #86909c); }
+
+    .mg-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .mg-dpad { display: grid; grid-template-columns: repeat(3, 46px); gap: 5px; margin: 0 auto 12px; justify-content: center; }
+    /* 侧栏里只放键位速查，避免和顶部的玩法说明重复 */
+    .mg-stage-side .mg-play-hint {
+        margin: 0; padding: 9px 11px; background: #fff;
+        border: 1px solid var(--h-border-2, #e5e6eb);
+        border-left: 3px solid #c9d2e3; border-radius: 0 6px 6px 0;
+        font-size: 12px; line-height: 1.7; color: var(--h-text-2, #4e5969);
+    }
+    .mg-dpad button {
+        height: 38px; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 6px; background: #fff; cursor: pointer;
+        font-size: 15px; font-family: inherit; color: var(--h-text-2, #4e5969);
+        display: flex; align-items: center; justify-content: center; padding: 0;
+    }
+    .mg-dpad button:hover { border-color: var(--h-primary, #165dff); color: var(--h-primary, #165dff); background: #f7faff; }
+    .mg-dpad .mg-dpad-empty { visibility: hidden; }
+
+    /* --mg-cell 统一控制「网格列宽」和「格子尺寸」，窄屏只改变量，不会再错位 */
+    .mg-board {
+        --mg-cell: 16px;
+        --mg-scale: 1;
+        display: grid;
+        gap: 2px;
+        background: #d8dee9;
+        border: 2px solid #d8dee9;
+        border-radius: 8px;
+        padding: 2px;
+        width: max-content;
+        user-select: none;
+        margin-inline: auto;
+    }
+    .mg-cell {
+        display: flex; align-items: center; justify-content: center;
+        background: #f7f8fa; border-radius: 3px; font-size: 12px;
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+    }
+    .mg-notice {
+        margin-top: 12px; padding: 10px 14px; border-radius: 6px;
+        font-size: 14px; line-height: 1.6;
+    }
+    .mg-notice-win { background: #e8ffea; border: 1px solid #b7ebc0; color: #008a4c; }
+    .mg-notice-lose { background: #fff1f0; border: 1px solid #ffccc7; color: #cb2634; }
+    .mg-notice-info { background: #e8f3ff; border: 1px solid #bedaff; color: #165dff; }
+
+    /* 贪吃蛇 */
+    .mg-snake-cell {
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+    }
+    .mg-snake-body { background: #4080ff; border-radius: 3px; }
+    .mg-snake-head { background: #165dff; border-radius: 4px; }
+    .mg-snake-food { background: #ff7d00; border-radius: 50%; font-size: 11px; }
+
+    /* ---------- 排行榜 ---------- */
+    .mg-difficulty-switch {
+        display: inline-flex; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 6px; overflow: hidden; background: #fff;
+    }
+    .mg-diff-btn {
+        border: 0; border-right: 1px solid var(--h-border-2, #e5e6eb);
+        background: #fff; color: var(--h-text-2, #4e5969);
+        font-family: inherit; font-size: 12px; padding: 5px 13px; cursor: pointer;
+        transition: background .15s, color .15s;
+    }
+    .mg-diff-btn:last-child { border-right: 0; }
+    .mg-diff-btn:hover { background: #f2f7ff; color: var(--h-primary, #165dff); }
+    .mg-diff-btn.active { background: var(--h-primary, #165dff); color: #fff; }
+    .mg-tabs { display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--h-border-2, #e5e6eb); padding-bottom: 12px; }
+    .mg-rank {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 26px; height: 26px; border-radius: 50%; font-weight: 700; font-size: 13px;
+        background: var(--h-fill-2, #f2f3f5); color: var(--h-text-2, #4e5969);
+    }
+    .mg-rank-1 { background: #ffe7a3; color: #a06800; }
+    .mg-rank-2 { background: #e8ecf3; color: #5a6b86; }
+    .mg-rank-3 { background: #f7ddc4; color: #a05a26; }
+    .mg-pager {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-top: 12px; font-size: 13px; color: var(--h-text-3, #86909c);
+    }
+    .mg-empty-tip { text-align: center; padding: 18px; color: var(--h-text-3, #86909c); font-size: 13px; }
+
+    /* ---------- 扫雷 ---------- */
+    .mg-ms-cell {
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border: 1px solid #c9d2e3; border-radius: 4px;
+        background: linear-gradient(145deg, #f0f4ff, #dbe4fb);
+        color: #1d2129; font-size: 15px; font-weight: 700; font-family: inherit;
+        cursor: pointer; padding: 0; line-height: 1; box-sizing: border-box;
+    }
+    .mg-ms-cell:hover { border-color: var(--h-primary, #165dff); }
+    .mg-ms-open { background: #fff; border-color: #e5e6eb; cursor: default; }
+    .mg-ms-mine { background: #ffe9e9; border-color: #ffb3b3; cursor: default; }
+    .mg-ms-flag { background: #fff8e6; border-color: #ffd591; }
+    .mg-ms-n1 { color: #165dff; }
+    .mg-ms-n2 { color: #00a870; }
+    .mg-ms-n3 { color: #f53f3f; }
+    .mg-ms-n4 { color: #722ed1; }
+    .mg-ms-n5 { color: #a06800; }
+    .mg-ms-n6 { color: #0e9aa7; }
+    .mg-ms-n7 { color: #4e5969; }
+    .mg-ms-n8 { color: #86909c; }
+
+    /* ---------- 俄罗斯方块 ---------- */
+    .mg-tt-board { background: #2b3245; border-color: #2b3245; }
+    .mg-tt-cell {
+        width: calc(var(--mg-cell) * var(--mg-scale));
+        height: calc(var(--mg-cell) * var(--mg-scale));
+        border-radius: 3px;
+    }
+    .mg-tt-empty { background: #343d54; }
+    .mg-tt-ghost { background: transparent; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .38); }
+    .mg-tt-p1 { background: #37c2d0; }
+    .mg-tt-p2 { background: #f7c948; }
+    .mg-tt-p3 { background: #b14cff; }
+    .mg-tt-p4 { background: #4cd97b; }
+    .mg-tt-p5 { background: #f55f5f; }
+    .mg-tt-p6 { background: #4a7dff; }
+    .mg-tt-p7 { background: #ff9f43; }
+    .mg-tt-preview-label { font-size: 12px; color: var(--h-text-3, #86909c); margin-top: 14px; }
+    .mg-tt-next-cell { width: 12px; height: 12px; border-radius: 2px; background: #343d54; }
+    .mg-tt-pieces { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+    .mg-tt-piece { display: flex; flex-direction: column; gap: 4px; }
+    .mg-tt-mini { display: grid; gap: 1px; width: max-content; }
+    .mg-tt-mini-row { display: flex; gap: 6px; }
+
+    /* ---------- 超级玛丽 ---------- */
+    .mg-mario { width: 100%; }
+    .mg-mario .mg-stage-main {
+        flex: 0 0 auto;
+        width: min(1280px, 100%, max(280px, calc((100dvh - 320px) * 16 / 9)));
+        margin-inline: auto;
+    }
+    .mg-mario .mg-stage-side { width: min(1280px, 100%); }
+    /* 侧栏只剩挑战档的激光提示，没有内容时整条收掉，把高度让给画布 */
+    .mg-mario .mg-stage-side:not(:has(.mg-mario-laser)) { display: none; }
+    .mg-mario-frame {
+        position: relative; width: 100%; max-width: 1280px; aspect-ratio: 16 / 9;
+        box-sizing: border-box;
+        overflow: hidden; border: 3px solid #243b5a; border-radius: 10px;
+        background: #68b8ff; box-shadow: 0 8px 24px rgba(28, 48, 78, .16);
+        container-type: inline-size;
+    }
+    .mg-mario-frame canvas {
+        display: block; width: 100%; height: 100%; outline: none;
+        image-rendering: pixelated; touch-action: none; object-fit: contain;
+    }
+    /* 画布占满游戏区：外框吃掉剩余宽高，16:9 的画布在框内等比居中，多出来的部分留黑边。
+       高度链在窄屏是 auto，height:100% 落回 aspect-ratio，不会把画布压扁 */
+    .mg-stage-wrap > div:has(.mg-mario) { margin-block: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .mg-mario { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+    .mg-mario .mg-stage { flex: 1 1 auto; min-height: 0; justify-content: flex-start; }
+    .mg-mario .mg-stage-main { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; margin-inline: 0; display: flex; overflow: hidden; }
+    .mg-mario .mg-stage-side { width: 100%; flex: 0 0 auto; }
+    .mg-mario-frame { flex: 1 1 auto; width: 100%; max-width: none; height: 100%; background: #0b0e14; }
+    .mg-mario-frame canvas:focus-visible { box-shadow: inset 0 0 0 3px #ffd83d; }
+    /* 操作按钮浮在画布右上角，避开顶部 44px 的 HUD 条 */
+    .mg-mario-tools { position: absolute; z-index: 2; top: 10%; right: 12px; display: flex; gap: 6px; }
+    .mg-mario-tool {
+        height: 26px; padding: 0 11px; display: inline-flex; align-items: center;
+        border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px;
+        background: rgba(16, 28, 42, .62); color: #f0f6ff; backdrop-filter: blur(4px);
+        font: 500 11px/1 inherit; font-family: inherit; cursor: pointer;
+        box-shadow: 0 2px 8px rgba(10, 27, 50, .18);
+    }
+    .mg-mario-tool:hover { border-color: #ffd23f; background: rgba(16, 28, 42, .84); }
+    .mg-mario-tool:disabled { opacity: .5; cursor: not-allowed; }
+    /* 弹窗一律不遮画布：遮罩全透明，卡片只留一层半透明玻璃，文字改浅色压在画布上 */
+    .mg-mario-overlay {
+        position: absolute; inset: 0; display: grid; place-items: safe center; padding: 16px;
+        overflow: auto; background: transparent; backdrop-filter: none;
+    }
+    .mg-mario-dialog {
+        width: min(420px, 100%); box-sizing: border-box; padding: 24px;
+        text-align: center; color: #f0f6ff; background: rgba(16, 28, 42, .5);
+        border: 1px solid rgba(255, 255, 255, .28); border-radius: 12px;
+        backdrop-filter: blur(4px); box-shadow: 0 12px 34px rgba(10, 27, 50, .28);
+        text-shadow: 0 1px 2px rgba(4, 12, 24, .5);
+    }
+    .mg-mario-kicker { color: #ffd83d; font: 700 11px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .12em; }
+    .mg-mario-dialog h3 { margin: 8px 0; font-size: 25px; line-height: 1.25; }
+    .mg-mario-dialog p { margin: 0 0 16px; color: rgba(240, 246, 255, .9); font-size: 13px; line-height: 1.7; }
+    .mg-mario-dialog small { display: block; margin-top: 10px; color: rgba(240, 246, 255, .72); font-size: 11px; }
+    .mg-mario-start { min-width: 132px; }
+    .mg-mario-warning {
+        margin: -4px 0 16px; padding: 9px 11px; border: 1px solid rgba(255, 208, 173, .5); border-radius: 7px;
+        background: rgba(255, 196, 120, .18); color: #ffe0b8; font-size: 12px; line-height: 1.6;
+    }
+    .mg-mario-toast {
+        position: absolute; left: 50%; bottom: 18px; transform: translateX(-50);
+        max-width: 90%; padding: 8px 16px; border-radius: 7px; pointer-events: none;
+        border: 1px solid rgba(255, 255, 255, .22); background: rgba(16, 28, 42, .55);
+        backdrop-filter: blur(4px); color: #fff; font-size: 13px; white-space: nowrap;
+    }
+    .mg-mario-status-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .mg-stage-side .mg-mario-status-row, .mg-stage-side .mg-mario-laser,
+    .mg-stage-side .mg-mario-touch-controls { margin: 0; }
+    .mg-mario-laser { display: flex; flex-direction: column; gap: 3px; margin-bottom: 12px; padding: 10px 11px; border: 1px solid #dce3ec; border-radius: 7px; background: #fff; color: #6b7789; font-size: 11px; }
+    .mg-mario-laser strong { color: #475569; font-size: 12px; }
+    .mg-mario-laser.warning { border-color: #ffc27d; background: #fff7e8; color: #a65b12; }
+    .mg-mario-laser.active { border-color: #ff8e86; background: #fff0ef; color: #bd3029; }
+    .mg-mario-touch-controls { display: grid; gap: 7px; margin-bottom: 14px; }
+    .mg-mario-touch-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .mg-mario-touch-row button {
+        height: 43px; border: 1px solid #d6dce6; border-radius: 8px; background: #fff;
+        color: #334155; font: 600 15px/1 inherit; cursor: pointer; touch-action: none; user-select: none;
+    }
+    .mg-mario-touch-row button:hover { border-color: var(--h-primary, #165dff); color: var(--h-primary, #165dff); }
+    .mg-mario-touch-row button:active { background: #e8f0ff; transform: translateY(1px); }
+    .mg-mario-touch-row button:disabled { opacity: .45; cursor: not-allowed; }
+    .mg-mario-touch-row .mg-mario-jump { border-color: #9dbcff; background: #edf3ff; color: #165dff; }
+    .mg-mario-touch-row .mg-mario-duck { border-color: #a9dfb6; background: #edfbf1; color: #1c7a3c; }
+    .mg-mario-touch-row .mg-mario-fire { border-color: #ffc27d; background: #fff7e8; color: #b3551d; }
+    .mg-mario .mg-play-hint p { margin: 0 0 7px; }
+    .mg-mario .mg-play-hint p:last-child { margin-bottom: 0; }
+    @@container (max-width: 520px) {
+        .mg-mario-overlay { padding: 8px; }
+        .mg-mario-dialog { padding: 12px 16px; border-radius: 8px; }
+        .mg-mario-kicker { font-size: 9px; }
+        .mg-mario-dialog h3 { margin: 4px 0; font-size: 18px; }
+        .mg-mario-dialog p { margin-bottom: 8px; font-size: 11px; line-height: 1.45; }
+        .mg-mario-dialog small { display: none; }
+        .mg-mario-dialog .h-btn { height: 30px; font-size: 11px; }
+        .mg-mario-warning { margin: 0 0 8px; padding: 5px 8px; font-size: 10px; }
+        .mg-mario-toast { bottom: 8px; padding: 5px 10px; font-size: 10px; }
+        .mg-mario-tools { top: 12%; right: 6px; gap: 4px; }
+        .mg-mario-tool { height: 22px; padding: 0 8px; font-size: 10px; }
+    }
+    @@container (max-width: 340px) {
+        .mg-mario-dialog { padding: 8px 12px; }
+        .mg-mario-kicker { font-size: 8px; }
+        .mg-mario-dialog h3 { margin: 3px 0; font-size: 16px; }
+        .mg-mario-dialog p { margin-bottom: 6px; font-size: 10px; line-height: 1.35; }
+        .mg-mario-dialog .h-btn { height: 28px; font-size: 10px; }
+        .mg-mario-warning { margin-bottom: 6px; padding: 4px 6px; font-size: 9px; line-height: 1.4; }
+    }
+
+    /* ---------- 扑克牌面值（斗地主用）---------- */
+    .mg-pcard {
+        position: relative; box-sizing: border-box; flex: 0 0 auto;
+        width: 48px; height: 68px; padding: 0;
+        border: 1px solid #cfd7e6; border-radius: 6px;
+        background: linear-gradient(#fff, #f4f7fc); color: #1d2129;
+        font-family: inherit; cursor: pointer; text-align: left;
+        box-shadow: 0 1px 2px rgba(35, 41, 70, .12);
+        transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, opacity .12s ease;
+    }
+    .mg-pcard-red { color: #c9364a; }
+    .mg-pcard-black { color: #22293a; }
+    .mg-pcard-corner {
+        position: absolute; top: 3px; left: 4px; display: flex; flex-direction: column;
+        align-items: center; line-height: 1.02; font-weight: 700; pointer-events: none;
+    }
+    .mg-pcard-corner-br { top: auto; left: auto; right: 4px; bottom: 3px; transform: rotate(180deg); }
+    .mg-pcard-rank { font-size: 13px; }
+    .mg-pcard-suit { font-size: 11px; }
+    .mg-pcard-center {
+        position: absolute; inset: 0; display: grid; place-items: center;
+        font-size: 22px; opacity: .82; pointer-events: none;
+    }
+    .mg-pcard-down {
+        border-color: #b9c4e0;
+        background: repeating-linear-gradient(45deg, #4c63c8 0 6px, #3850b6 6px 12px);
+    }
+    .mg-pcard-back {
+        position: absolute; inset: 4px; border: 1px solid rgba(255, 255, 255, .55);
+        border-radius: 4px; background: rgba(255, 255, 255, .07);
+    }
+    .mg-pcard:hover:not(:disabled) { border-color: var(--h-primary, #165dff); box-shadow: 0 3px 10px rgba(35, 41, 70, .16); }
+    .mg-pcard:disabled { cursor: default; }
+    .mg-pcard:focus-visible { outline: 3px solid rgba(86, 81, 217, .22); outline-offset: 2px; }
+    .mg-pcard-picked {
+        transform: translateY(-14px); border-color: var(--h-primary, #165dff);
+        box-shadow: 0 -4px 12px rgba(22, 93, 255, .26);
+    }
+    .mg-pcard-dim { opacity: .42; }
+    .mg-pcard-mark { border-color: #ffb020; box-shadow: 0 0 0 2px #ffd684; }
+
+    .mg-ddz-back {
+        position: relative; width: 24px; height: 34px; border-radius: 4px;
+        border: 1px solid #b9c4e0;
+        background: repeating-linear-gradient(45deg, #4c63c8 0 5px, #3850b6 5px 10px);
+    }
+    .mg-ddz-back + .mg-ddz-back { margin-left: -15px; }
+    .mg-ddz-back.tiny { width: 19px; height: 27px; }
+    .mg-ddz-back.tiny + .mg-ddz-back.tiny { margin-left: -11px; }
+
+    /* ---------- 斗地主 ---------- */
+    .mg-ddz {
+        display: flex; flex-direction: column; gap: 10px;
+        width: min(940px, 100%); margin-inline: auto;
+    }
+    .mg-ddz-ais { display: flex; gap: 10px; flex-wrap: wrap; }
+    .mg-ddz-seat {
+        flex: 1 1 210px; min-width: 0; display: flex; flex-direction: column; gap: 8px;
+        padding: 9px 11px; background: #f7f8fc; border: 1px solid #eceef5; border-radius: 12px;
+    }
+    .mg-ddz-seat.is-turn { border-color: var(--mg-primary, #5651d9); box-shadow: 0 0 0 3px rgba(86, 81, 217, .1); }
+    .mg-ddz-seat-head { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #5b6577; }
+    .mg-ddz-avatar { font-size: 17px; line-height: 1; }
+    .mg-ddz-seat-name { font-weight: 650; color: #1d2129; }
+    .mg-ddz-role { padding: 1px 7px; border-radius: 999px; background: #ffe9c7; color: #96601a; font-size: 10.5px; }
+    .mg-ddz-role-farmer { background: #e6f2ff; color: #2b6cb0; }
+    .mg-ddz-count { margin-left: auto; color: #8790a3; font-variant-numeric: tabular-nums; }
+    .mg-ddz-backs { display: flex; min-height: 34px; }
+
+    .mg-ddz-table {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+        padding: 12px; border-radius: 14px;
+        background: radial-gradient(130% 110% at 50% 0, #1f7a5a 0, #15584a 58%, #0f4438 100%);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 6px 18px rgba(16, 60, 48, .18);
+    }
+    .mg-ddz-bottom { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+    .mg-ddz-bottom .mg-ddz-played { margin-left: 2px; }
+    .mg-ddz-slot {
+        display: flex; flex-direction: column; gap: 6px; min-height: 78px; padding: 8px 9px;
+        border: 1px solid rgba(255, 255, 255, .16); border-radius: 11px;
+        background: rgba(255, 255, 255, .07);
+    }
+    .mg-ddz-slot.is-turn { border-color: #ffd166; background: rgba(255, 209, 102, .16); }
+    .mg-ddz-slot-name { color: rgba(255, 255, 255, .74); font-size: 10.5px; letter-spacing: .04em; }
+    .mg-ddz-silent { color: rgba(255, 255, 255, .6); font-size: 12px; align-self: center; }
+    .mg-ddz-played { display: flex; }
+    .mg-ddz-played .mg-pcard { width: 36px; height: 50px; border-radius: 5px; }
+    .mg-ddz-played .mg-pcard + .mg-pcard { margin-left: -17px; }
+    .mg-ddz-played .mg-pcard-rank { font-size: 11px; }
+    .mg-ddz-played .mg-pcard-suit { font-size: 9px; }
+    .mg-ddz-played .mg-pcard-center { font-size: 16px; }
+    .mg-ddz-message { min-height: 20px; text-align: center; font-size: 12px; color: #5b6577; }
+    .mg-ddz-hand { display: flex; flex-wrap: wrap; justify-content: center; min-height: 92px; padding: 4px 2px 0; }
+    .mg-ddz-hand .mg-pcard { width: 52px; height: 74px; }
+    .mg-ddz-hand .mg-pcard + .mg-pcard { margin-left: -22px; }
+    .mg-ddz-hand .mg-pcard:hover:not(:disabled) { transform: translateY(-8px); }
+    .mg-ddz-hand .mg-pcard-picked { transform: translateY(-16px); }
+
+    /* ---------- 卡丁飞车（俯视环形赛道）---------- */
+    .mg-kart { display: flex; flex-direction: column; gap: 10px; width: min(880px, 100%); margin-inline: auto; }
+    .mg-kart-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; flex-wrap: wrap; }
+    .mg-kart-pos { font-weight: 700; color: #1d2129; font-variant-numeric: tabular-nums; }
+    .mg-kart-charge { position: relative; flex: 1 1 120px; min-width: 110px; height: 17px; border-radius: 9px; background: #e5eaf2; overflow: hidden; }
+    .mg-kart-charge i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #37c2d0, #4a7dff); transition: width .1s linear; }
+    .mg-kart-charge b { position: relative; z-index: 1; display: grid; place-items: center; height: 100%; font-size: 10px; font-weight: 650; color: #23283a; }
+    .mg-kart-badges { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .mg-kart-boost, .mg-kart-chain, .mg-kart-shield { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+    .mg-kart-boost { background: #fff2dc; color: #b45518; }
+    .mg-kart-chain { background: #f1eaff; color: #7950b8; }
+    .mg-kart-shield { background: #e6f6ef; color: #188260; }
+    .mg-kart-scene {
+        position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
+        background: #7cb56a; box-shadow: 0 6px 18px rgba(35, 41, 70, .12);
+    }
+    .mg-kart-svg { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 660; touch-action: none; }
+    .mg-kart-turf circle { fill: #6ba55d; opacity: .5; }
+    .mg-kart-shoulder, .mg-kart-curb, .mg-kart-asphalt, .mg-kart-center { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .mg-kart-shoulder { stroke: #eef1f7; stroke-width: 110; }
+    .mg-kart-curb { stroke: #d8483f; stroke-width: 100; }
+    .mg-kart-asphalt { stroke: #39415a; stroke-width: 92; }
+    .mg-kart-center { stroke: rgba(255, 255, 255, .45); stroke-width: 4; stroke-dasharray: 26 24; }
+    .mg-kart-skid { stroke: rgba(18, 22, 34, .45); stroke-width: 5; stroke-linecap: round; }
+    .mg-kart-coin { fill: #ffd23f; stroke: #c99700; stroke-width: 2; }
+    .mg-kart-count {
+        fill: #fffdf5; stroke: #e0453a; stroke-width: 9; paint-order: stroke fill;
+        font-size: 132px; font-weight: 800; font-family: ui-rounded, "Segoe UI", system-ui, sans-serif; opacity: .92;
+    }
+    .mg-kart-keys { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 10.5px; color: #8b92a5; line-height: 1.5; }
+    .mg-kart-overlay {
+        position: absolute; inset: 0; display: grid; place-items: center; padding: 14px;
+        background: rgba(18, 24, 38, .5); backdrop-filter: blur(2px);
+    }
+    .mg-kart-dialog {
+        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(10, 27, 50, .3);
+    }
+    .mg-kart-kicker { color: #b45518; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-kart-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-kart-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-kart-touch { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .mg-kart-touch button {
+        height: 42px; border: 1px solid #d6dce6; border-radius: 9px; background: #fff;
+        color: #334155; font: 600 12px/1 inherit; font-family: inherit; cursor: pointer;
+        touch-action: none; user-select: none;
+    }
+    .mg-kart-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
+    .mg-kart-touch button.drift { border-color: #ffcf8f; background: #fff6e8; color: #a35a12; }
+    .mg-kart-touch button:active { transform: translateY(1px); filter: brightness(.97); }
+
+    /* ---------- 中国象棋 ---------- */
+    .mg-xq { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-inline: auto; }
+    .mg-xq-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: #5b6577; }
+    .mg-xq-turn { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+    .mg-xq-turn.red { background: #ffe9e4; color: #bf4d4d; }
+    .mg-xq-turn.black { background: #e9edf5; color: #3b4257; }
+    .mg-xq-check { padding: 2px 9px; border-radius: 999px; background: #fff2dc; color: #b45518; font-weight: 700; }
+    .mg-xq-thinking { color: #8b92a5; }
+    .mg-xq-material { margin-left: auto; color: #8b92a5; font-variant-numeric: tabular-nums; }
+    .mg-xq-frame { position: relative; }
+    .mg-xq-board {
+        position: relative; display: grid; gap: 0; padding: 0; user-select: none; box-sizing: border-box;
+        aspect-ratio: 9 / 10; border-radius: 10px; container-type: inline-size;
+        background: linear-gradient(#f7e6c4, #eacd9b); border: 3px solid #b98a4e;
+        box-shadow: 0 6px 18px rgba(94, 62, 20, .18);
+    }
+    .mg-xq-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .mg-xq-lines line { stroke: #6d4a22; stroke-width: 2.4; }
+    .mg-xq-lines rect { fill: none; stroke: #6d4a22; stroke-width: 5; }
+    .mg-xq-lines .mg-xq-palace { stroke-width: 2.4; }
+    .mg-xq-river { fill: #8a6534; font-size: 52px; opacity: .5; font-family: "Songti SC", "SimSun", serif; }
+    .mg-xq-pt {
+        position: relative; display: grid; place-items: center; width: 100%; height: 100%; padding: 0; z-index: 1;
+        background: transparent; border: 0; cursor: pointer;
+    }
+    .mg-xq-pt:disabled { cursor: default; }
+    .mg-xq-pt.last { background: rgba(255, 216, 61, .22); border-radius: 8px; }
+    .mg-xq-stone {
+        display: grid; place-items: center; height: 92%; aspect-ratio: 1; border-radius: 50%;
+        font-size: clamp(11px, 5.8cqw, 32px); font-weight: 700; line-height: 1;
+        font-family: "Songti SC", "SimSun", "STSong", serif;
+        box-shadow: 0 2px 5px rgba(35, 41, 70, .3), inset 0 0 0 2px rgba(0, 0, 0, .07);
+        transition: transform .12s ease, box-shadow .12s ease;
+    }
+    .mg-xq-stone.red { background: radial-gradient(circle at 32% 28%, #fff7e6, #efdcb8); color: #bf2f2f; }
+    .mg-xq-stone.black { background: radial-gradient(circle at 32% 28%, #f5f1e7, #d8cbb2); color: #22303f; }
+    .mg-xq-pt:hover .mg-xq-stone { transform: translateY(-4%); }
+    .mg-xq-pt.picked .mg-xq-stone { transform: translateY(-6%) scale(1.05); box-shadow: 0 0 0 3px #4a7dff, 0 5px 12px rgba(35, 41, 70, .32); }
+    .mg-xq-pt.royal .mg-xq-stone { box-shadow: 0 0 0 3px #e0453a, 0 4px 10px rgba(35, 41, 70, .3); animation: mg-xq-warn 1.1s ease-in-out infinite; }
+    .mg-xq-scores {
+        display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px 12px; max-height: 92px; overflow: auto;
+        padding: 8px 11px; background: #f7f8fc; border: 1px solid #eceef5; border-radius: 10px;
+        font-size: 11px; color: #6f778b; font-variant-numeric: tabular-nums;
+    }
+    .mg-xq-score-cap { width: 100%; color: #9298aa; font-size: 10px; letter-spacing: .08em; }
+    .mg-xq-score-row { white-space: nowrap; }
+    .mg-xq-tip { font-size: 11px; color: #9298aa; text-align: center; }
+    .mg-xq-overlay {
+        position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 14px;
+        background: rgba(70, 46, 18, .38); backdrop-filter: blur(2px); border-radius: 10px;
+    }
+    .mg-xq-dialog {
+        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .97); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(60, 38, 12, .3);
+    }
+    .mg-xq-kicker { color: #8a5a1d; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-xq-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-xq-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    @@keyframes mg-xq-warn { 50% { filter: brightness(1.18); } }
+
+    @@media (max-width: 720px) {
+        .mg-ddz-played .mg-pcard { width: 30px; height: 42px; }
+        .mg-ddz-hand .mg-pcard { width: 42px; height: 60px; }
+        .mg-ddz-hand .mg-pcard + .mg-pcard { margin-left: -26px; }
+        .mg-ddz-table { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .mg-kart-dialog p { font-size: 11px; }
+        .mg-xq { width: 100%; }
+    }
+
+    /* ---------- 登山赛车 ---------- */
+    .mg-hill { display: flex; flex-direction: column; gap: 10px; width: min(1080px, 100%); margin-inline: auto; }
+    /* 里程 / 燃料 / 金币与操作合成一条压在画布顶部，画布不再被侧栏挤窄 */
+    .mg-hill-hud {
+        position: absolute; z-index: 1; top: 8px; left: 8px; right: 124px; box-sizing: border-box;
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 10px;
+        border-radius: 10px; background: rgba(16, 28, 42, .5); color: #f0f6ff;
+        font-size: 11px; font-variant-numeric: tabular-nums; backdrop-filter: blur(2px);
+    }
+    .mg-hill-fuel { flex: 0 0 108px; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .3); overflow: hidden; }
+    .mg-hill-fuel i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #f5a623, #e0512f); transition: width .12s linear; }
+    .mg-hill-hud-text { font-weight: 650; }
+    .mg-hill-hud-chip { padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .2); }
+    .mg-hill-hud-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .mg-hill-hud-actions .h-btn { height: 26px; padding-inline: 10px; font-size: 11px; }
+    .mg-hill-air { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #eaf0ff; color: #4b67c5; }
+    /* 连翻与打滑是即时反馈，只在触发时出现，用小徽章挂在信息条里 */
+    .mg-hill-hud-chip.combo { background: #ffd23f; color: #4a3208; font-weight: 700; }
+    .mg-hill-skid { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #ffe9c7; color: #a5661a; }
+    .mg-hill-scene {
+        position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
+        background: #dff1ff; box-shadow: 0 6px 18px rgba(35, 41, 70, .12);
+    }
+    .mg-hill-svg { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 560; touch-action: none; }
+    .mg-hill-overlay {
+        position: absolute; inset: 0; display: grid; place-items: center; padding: 14px;
+        background: rgba(18, 24, 38, .5); backdrop-filter: blur(2px);
+    }
+    .mg-hill-dialog {
+        width: min(360px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(10, 27, 50, .3);
+    }
+    .mg-hill-kicker { color: #3c7d3a; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-hill-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-hill-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-hill-touch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mg-hill-touch button {
+        height: 44px; border: 1px solid #d6dce6; border-radius: 10px; background: #fff;
+        color: #334155; font: 600 14px/1 inherit; font-family: inherit; cursor: pointer;
+        touch-action: none; user-select: none;
+    }
+    .mg-hill-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
+    .mg-hill-touch button.nitro { border-color: #9ec9e8; background: #eef6fd; color: #1c5f8f; }
+    .mg-hill-touch button:active { transform: translateY(1px); filter: brightness(.97); }
+
+    /* 氮气槽与燃料条同规格，并排压在画布顶部 */
+    .mg-hill-nitro { flex: 0 0 74px; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, .3); overflow: hidden; }
+    .mg-hill-nitro i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #7fd0ff, #2f8fe0); transition: width .12s linear; }
+    .mg-hill-nitro.ready { box-shadow: 0 0 0 1px rgba(127, 208, 255, .65); }
+    .mg-hill-fuel.low i { background: linear-gradient(90deg, #ff6b5e, #c0392b); }
+    .mg-hill-fuel.low, .mg-hill-warn { animation: mg-hill-blink .55s infinite alternate; }
+    .mg-hill-warn { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #ffe8e5; color: #c0392b; }
+    @@keyframes mg-hill-blink { from { opacity: 1; } to { opacity: .45; } }
+
+    /* 出发 / 暂停 / 结算三张卡都居中，画布透出来 */
+    .mg-hill-overlay.ready, .mg-hill-overlay.over, .mg-hill-overlay.paused { place-items: center; padding: 14px; background: transparent; backdrop-filter: none; }
+    .mg-hill-overlay.ready .mg-hill-dialog, .mg-hill-overlay.over .mg-hill-dialog, .mg-hill-overlay.paused .mg-hill-dialog {
+        width: min(400px, 56%); padding: 14px 18px; color: #f0f6ff;
+        background: rgba(16, 28, 42, .5); border: 1px solid rgba(255, 255, 255, .28);
+        backdrop-filter: blur(6px); box-shadow: 0 12px 34px rgba(10, 27, 50, .28);
+    }
+    .mg-hill-overlay.ready .mg-hill-kicker, .mg-hill-overlay.over .mg-hill-kicker, .mg-hill-overlay.paused .mg-hill-kicker { color: #b9e6a8; }
+    .mg-hill-overlay.ready .mg-hill-dialog h3, .mg-hill-overlay.over .mg-hill-dialog h3, .mg-hill-overlay.paused .mg-hill-dialog h3 { font-size: 20px; margin-bottom: 8px; }
+    .mg-hill-overlay.ready .mg-hill-dialog p, .mg-hill-overlay.over .mg-hill-dialog p, .mg-hill-overlay.paused .mg-hill-dialog p { margin-bottom: 10px; line-height: 1.6; font-size: 13px; color: rgba(240, 246, 255, .78); }
+    /* 画布很矮时结算卡比画布还高，给它自己滚动，别把「再来一局」挤出画面 */
+    .mg-hill-overlay.over .mg-hill-dialog { max-height: 100%; overflow-y: auto; }
+    .mg-hill-overlay.over .mg-hill-breakdown { background: rgba(255, 255, 255, .08); color: rgba(240, 246, 255, .85); }
+    .mg-hill-overlay.over .mg-hill-breakdown .total { border-top-color: rgba(255, 255, 255, .22); color: #fff; }
+    .mg-hill-overlay.over .mg-hill-dialog .mg-hill-coins { color: rgba(240, 246, 255, .72); }
+    .mg-hill-breakdown {
+        display: flex; flex-direction: column; gap: 4px; margin: 8px 0 10px; padding: 9px 12px;
+        border-radius: 10px; background: #f5f7fb; color: #4e5969; font-size: 12px;
+        font-variant-numeric: tabular-nums; text-align: left;
+    }
+    .mg-hill-breakdown div { display: flex; justify-content: space-between; gap: 12px; }
+    .mg-hill-breakdown .total { margin-top: 4px; padding-top: 6px; border-top: 1px solid #e3e7f0; color: #1d2b3d; font-weight: 700; }
+    .mg-hill-dialog .mg-hill-coins { margin: 0 0 12px; color: #7a8598; font-size: 11px; line-height: 1.6; }
+
+    /* 出发前的场地 / 车型 / 配件收成画布左上角的图标按钮，点开才展开列表；右上角留给「全屏 / 更多」按钮簇 */
+    .mg-hill-tools {
+        position: absolute; z-index: 3; top: 8px; left: 8px; right: 124px;
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: none;
+    }
+    .mg-hill-tools > * { pointer-events: auto; }
+    .mg-hill-tools-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+    .mg-hill-tool {
+        display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px;
+        border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px;
+        background: rgba(16, 28, 42, .62); color: #f0f6ff; backdrop-filter: blur(2px);
+        font: 500 12px/1 inherit; font-family: inherit; cursor: pointer;
+    }
+    .mg-hill-tool:hover { background: rgba(16, 28, 42, .82); }
+    .mg-hill-tool.active { border-color: #ffd23f; background: rgba(16, 28, 42, .88); }
+    .mg-hill-tool.icon { padding-inline: 8px; }
+    .mg-hill-pill {
+        padding: 4px 10px; border-radius: 999px; background: rgba(16, 28, 42, .62);
+        border: 1px solid rgba(255, 255, 255, .25); color: #f0f6ff;
+        font-size: 11px; font-variant-numeric: tabular-nums;
+    }
+    .mg-hill-pop {
+        position: absolute; z-index: 5; top: 46px; left: 8px; box-sizing: border-box;
+        width: min(430px, calc(100% - 16px)); max-height: calc(100% - 60px); overflow: auto;
+        padding: 10px; border-radius: 12px;
+        background: rgba(16, 28, 42, .5); border: 1px solid rgba(255, 255, 255, .28);
+        backdrop-filter: blur(6px); box-shadow: 0 12px 34px rgba(10, 27, 50, .28);
+    }
+    .mg-hill-pop-head {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 8px; color: #f0f6ff; font-size: 13px;
+    }
+    .mg-hill-pop-close { border: 0; background: none; color: rgba(240, 246, 255, .78); font-size: 14px; cursor: pointer; }
+    .mg-hill-pop-list { display: flex; flex-direction: column; gap: 6px; }
+    .mg-hill-pop-row {
+        display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left;
+        border: 1px solid rgba(255, 255, 255, .18); border-radius: 10px;
+        background: rgba(255, 255, 255, .08); color: #f0f6ff;
+        font: inherit; cursor: pointer;
+    }
+    .mg-hill-pop-row:hover:not([disabled]) { border-color: #ffd23f; background: rgba(255, 255, 255, .16); }
+    .mg-hill-pop-row.active { border-color: #ffd23f; background: rgba(255, 210, 63, .2); }
+    .mg-hill-pop-row[disabled] { opacity: .5; cursor: not-allowed; }
+    .mg-hill-pop-icon { flex: 0 0 auto; font-size: 20px; }
+    .mg-hill-pop-main { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .mg-hill-pop-main b { font-size: 12px; }
+    .mg-hill-pop-main small { color: rgba(240, 246, 255, .72); font-size: 11px; line-height: 1.5; }
+    .mg-hill-pop-meta { flex: 0 0 auto; color: #ffd23f; font-size: 11px; font-weight: 700; }
+    .mg-hill-pop-dots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
+    .mg-hill-pop-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .28); }
+    .mg-hill-pop-dots i.on { background: #ffd23f; }
+    .mg-hill-pop-warn { display: block; margin-top: 8px; color: #ffcf7a; font-size: 11px; }
+
+    /* ---------- 五子棋 ---------- */
+    /* 棋盘：木色面板，交叉点用绝对定位 + 百分比摆放，落子区域正好压在 15×15 线交点上 */
+    .mg-gomoku-board {
+        position: relative; aspect-ratio: 1 / 1; margin-inline: auto; user-select: none;
+        width: min(100%, calc(100dvh - 260px), 640px);
+        background: linear-gradient(150deg, #f3dca9, #e9cb8d 55%, #ddb974);
+        border-radius: 10px; box-shadow: 0 6px 18px rgba(96, 62, 18, .18); touch-action: manipulation;
+    }
+    .mg-gomoku-thinking { cursor: progress; }
+    .mg-gomoku-lines {
+        position: absolute; inset: 0; border-radius: 4px; pointer-events: none;
+        box-shadow: inset 0 0 0 1.5px rgba(97, 62, 20, .62);
+        background-image:
+            repeating-linear-gradient(to right, rgba(97, 62, 20, .62) 0 1px, transparent 1px calc(100% / 14)),
+            repeating-linear-gradient(to bottom, rgba(97, 62, 20, .62) 0 1px, transparent 1px calc(100% / 14));
+    }
+    .mg-gomoku-star {
+        position: absolute; width: 2.6%; height: 2.6%; transform: translate(-50%, -50%);
+        border-radius: 50%; background: rgba(97, 62, 20, .8); pointer-events: none;
+    }
+    .mg-gomoku-cell {
+        position: absolute; width: calc(100% / 14); height: calc(100% / 14); transform: translate(-50%, -50%);
+        display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .mg-gomoku-cell[disabled] { cursor: default; }
+    .mg-gomoku-stone {
+        width: 80%; height: 80%; border-radius: 50%; animation: mg-gomoku-pop .16s ease-out;
+        box-shadow: 0 2px 4px rgba(20, 14, 4, .35);
+    }
+    .mg-gomoku-stone-black { background: radial-gradient(circle at 34% 30%, #78787e 0%, #2a2b30 45%, #0b0b0e 90%); }
+    .mg-gomoku-stone-white { background: radial-gradient(circle at 34% 30%, #ffffff 0%, #f2f3f6 45%, #c8ccd6 92%); }
+    @@keyframes mg-gomoku-pop { from { transform: scale(.55); } to { transform: scale(1); } }
+    .mg-gomoku-last { position: relative; }
+    .mg-gomoku-last::after {
+        content: ""; position: absolute; left: 50%; top: 50%; width: 22%; height: 22%;
+        transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255, 77, 79, .95);
+    }
+    .mg-gomoku-playable .mg-gomoku-cell-empty:hover { background: rgba(255, 255, 255, .14); border-radius: 6px; }
+    .mg-gomoku-cell-win .mg-gomoku-stone { outline: 2px solid #ffb400; outline-offset: 1px; box-shadow: 0 0 10px 3px rgba(255, 180, 0, .55); }
+    .mg-gomoku-status { font-size: 15px; white-space: nowrap; }
+    .mg-gomoku-tip {
+        margin: 0; padding: 9px 11px; background: #fff; border: 1px solid var(--h-border-2, #e5e6eb);
+        border-radius: 8px; font-size: 11px; line-height: 1.7; color: #858c9f;
+    }
+
+    /* ---------- 坦克大战 ---------- */
+    .mg-tank { display: flex; flex-direction: column; gap: 10px; width: min(660px, 100%); margin-inline: auto; }
+    .mg-tank-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; }
+    .mg-tank-hud-text { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .mg-tank-badges { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+    .mg-tank-badge {
+        padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
+        font-variant-numeric: tabular-nums; background: #eef1f7; color: #44506b;
+    }
+    .mg-tank-badge.kill { background: #fff1e3; color: #c05621; }
+    .mg-tank-badge.life { background: #ffeceb; color: #bf4d4d; }
+    .mg-tank-badge.score { background: #eaf2ff; color: #3560b3; }
+    .mg-tank-badge.wave { background: #e9f8ee; color: #177b57; }
+    .mg-tank-scene {
+        position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
+        background: #0d1220; box-shadow: 0 6px 18px rgba(35, 41, 70, .16);
+    }
+    .mg-tank-svg { display: block; width: 100%; height: auto; aspect-ratio: 520 / 440; touch-action: none; }
+    .mg-tank-hurt { opacity: .25; }
+    .mg-tank-overlay {
+        position: absolute; inset: 0; display: grid; place-items: center; padding: 14px;
+        background: rgba(18, 24, 38, .5); backdrop-filter: blur(2px);
+    }
+    .mg-tank-dialog {
+        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(10, 27, 50, .3);
+    }
+    .mg-tank-kicker { color: #b4632a; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-tank-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-tank-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-tank-touch { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .mg-tank-pad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 5px; flex: 0 0 auto; }
+    .mg-tank-pad button.up { grid-row: 1; grid-column: 2; }
+    .mg-tank-pad button.left { grid-row: 2; grid-column: 1; }
+    .mg-tank-pad button.right { grid-row: 2; grid-column: 3; }
+    .mg-tank-pad button.down { grid-row: 3; grid-column: 2; }
+    .mg-tank-touch button {
+        border: 1px solid #d6dce6; border-radius: 10px; background: #fff; color: #334155;
+        font-size: 15px; font-weight: 600; line-height: 1; cursor: pointer;
+        touch-action: none; user-select: none; font-family: inherit;
+    }
+    .mg-tank-pad button { height: 44px; }
+    .mg-tank-touch button.fire {
+        flex: 0 1 150px; height: 74px; border-radius: 37px; border-color: #e7b77e;
+        background: #fff4e6; color: #9a5b12; font-size: 16px;
+    }
+    .mg-tank-touch button:active { transform: translateY(1px); filter: brightness(.96); }
+
+    /* ---------- 动效（尊重系统 / 应用内减弱动效）---------- */
+    .mg-motion-toggle {
+        display: flex; align-items: center; gap: 6px;
+        font-size: 12px; color: var(--h-text-3, #86909c); cursor: pointer; user-select: none;
+    }
+    @@keyframes mg-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.16); } }
+    @@keyframes mg-fadein { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+
+    .mg-snake-food { animation: mg-pulse 1.1s ease-in-out infinite; }
+    .mg-ms-open { animation: mg-fadein .18s ease-out; }
+
+    .mg-app.mg-reduce .mg-snake-food, .mg-app.mg-reduce .mg-ms-open,
+    .mg-app.mg-reduce .mg-gomoku-stone,
+    .mg-app.mg-reduce .mg-xq-pt.royal .mg-xq-stone {
+        animation: none !important;
+    }
+    .mg-app.mg-reduce .mg-xq-stone { transition: none; }
+    @@media (prefers-reduced-motion: reduce) {
+        .mg-snake-food, .mg-ms-open, .mg-gomoku-stone,
+        .mg-xq-pt.royal .mg-xq-stone {
+            animation: none !important;
+        }
+        .mg-xq-stone { transition: none; }
+    }
+
+    .mg-stage-side { padding: 6px 8px; gap: 6px; }
+    .mg-stage-side .mg-stats { flex: 0 1 auto; gap: 4px; margin: 0; }
+    .mg-stage-side .mg-stat {
+        flex: 0 0 auto; min-width: 0; flex-direction: row; align-items: baseline; gap: 4px;
+        padding: 4px 7px; border-radius: 6px;
+    }
+    .mg-stage-side .mg-stat-value { font-size: 13px; line-height: 1.2; }
+    .mg-stage-side .mg-stat-label { font-size: 10px; }
+    .mg-stage-side .mg-controls { margin: 0 0 0 auto; gap: 5px; }
+    .mg-stage-side .mg-controls .h-btn { height: 28px; padding-inline: 9px; font-size: 11px; }
+    .mg-game-options { position: relative; }
+    .mg-game-options-panel {
+        position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: 218px;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px;
+        background: #fff; border: 1px solid var(--h-border-2, #e5e6eb); border-radius: 9px;
+        box-shadow: 0 8px 24px rgba(35, 41, 70, .14);
+    }
+    .mg-game-options-panel > span { width: 100%; color: var(--h-text-3, #86909c); font-size: 11px; }
+    .mg-game-options-panel .h-btn { flex: 1; }
+    .mg-stage-side .mg-tt-pieces { gap: 8px; margin: 0; flex-wrap: nowrap; }
+    .mg-stage-side .mg-tt-piece { flex-direction: row; align-items: center; gap: 4px; }
+    .mg-stage-side .mg-tt-preview-label { margin: 0; font-size: 10px; }
+    .mg-stage-side .mg-tt-mini-row { gap: 2px; }
+    .mg-stage-side .mg-tt-next-cell { width: 9px; height: 9px; }
+    .mg-snake-board, .mg-ms-board, .mg-tt-board {
+        box-sizing: border-box; max-width: 100%; container-type: inline-size;
+    }
+    .mg-snake-board, .mg-ms-board { aspect-ratio: 1; }
+    .mg-snake-board .mg-snake-cell, .mg-ms-board .mg-ms-cell, .mg-tt-board .mg-cell {
+        width: 100%; height: 100%; min-width: 0; min-height: 0;
+    }
+    .mg-ms-board .mg-ms-cell { font-size: clamp(11px, 4cqw, 17px); }
+    .mg-stage-side .mg-mario-laser { flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 5px 8px; }
+    .mg-stage-side .mg-mario-laser strong, .mg-stage-side .mg-mario-laser span { font-size: 10px; }
+    .mg-stage > .mg-dpad, .mg-stage > .mg-mario-touch-controls { display: none; }
+    .mg-stage > .mg-dpad { margin: 0 auto; }
+    .mg-stage > .mg-mario-touch-controls { width: min(360px, 100%); margin: 0 auto; }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-stage > .mg-dpad, .mg-stage > .mg-mario-touch-controls { display: grid; }
+    }
+
+    @@container (max-width: 680px) {
+        .mg-stage-side { width: 100%; }
+    }
+
+    @@media (max-width: 1100px) {
+        .mg-app:has(.mg-play) { flex: 0 0 auto; }
+        .mg-play { flex: 0 0 auto; }
+        .mg-play-right { flex: 0 0 auto; overflow: visible; }
+    }
+
+    @@media (max-width: 720px) {
+        /* 只缩放变量，网格列宽与格子尺寸同步变化，不会错位 */
+        .mg-board { --mg-scale: .82; }
+        .mg-ms-cell { font-size: 13px; }
+        .mg-stage { gap: 16px; flex-wrap: wrap; }
+        .mg-stage-side { flex: 1 1 100%; max-width: 100%; }
+        /* 极窄容器下棋盘靠左并允许在 main 内横向滑动，避免居中把左半边裁掉 */
+        .mg-board { margin-inline: 0; }
+        .mg-dpad { grid-template-columns: repeat(3, 44px); }
+        .mg-stage { gap: 12px; }
+        .mg-play-right { flex: 0 0 auto; overflow: visible; }
+        .mg-more-content { grid-template-columns: minmax(0, 1fr); }
+        .mg-more-content .mg-play-guide, .mg-more-content .mg-more-summary,
+        .mg-more-content .mg-play-settings { grid-column: auto; grid-row: auto; }
+        .mg-filter-count { margin-left: 0; }
+        .mg-filter-row { gap: 6px; }
+        .mg-stage-side { padding: 12px; }
+
+        /* 宿主默认侧栏固定 220px，窄屏会把内容区挤到 170px、棋盘被裁。
+           本样式只在小游戏页面存在，把菜单改成横向条，内容区即可拿满宽度。 */
+        body:has(.mg-app) .menu-container { flex-direction: column; }
+        body:has(.mg-app) .menu-sidebar {
+            width: 100%; flex-shrink: 0; overflow: visible; padding: 0;
+            border-right: 0; border-bottom: 1px solid #e5e6eb;
+        }
+        body:has(.mg-app) .menu-list { display: flex; flex-wrap: nowrap; overflow-x: auto; }
+        body:has(.mg-app) .menu-item { flex: 0 0 auto; padding: 10px 14px; border-right: 0; }
+        body:has(.mg-app) .menu-item.active { border-right: 0; border-bottom: 2px solid #165dff; }
+        body:has(.mg-app) .menu-text { flex: 0 0 auto; white-space: nowrap; }
+        body:has(.mg-app) .content-container { padding: 12px; }
+    }
+
+    @@media (max-width: 480px) {
+        .mg-play-toolbar { flex-wrap: wrap; gap: 8px; }
+        .mg-play-toolbar-actions { width: 100%; margin-left: 0; }
+        .mg-play-toolbar .mg-difficulty-switch { flex: 1; width: auto; }
+        .mg-stage-side .mg-controls { margin-left: 0; }
+        .mg-stage-side .mg-stats { flex: 1 1 100%; }
+        .mg-game-options-panel { left: 0; right: auto; }
+    }
+
+    .mg-chip:focus-visible, .mg-diff-btn:focus-visible {
+        outline: 3px solid rgba(86, 81, 217, .18); outline-offset: 2px;
+    }
+
+    @@media (max-width: 720px) {
+        body:has(.mg-app) .content-container { padding: 10px; }
+        .mg-hero { grid-template-columns: 46px minmax(0, 1fr); gap: 12px; min-height: 0; padding: 14px 16px; border-radius: 16px; }
+        .mg-hero-icon { width: 46px; height: 46px; border-radius: 14px; font-size: 24px; }
+        .mg-hero h1 { font-size: 20px; }
+        .mg-hero p { font-size: 11px; }
+        .mg-hero-aside { display: none; }
+        .mg-search { flex-basis: 100%; margin-left: 0; }
+        .mg-filters { margin: 2px 2px 14px; }
+        .mg-filter-label { flex-basis: 52px; }
+        .mg-filter-row { gap: 8px; }
+        .mg-chip { min-width: 44px; padding-inline: 11px; }
+        .mg-grid { gap: 10px; }
+        .mg-play-right { padding: 8px; border-radius: 12px; }
+        .mg-stage { gap: 10px; }
+        .mg-stage-side { padding: 8px; }
+    }
+
+    @@media (max-width: 420px) {
+        .mg-hero { grid-template-columns: 1fr; padding: 14px 16px; }
+        .mg-hero-icon { display: none; }
+        .mg-hero h1 { font-size: 19px; }
+        .mg-grid { grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); }
+        .mg-card { padding: 12px; }
+        .mg-card-metrics { gap: 12px; }
+    }
+</style>
+
+@code {
+    private static List<AppMenuItem> MenuItems => new()
+    {
+        new AppMenuItem { Name = "游戏大厅", Url = "/mini-game", Icon = "🎮" },
+        new AppMenuItem { Name = "排行榜 / 记录", Url = "/mini-game/records", Icon = "🏆" }
+    };
+}

@@ -1,4 +1,4 @@
-﻿@page "/designengine/myapp/{AppId}/publish"
+@page "/designengine/myapp/{AppId}/publish"
 @namespace H.LowCode.MyApp
 @inherits LowCodePageComponentBase
 @layout MyAppLayout
@@ -7,13 +7,10 @@
 @inject IAppPublishAppService AppPublishAppService
 @inject IPageAppService PageAppService
 
-<PageTitle>应用发布</PageTitle>
+<PageTitle>应用发布 - 我的应用</PageTitle>
 
-<div class="page-header">
-    <div>
-        <h2 class="page-header-title">应用发布</h2>
-        <div class="page-header-subtitle">发布应用到线上环境，并管理历史版本</div>
-    </div>
+<div class="toolbar">
+    <div class="toolbar-left"></div>
     <button class="btn btn-primary" @onclick="() => _publishVisible = true">
         @(_isPublished ? "重新发布" : "发布应用")
     </button>
@@ -130,13 +127,13 @@
 
     private async Task LoadAsync()
     {
-        _app = await AppApplicationService.GetByIdAsync(AppId);
-        _records = await AppPublishAppService.GetRecordsAsync(AppId);
+        _app = (await AppApplicationService.GetByIdAsync(AppId)).Data!;
+        _records = (await AppPublishAppService.GetRecordsAsync(AppId)).Data;
 
-        var pages = await PageAppService.GetListAsync(AppId);
+        var pages = (await PageAppService.GetListAsync(AppId)).Data;
         _pageCount = pages?.Count ?? 0;
 
-        var apps = await AppApplicationService.GetAppsAsync();
+        var apps = (await AppApplicationService.GetAppsAsync()).Data ?? [];
         _siteUrl = apps.FirstOrDefault(t => t.Id == AppId)?.SiteUrl;
 
         if (!string.IsNullOrEmpty(_app?.Version))
@@ -147,7 +144,7 @@
     {
         if (string.IsNullOrWhiteSpace(_publishVersion))
         {
-            await Message.WarningAsync("请填写版本号");
+            Toast.Warning("请填写版本号");
             return;
         }
 
@@ -156,11 +153,11 @@
         {
             await AppPublishAppService.PublishAsync(AppId, _publishVersion, _publishDesc);
             await LoadAsync();
-            await Message.SuccessAsync("发布成功");
+            Toast.Success("发布成功");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync(ex.Message);
+            Toast.Error(ex.Message);
         }
     }
 
@@ -170,11 +167,11 @@
         {
             await AppPublishAppService.RollbackAsync(AppId, recordId);
             await LoadAsync();
-            await Message.SuccessAsync("已回滚");
+            Toast.Success("已回滚");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync(ex.Message);
+            Toast.Error(ex.Message);
         }
     }
 }

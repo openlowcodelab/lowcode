@@ -5,8 +5,9 @@
 @inject IApprovalInstanceAppService InstanceService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
-<div class="center-layout">
+<div class="center-layout page-fill">
     <div class="center-menu">
         @foreach (var t in Tabs)
         {
@@ -205,13 +206,13 @@
             switch (activeTab)
             {
                 case "pending":
-                    pendingTasks = await TaskService.GetPendingTasksAsync();
+                    pendingTasks = (await TaskService.GetPendingTasksAsync()).Data ?? new();
                     break;
                 case "completed":
-                    completedTasks = await TaskService.GetCompletedTasksAsync();
+                    completedTasks = (await TaskService.GetCompletedTasksAsync()).Data ?? new();
                     break;
                 case "my":
-                    myApprovals = await InstanceService.GetMyApprovalsAsync();
+                    myApprovals = (await InstanceService.GetMyApprovalsAsync()).Data ?? new();
                     break;
                 case "cc":
                     // 抄送我的: 暂无后端数据源
@@ -220,7 +221,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"加载失败: {ex.Message}");
+            Toast.Error($"加载失败: {ex.Message}");
         }
         finally
         {
@@ -261,7 +262,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"操作失败: {ex.Message}");
+            Toast.Error($"操作失败: {ex.Message}");
         }
         finally
         {
@@ -280,7 +281,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", $"取消失败: {ex.Message}");
+            Toast.Error($"取消失败: {ex.Message}");
         }
     }
 

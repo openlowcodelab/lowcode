@@ -4,17 +4,16 @@
 @inject IContactAppService ContactAppService
 @inject IContactGroupAppService ContactGroupAppService
 @inject IJSRuntime JS
+@inject H.Util.Blazor.HToastService Toast
 
-<h2>联系人</h2>
+<HCard Title="联系人">
+    <div class="h-toolbar" style="margin-bottom:16px;">
+        <button class="h-btn @(activeTab == 0 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(0))">联系人</button>
+        <button class="h-btn @(activeTab == 1 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(1))">联系人分组</button>
+    </div>
 
-<div class="h-toolbar" style="margin-bottom:16px;">
-    <button class="h-btn @(activeTab == 0 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(0))">联系人</button>
-    <button class="h-btn @(activeTab == 1 ? "h-btn-primary" : "")" @onclick="@(() => SwitchTab(1))">联系人分组</button>
-</div>
-
-@if (activeTab == 0)
-{
-    <HCard>
+    @if (activeTab == 0)
+    {
         <div class="h-toolbar">
             <input type="text" @bind-value="@contactFilter" placeholder="搜索名称或邮箱" class="h-input" style="width: 220px;" />
             <select @bind="contactGroupFilter" class="h-input" style="width:180px;">
@@ -53,20 +52,18 @@
                         <td>@c.GroupIds.Count</td>
                         <td>@(c.IsEnabled ? (MarkupString)"<span class=\"h-tag h-tag-green\">启用</span>" : (MarkupString)"<span class=\"h-tag h-tag-red\">禁用</span>")</td>
                         <td>
-                            <span class="h-space">
-                                <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => EditContact(c))">编辑</button>
-                                <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => DeleteContact(c.Id))">删除</button>
+                            <span class="row-actions">
+                                <a @onclick="@(() => EditContact(c))">编辑</a>
+                                <a class="danger" @onclick="@(() => DeleteContact(c.Id))">删除</a>
                             </span>
                         </td>
                     </tr>
                 }
             </tbody>
         </HTable>
-    </HCard>
-}
-else
-{
-    <HCard>
+    }
+    else
+    {
         <div class="h-toolbar">
             <input type="text" @bind-value="@groupFilter" placeholder="搜索分组名称" class="h-input" style="width: 220px;" />
             <button class="h-btn h-btn-primary" @onclick="@LoadGroups">搜索</button>
@@ -94,17 +91,17 @@ else
                         <td>@g.ContactCount</td>
                         <td>@(g.IsEnabled ? (MarkupString)"<span class=\"h-tag h-tag-green\">启用</span>" : (MarkupString)"<span class=\"h-tag h-tag-red\">禁用</span>")</td>
                         <td>
-                            <span class="h-space">
-                                <button class="h-btn h-btn-primary h-btn-sm" @onclick="@(() => EditGroup(g))">编辑</button>
-                                <button class="h-btn h-btn-danger h-btn-sm" @onclick="@(() => DeleteGroup(g.Id))">删除</button>
+                            <span class="row-actions">
+                                <a @onclick="@(() => EditGroup(g))">编辑</a>
+                                <a class="danger" @onclick="@(() => DeleteGroup(g.Id))">删除</a>
                             </span>
                         </td>
                     </tr>
                 }
             </tbody>
         </HTable>
-    </HCard>
-}
+    }
+</HCard>
 
 <HModal Title="@(isContactEdit ? "编辑联系人" : "新增联系人")" Visible="@showContactModal" OnOk="@SaveContact" OnCancel="@(() => showContactModal = false)" ConfirmLoading="@saving" Style="width:640px;">
     <div class="h-form-item h-form-horizontal">
@@ -219,7 +216,7 @@ else
         contactLoading = true;
         try
         {
-            var result = await ContactAppService.GetListAsync(new ContactQueryDto { MaxResultCount = 100, Filter = contactFilter, GroupId = contactGroupFilter });
+            var result = (await ContactAppService.GetListAsync(new ContactQueryDto { MaxResultCount = 100, Filter = contactFilter, GroupId = contactGroupFilter })).Data!;
             contacts = result.Items.ToList();
         }
         finally { contactLoading = false; }
@@ -230,7 +227,7 @@ else
         groupLoading = true;
         try
         {
-            var result = await ContactGroupAppService.GetListAsync(new ContactGroupQueryDto { MaxResultCount = 200, Filter = groupFilter });
+            var result = (await ContactGroupAppService.GetListAsync(new ContactGroupQueryDto { MaxResultCount = 200, Filter = groupFilter })).Data!;
             groups = result.Items.ToList();
         }
         finally { groupLoading = false; }
@@ -246,7 +243,7 @@ else
 
     private async Task EditContact(ContactDto c)
     {
-        var detail = await ContactAppService.GetAsync(c.Id);
+        var detail = (await ContactAppService.GetAsync(c.Id)).Data!;
         currentContact = new CreateContactDto
         {
             Name = detail.Name,
@@ -284,11 +281,11 @@ else
             {
                 await ContactAppService.CreateAsync(currentContact);
             }
-            await JS.InvokeVoidAsync("alert", $"联系人{(isContactEdit ? "更新" : "创建")}成功");
+            Toast.Success($"联系人{(isContactEdit ? "更新" : "创建")}成功");
             showContactModal = false;
             await LoadContacts();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { saving = false; }
     }
 
@@ -296,13 +293,13 @@ else
     {
         if (!await JS.InvokeAsync<bool>("confirm", "确定要删除该联系人吗？")) return;
         try { await ContactAppService.DeleteAsync(id); await LoadContacts(); }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"删除失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"删除失败：{ex.Message}"); }
     }
 
     private async Task ShowCreateGroup()
     {
         currentGroup = new CreateContactGroupDto { IsEnabled = true };
-        allContacts = await ContactAppService.GetAllEnabledAsync();
+        allContacts = (await ContactAppService.GetAllEnabledAsync()).Data!;
         selectedContactIds = new();
         isGroupEdit = false;
         editGroupId = null;
@@ -311,9 +308,9 @@ else
 
     private async Task EditGroup(ContactGroupDto g)
     {
-        var detail = await ContactGroupAppService.GetAsync(g.Id);
+        var detail = (await ContactGroupAppService.GetAsync(g.Id)).Data!;
         currentGroup = new CreateContactGroupDto { Name = detail.Name, Description = detail.Description, IsEnabled = detail.IsEnabled };
-        allContacts = await ContactAppService.GetAllEnabledAsync();
+        allContacts = (await ContactAppService.GetAllEnabledAsync()).Data!;
         selectedContactIds = detail.ContactIds.ToHashSet();
         isGroupEdit = true;
         editGroupId = g.Id;
@@ -346,12 +343,12 @@ else
                 currentGroup.ContactIds = selectedContactIds.ToList();
                 await ContactGroupAppService.CreateAsync(currentGroup);
             }
-            await JS.InvokeVoidAsync("alert", $"分组{(isGroupEdit ? "更新" : "创建")}成功");
+            Toast.Success($"分组{(isGroupEdit ? "更新" : "创建")}成功");
             showGroupModal = false;
             await LoadGroups();
             if (activeTab == 0) await LoadContacts();
         }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"保存失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"保存失败：{ex.Message}"); }
         finally { saving = false; }
     }
 
@@ -359,6 +356,6 @@ else
     {
         if (!await JS.InvokeAsync<bool>("confirm", "确定要删除该分组吗？分组内成员关系将一并解除。")) return;
         try { await ContactGroupAppService.DeleteAsync(id); await LoadGroups(); }
-        catch (Exception ex) { await JS.InvokeVoidAsync("alert", $"删除失败：{ex.Message}"); }
+        catch (Exception ex) { Toast.Error($"删除失败：{ex.Message}"); }
     }
 }

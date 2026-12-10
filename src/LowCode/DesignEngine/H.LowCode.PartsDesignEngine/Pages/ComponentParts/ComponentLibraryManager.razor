@@ -11,13 +11,13 @@
     }
     
     .library-item:hover {
-        background-color: #f5f5f5;
-        border-color: #d9d9d9;
+        background-color: #F2F3F5;
+        border-color: #E5E6EB;
     }
     
     .library-item.selected {
-        background-color: #e6f7ff;
-        border-color: #1890ff;
+        background-color: #E8F3FF;
+        border-color: #165DFF;
     }
     
     .library-item.selected:hover {
@@ -41,7 +41,7 @@
     .empty-state {
         text-align: center;
         padding: 40px 20px;
-        color: #999;
+        color: #86909C;
     }
     
 </style>
@@ -49,7 +49,7 @@
 <div style="height: 100%; min-height: 0; display: flex; gap: 16px;">
     <!-- 左侧组件库列表 -->
     <div style="width: 300px; background: white; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); overflow: hidden;">
-        <div style="padding: 16px; border-bottom: 1px solid #f0f0f0; background: #fafafa;">
+        <div style="padding: 16px; border-bottom: 1px solid #F2F3F5; background: #F7F8FA;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                 <h3 style="margin: 0; font-size: 16px; font-weight: 600;">组件库</h3>
                 <button class="btn btn-primary btn-sm" @onclick="@CreateComponentLibrary">+ 新建</button>
@@ -65,19 +65,25 @@
                     <div class="library-item @(library.LibraryId == _selectedLibraryId ? "selected" : "")" 
                          @onclick="@(() => SelectLibraryAsync(library))"
                          style="padding: 12px; margin: 4px 0; border-radius: 4px; cursor: pointer;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <div style="flex: 1;">
-                                <div style="font-weight: 500; margin-bottom: 4px;">@library.LibraryName</div>
-                                <div style="font-size: 12px; color: #666; line-height: 1.4;">@library.Description</div>
+                        <div style="display: flex; align-items: flex-start; justify-content: space-between;">
+                            <div style="flex: 1; min-width: 0;">
+                                <div style="display: flex; align-items: end; gap: 8px; margin-bottom: 4px;">
+                                    <span style="font-weight: 500;">@library.LibraryName</span>
+                                    <span style="font-size: 12px; color: #86909C;">@library.LibraryId</span>
+                                </div>
+                                <div style="font-size: 12px; color: #4E5969; line-height: 1.4;">@library.Description</div>
                             </div>
-                            <div style="margin-left: 8px;">
-                                <details class="dropdown">
-                                    <summary class="btn btn-text btn-sm">...</summary>
-                                    <ul>
-                                        <li @onclick="@(() => EditLibrary(library.LibraryId))">编辑</li>
-                                        <li @onclick="@(() => DeleteLibrary(library.LibraryId))">删除</li>
-                                    </ul>
-                                </details>
+                            <div style="margin-left: 8px; position: relative;">
+                                <button class="btn btn-text btn-sm" @onclick="e => ToggleLibraryDropdown(library.LibraryId, e)" @onclick:stopPropagation>⋯</button>
+                                @if (_openLibraryDropdownId == library.LibraryId)
+                                {
+                                    <div class="h-dropdown-mask" @onclick="CloseLibraryDropdown" @onclick:stopPropagation></div>
+                                    <div class="h-dropdown-panel h-dropdown-panel-fixed" style="@GetLibraryDropdownStyle()">
+                                        <div class="h-dropdown-item" @onclick="() => { CloseLibraryDropdown(); EditLibrary(library.LibraryId); }">编辑</div>
+                                        <div class="h-dropdown-divider"></div>
+                                        <div class="h-dropdown-item danger" @onclick="async () => { CloseLibraryDropdown(); await DeleteLibrary(library.LibraryId); }">删除</div>
+                                    </div>
+                                }
                             </div>
                         </div>
                     </div>
@@ -96,7 +102,7 @@
     <div style="flex: 1; background: white; border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); overflow: hidden;">
         @if (!string.IsNullOrEmpty(_selectedLibraryId))
         {
-            <div style="padding: 16px; border-bottom: 1px solid #f0f0f0; background: #fafafa;">
+            <div style="padding: 16px; border-bottom: 1px solid #F2F3F5; background: #F7F8FA;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                     <h3 style="margin: 0; font-size: 16px; font-weight: 600;">
                         @(_selectedLibrary?.LibraryName ?? "组件列表")
@@ -112,18 +118,18 @@
                     <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px;">
                         @foreach (var component in FilteredComponents)
                         {
-                            <HCard Class="component-card" Style="border: 1px solid #f0f0f0;">
+                            <HCard Class="component-card" Style="border: 1px solid #F2F3F5;">
                                 <div style="padding: 8px;">
                                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                         <div style="display: flex; align-items: center;">
-                                            <span class='icon' style='margin-right: 8px; color: @(component.ComponentType == 1 ? "#52c41a" : "#1890ff")'>&#9881;</span>
+                                            <span class='icon' style='margin-right: 8px; color: @(component.ComponentType == 1 ? "#00B42A" : "#165DFF")'>&#9881;</span>
                                             <span style="font-weight: 500;">@component.Label</span>
                                         </div>
-                                        <div style="font-size: 12px; color: #999; padding: 2px; border-radius: 10px;">
+                                        <div style="font-size: 12px; color: #86909C; padding: 2px; border-radius: 10px;">
                                             @component.Order
                                         </div>
                                     </div>
-                                    <div style="font-size: 12px; color: #666; margin-bottom: 8px;">
+                                    <div style="font-size: 12px; color: #4E5969; margin-bottom: 8px;">
                                         @component.ComponentId
                                     </div>
                                     <div style="display: flex; gap: 4px; margin-bottom: 12px;">
@@ -143,7 +149,7 @@
                                         </span>
                                     </div>
                                     <div style="display: flex; justify-content: space-between; align-items: center;">
-                                        <span style="font-size: 12px; color: #999;">
+                                        <span style="font-size: 12px; color: #86909C;">
                                             @component.ModifiedTime.ToString("MM-dd HH:mm")
                                         </span>
                                         <div style="display: flex; gap: 8px;">
@@ -176,7 +182,7 @@
                 {
                     <div style="text-align: center; padding: 60px 0;">
                         <span class="spinner spinner-large"></span>
-                        <div style="margin-top: 16px; color: #666;">加载组件列表中...</div>
+                        <div style="margin-top: 16px; color: #4E5969;">加载组件列表中...</div>
                     </div>
                 }
                 else
@@ -189,9 +195,9 @@
         }
         else
         {
-            <div style="display: flex; align-items: center; justify-content: center; height: 100%; color: #999;">
+            <div style="display: flex; align-items: center; justify-content: center; height: 100%; color: #86909C;">
                 <div style="text-align: center;">
-                    <div style="font-size: 48px; color: #d9d9d9; margin-bottom: 16px;">&#9635;</div>
+                    <div style="font-size: 48px; color: #E5E6EB; margin-bottom: 16px;">&#9635;</div>
                     <div>请选择一个组件库查看组件列表</div>
                 </div>
             </div>
@@ -225,6 +231,10 @@
     private ComponentLibrarySchema _selectedLibrary;
     private bool _componentPartsLoading = false;
 
+    // 组件库卡片下拉菜单
+    private string? _openLibraryDropdownId;
+    private (double X, double Y) _libraryDropdownPosition;
+
     // 搜索
     private string _librarySearchText = "";
     private string _componentSearchText = "";
@@ -252,7 +262,7 @@
 
     private async Task LoadComponentLibrariesAsync()
     {
-        _componentLibraries = await ComponentLibraryAppService.GetListAsync();
+        _componentLibraries = (await ComponentLibraryAppService.GetListAsync()).Data;
     }
 
     private async Task OnLibraryCreated()
@@ -270,15 +280,42 @@
         _currentComponentLibrary = null;
         _isEditingLibrary = false;
 
-        await Message.SuccessAsync("操作成功");
+        Toast.Success("操作成功");
         //StateHasChanged();
     }
 
     private async Task SelectLibraryAsync(ComponentLibrarySchema library)
     {
+        _openLibraryDropdownId = null;
         _selectedLibraryId = library.LibraryId;
         await LoadComponentPartsAsync();
         //StateHasChanged();
+    }
+
+    private void ToggleLibraryDropdown(string libraryId, MouseEventArgs e)
+    {
+        if (_openLibraryDropdownId == libraryId)
+        {
+            _openLibraryDropdownId = null;
+            return;
+        }
+
+        _libraryDropdownPosition = (e.ClientX, e.ClientY);
+        _openLibraryDropdownId = libraryId;
+    }
+
+    private void CloseLibraryDropdown()
+    {
+        _openLibraryDropdownId = null;
+    }
+
+    // 面板用 fixed 定位脱离左侧列表滚动容器, 避免展开时计入滚动溢出导致出现滚动条
+    private string GetLibraryDropdownStyle()
+    {
+        var (x, y) = _libraryDropdownPosition;
+        var top = y + 4;
+        return FormattableString.Invariant(
+            $"left: {x}px; top: {top}px; transform: translateX(-100%); max-height: calc(100vh - {top}px - 8px); overflow-y: auto;");
     }
 
     private async Task LoadComponentPartsAsync()
@@ -286,7 +323,7 @@
         if (string.IsNullOrEmpty(_selectedLibraryId))
             return;
 
-        _componentParts = await ComponentPartsAppService.GetListAsync(_selectedLibraryId);
+        _componentParts = (await ComponentPartsAppService.GetListAsync(_selectedLibraryId)).Data;
     }
 
     private void OnSearchLibrary(string searchText)
@@ -339,7 +376,7 @@
         {
             if (_componentLibraryForm == null)
             {
-                await Message.ErrorAsync("表单组件未初始化");
+                Toast.Error("表单组件未初始化");
                 return;
             }
 
@@ -355,7 +392,7 @@
                     await SelectLibraryAsync(_currentComponentLibrary);
                 }
                 
-                await Message.SuccessAsync(_isEditingLibrary ? "组件库更新成功！" : "组件库创建成功！");
+                Toast.Success(_isEditingLibrary ? "组件库更新成功！" : "组件库创建成功！");
                 
                 // 重置状态
                 _currentComponentLibrary = null;
@@ -365,7 +402,7 @@
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"操作失败：{ex.Message}");
+            Toast.Error($"操作失败：{ex.Message}");
         }
     }
 
@@ -391,7 +428,7 @@
             }
         }
         
-        await Message.SuccessAsync("删除成功");
+        Toast.Success("删除成功");
         // StateHasChanged();
     }
 
@@ -403,7 +440,7 @@
     {
         if (string.IsNullOrEmpty(_selectedLibraryId))
         {
-            Message.Warning("请先选择一个组件库");
+            Toast.Warning("请先选择一个组件库");
             return;
         }
         _isEditMode = false;
@@ -415,16 +452,16 @@
     {
         // 刷新当前组件库的组件列表
         await LoadComponentPartsAsync();
-        await Message.SuccessAsync("组件创建成功！");
+        Toast.Success("组件创建成功！");
 
         // 根据组件类型跳转到不同的编辑页面
         if (componentParts.ComponentType == 1) // 原子组件
         {
-            NavigateTo($"/designengine/myparts/component/edit/{componentParts.LibraryId}/{componentParts.PartsId}");
+            NavigateTo($"/devhome/myparts/component/edit/{componentParts.LibraryId}/{componentParts.PartsId}");
         }
         else if (componentParts.ComponentType == 2) // 低代码组件
         {
-            NavigateTo($"/designengine/myparts/component/designer/{componentParts.LibraryId}/{componentParts.PartsId}");
+            NavigateTo($"/devhome/myparts/component/designer/{componentParts.LibraryId}/{componentParts.PartsId}");
         }
     }
 
@@ -432,7 +469,7 @@
     {
         if (component.ComponentType == 1) // 原子组件
         {
-            NavigateTo($"/designengine/myparts/component/edit/{component.LibraryId}/{component.ComponentId}");
+            NavigateTo($"/devhome/myparts/component/edit/{component.LibraryId}/{component.ComponentId}");
         }
         else if (component.ComponentType == 2) // 低代码组件 → 设计器
         {
@@ -451,7 +488,7 @@
 
     private void DesignComponent(ComponentPartsListModel component)
     {
-        NavigateTo($"/designengine/myparts/component/designer/{component.LibraryId}/{component.ComponentId}");
+        NavigateTo($"/devhome/myparts/component/designer/{component.LibraryId}/{component.ComponentId}");
     }
 
     private async Task DeleteComponent(string componentId)
@@ -463,12 +500,12 @@
             // 重新加载组件列表
             await LoadComponentPartsAsync();
             
-            await Message.SuccessAsync("组件删除成功！");
+            Toast.Success("组件删除成功！");
             // StateHasChanged();
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"删除失败：{ex.Message}");
+            Toast.Error($"删除失败：{ex.Message}");
         }
     }
 
@@ -476,15 +513,15 @@
     {
         try
         {
-            var comp = await ComponentPartsAppService.GetByIdAsync(_selectedLibraryId, componentId);
+            var comp = (await ComponentPartsAppService.GetByIdAsync(_selectedLibraryId, componentId)).Data!;
             comp.PublishStatus = 1;
             await ComponentPartsAppService.SaveAsync(comp);
             await LoadComponentPartsAsync();
-            await Message.SuccessAsync("组件已发布");
+            Toast.Success("组件已发布");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"发布失败：{ex.Message}");
+            Toast.Error($"发布失败：{ex.Message}");
         }
     }
 
@@ -492,15 +529,15 @@
     {
         try
         {
-            var comp = await ComponentPartsAppService.GetByIdAsync(_selectedLibraryId, componentId);
+            var comp = (await ComponentPartsAppService.GetByIdAsync(_selectedLibraryId, componentId)).Data!;
             comp.PublishStatus = 0;
             await ComponentPartsAppService.SaveAsync(comp);
             await LoadComponentPartsAsync();
-            await Message.SuccessAsync("已取消发布");
+            Toast.Success("已取消发布");
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"取消发布失败：{ex.Message}");
+            Toast.Error($"取消发布失败：{ex.Message}");
         }
     }
 

@@ -1,4 +1,4 @@
-@page "/designengine/myparts/component/designer/{LibraryId}/{PartsId}"
+@page "/devhome/myparts/component/designer/{LibraryId}/{PartsId}"
 @namespace H.LowCode.PartsDesignEngine
 @inherits LowCodePageComponentBase
 @layout PartsDesignEngineLayout
@@ -6,6 +6,11 @@
 @inject IComponentPartsAppService ComponentPartsAppService
 
 <PageTitle>@($"{_partsCascading.PartsName} - 组件物料设计器")</PageTitle>
+
+<style>
+    .btn-ai { background: #722ED1; border-color: #722ED1; color: #fff; font-weight: 600; }
+    .btn-ai:hover { background: #5b1fae; }
+</style>
 
 @if (_loading)
 {
@@ -25,6 +30,7 @@ else
                     <h3 style="margin: 0; line-height: 64px;">组件物料设计器</h3>
                 </div>
                 <div>
+                    <button class="btn btn-ai" @onclick="ShowAiModal" disabled="@_aiModalVisible">✨ AI 生成</button>
                     <button class="btn" @onclick="PreviewComponent">预览</button>
                     <button class="btn btn-primary" @onclick="SaveComponentPartsSchemaAsync" disabled="@_saving">保存</button>
                 </div>
@@ -68,6 +74,17 @@ else
     </CascadingValue>
 }
 
+<HModal Title="✨ AI 生成组件物料" Visible="@_aiModalVisible" ShowFooter="false" Style="width:800px;" OnCancel='() => _aiModalVisible = false'>
+    @if (!_loading && _partsSchema != null)
+    {
+        <PartsAiGenerateModal LibraryId="@LibraryId"
+                              PartsId="@PartsId"
+                              PartsLabel="@(string.IsNullOrEmpty(_partsSchema.Label) ? _partsSchema.PartsId : _partsSchema.Label)"
+                              OnApply="ApplyAiDraftAsync"
+                              OnClose='() => _aiModalVisible = false' />
+    }
+</HModal>
+
 @code
 {
     [Parameter]
@@ -83,6 +100,8 @@ else
 
     private bool _loading = true;
     private bool _saving = false;
+
+    private bool _aiModalVisible = false;
 
     protected override async Task OnInitializedAsync()
     {
@@ -100,10 +119,10 @@ else
             _loading = true;
             StateHasChanged();
 
-            _partsSchema = await ComponentPartsAppService.GetByIdAsync(_partsCascading.LibraryId, _partsCascading.PartsId);
+            _partsSchema = (await ComponentPartsAppService.GetByIdAsync(_partsCascading.LibraryId, _partsCascading.PartsId)).Data;
             if (_partsSchema == null)
             {
-                await Message.ErrorAsync("组件不存在！");
+                Toast.Error("组件不存在！");
                 GoBack();
                 return;
             }
@@ -118,7 +137,7 @@ else
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"加载组件失败: {ex.Message}");
+            Toast.Error($"加载组件失败: {ex.Message}");
             GoBack();
         }
         finally
@@ -140,13 +159,13 @@ else
             // 验证必填字段
             if (string.IsNullOrWhiteSpace(_partsSchema.PartsId))
             {
-                await Message.WarningAsync("请输入组件Id！");
+                Toast.Warning("请输入组件Id！");
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(_partsSchema.Name))
             {
-                await Message.WarningAsync("请输入组件标识！");
+                Toast.Warning("请输入组件标识！");
                 return;
             }
 
@@ -156,20 +175,20 @@ else
             _partsSchema.ModifiedTime = DateTime.UtcNow;
 
             // 保存组件
-            var success = await ComponentPartsAppService.SaveAsync(_partsSchema);
+            var success = (await ComponentPartsAppService.SaveAsync(_partsSchema)).Data == true;
             
             if (success)
             {
-                await Message.SuccessAsync("保存成功！");
+                Toast.Success("保存成功！");
             }
             else
             {
-                await Message.ErrorAsync("保存失败！");
+                Toast.Error("保存失败！");
             }
         }
         catch (Exception ex)
         {
-            await Message.ErrorAsync($"保存失败: {ex.Message}");
+            Toast.Error($"保存失败: {ex.Message}");
         }
         finally
         {
@@ -197,12 +216,45 @@ else
 
     private void GoBack()
     {
-        NavigateTo($"/designengine/myparts?libId={_partsCascading.LibraryId}");
+        NavigateTo($"/devhome/myparts?libId={_partsCascading.LibraryId}");
     }
 
     private async Task PreviewComponent()
     {
         // TODO: 实现组件预览功能
-        await Message.InfoAsync("预览功能开发中...");
+        Toast.Info("预览功能开发中...");
     }
+
+    #region AI 生成物料
+
+    private void ShowAiModal()
+    {
+        _aiModalVisible = true;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// 应用 AI 生成的物料草稿（仅替换设计器中的物料，由用户检查后手动保存）
+    /// </summary>
+    private async Task ApplyAiDraftAsync(ComponentPartsSchema draft)
+    {
+        _aiModalVisible = false;
+
+        if (draft == null) return;
+
+        if (draft.Childrens == null)
+        {
+            draft.Childrens = [];
+        }
+
+        _partsSchema = draft;
+        _partsCascading.PartsName = draft.Name ?? draft.PartsId;
+
+        Toast.Success("AI 草稿已应用到设计器，请检查后保存");
+
+        StateHasChanged();
+        await Task.CompletedTask;
+    }
+
+    #endregion
 }

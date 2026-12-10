@@ -1,0 +1,153 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+  <Import Project="..\..\..\common.props" />
+  <PropertyGroup>
+    <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
+    <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+  <!-- Release 模式启用 AOT 编译，显著减少 WASM 启动时间 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+  </PropertyGroup>
+  <!-- 防止 Release/AOT 裁剪掉仅被字符串反射引用的组件类型 -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="H.LowCode.Components" />
+  </ItemGroup>
+  <!-- 延迟加载: 这些程序集不在启动时下载，而是导航到对应路由时按需加载 -->
+  <ItemGroup>
+    <BlazorWebAssemblyLazyLoad Include="H.Organization.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Approval.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Notification.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Account.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.AI.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Order.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Education.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Setting.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.SupplyChain.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.BackgroundTask.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.File.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.MiniGame.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.SystemPortal.Web.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DevHome.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngine.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MyApp.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.PartsDesignEngine.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.RenderEngine.dll" />
+    <!-- 各模块 Application.Contracts（代理在导航时延迟注册，见 ClientServices.RegisterLazyModule） -->
+    <BlazorWebAssemblyLazyLoad Include="H.Organization.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Approval.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Notification.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Account.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.AI.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Order.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Education.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Setting.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.SupplyChain.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.BackgroundTask.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.File.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.MiniGame.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.SystemPortal.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Enterprise.Application.Contracts.dll" />
+    <!-- LowCode 基础库（仅 designengine/app 路由需要） -->
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MetaSchema.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MetaSchema.DesignEngine.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MetaSchema.RenderEngine.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.ComponentBase.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.Components.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngineBase.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngine.Model.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngine.Application.Contracts.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.RenderEngineBase.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.RenderEngine.Application.Contracts.dll" />
+    <!-- 仅懒加载模块使用的包/工具库：Markdig 仅 File.Web，Util.Ids/Sqids 仅 LowCode 链 -->
+    <BlazorWebAssemblyLazyLoad Include="Markdig.dll" />
+    <BlazorWebAssemblyLazyLoad Include="H.Util.Ids.dll" />
+    <BlazorWebAssemblyLazyLoad Include="Sqids.dll" />
+    <!-- 懒加载程序集的调试符号同样延迟下载（Development 模式下否则随启动全量下载） -->
+    <BlazorWebAssemblyLazyLoad Include="H.Organization.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Approval.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Notification.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Account.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.AI.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Order.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Education.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Setting.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.SupplyChain.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.BackgroundTask.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.File.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.MiniGame.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.SystemPortal.Web.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DevHome.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngine.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MyApp.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.PartsDesignEngine.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.RenderEngine.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Organization.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Approval.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Notification.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Account.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.AI.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Order.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Education.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Setting.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.SupplyChain.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.BackgroundTask.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.File.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.MiniGame.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.SystemPortal.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Enterprise.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MetaSchema.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MetaSchema.DesignEngine.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.MetaSchema.RenderEngine.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.ComponentBase.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.Components.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngineBase.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngine.Model.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.DesignEngine.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.RenderEngineBase.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.LowCode.RenderEngine.Application.Contracts.pdb" />
+    <BlazorWebAssemblyLazyLoad Include="H.Util.Ids.pdb" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared and Utils -->
+    <ProjectReference Include="..\..\..\Utils\H.Abp.HttpClientProxy\H.Abp.HttpClientProxy.csproj" />
+    <ProjectReference Include="..\..\..\Components\AppDrawer\H.AppDrawer.Components\H.AppDrawer.Components.csproj" />
+    <!-- Portal -->
+    <ProjectReference Include="..\..\..\Services\Portal\H.Portal.Web\H.Portal.Web.csproj" />
+    <!-- Account -->
+    <ProjectReference Include="..\..\..\Services\Account\H.Account.Web\H.Account.Web.csproj" />
+    <!-- Organization -->
+    <ProjectReference Include="..\..\..\Services\Organization\H.Organization.Web\H.Organization.Web.csproj" />
+    <!-- DesignEngine -->
+    <ProjectReference Include="..\..\..\LowCode\DesignEngine\H.LowCode.DevHome\H.LowCode.DevHome.csproj" />
+    <!-- RenderEngine -->
+    <ProjectReference Include="..\..\..\LowCode\RenderEngine\H.LowCode.RenderEngine\H.LowCode.RenderEngine.csproj" />
+    <!-- Approval -->
+    <ProjectReference Include="..\..\..\Services\Approval\H.Approval.Web\H.Approval.Web.csproj" />
+    <!-- Notification -->
+    <ProjectReference Include="..\..\..\Services\Notification\H.Notification.Web\H.Notification.Web.csproj" />
+    <!-- AI -->
+    <ProjectReference Include="..\..\..\Services\AI\H.AI.Web\H.AI.Web.csproj" />
+    <!-- Order -->
+    <ProjectReference Include="..\..\..\Services\Order\H.Order.Web\H.Order.Web.csproj" />
+    <!-- Education（中小学教育） -->
+    <ProjectReference Include="..\..\..\Services\Education\H.Education.Web\H.Education.Web.csproj" />
+    <!-- Setting（配置管理） -->
+    <ProjectReference Include="..\..\..\Services\Setting\H.Setting.Web\H.Setting.Web.csproj" />
+    <!-- SupplyChain -->
+    <ProjectReference Include="..\..\..\Services\SupplyChain\H.SupplyChain.Web\H.SupplyChain.Web.csproj" />
+    <!-- BackgroundTask -->
+    <ProjectReference Include="..\..\..\Services\BackgroundTask\H.BackgroundTask.Web\H.BackgroundTask.Web.csproj" />
+    <!-- File（文件管理） -->
+    <ProjectReference Include="..\..\..\Services\File\H.File.Web\H.File.Web.csproj" />
+    <!-- MiniGame（小游戏） -->
+    <ProjectReference Include="..\..\..\Services\MiniGame\H.MiniGame.Web\H.MiniGame.Web.csproj" />
+    <!-- SystemPortal -->
+    <ProjectReference Include="..\..\..\System\SystemPortal\H.SystemPortal.Web\H.SystemPortal.Web.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,15 +1,16 @@
-﻿using Microsoft.AspNetCore.Components;
+﻿using H.Util.Blazor;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using System.Diagnostics.CodeAnalysis;
-using Volo.Abp.AspNetCore.Components;
 
 namespace H.LowCode.ComponentBase;
 
 /// <summary>
 /// 组件基类
 /// </summary>
-public abstract class LowCodeComponentBase : AbpComponentBase
+public abstract class LowCodeComponentBase : Microsoft.AspNetCore.Components.ComponentBase
 {
     [Inject] private LowCodeAppState LowCodeAppState { get; set; }
 
@@ -17,8 +18,14 @@ public abstract class LowCodeComponentBase : AbpComponentBase
 
     [Inject] protected IJSRuntime JSRuntime { get; set; }
 
-    protected LowCodeMessageService Message => new(JSRuntime);
+    [Inject] private ILoggerFactory LoggerFactory { get; set; }
 
+    /// <summary>
+    /// 日志记录器（按实际组件类型创建）
+    /// </summary>
+    protected ILogger Logger => LoggerFactory.CreateLogger(GetType());
+
+    [Inject] protected HToastService Toast { get; set; }
 
     /// <summary>
     /// 组件状态标识 (用于 ShouldRender 判断)
@@ -34,15 +41,6 @@ public abstract class LowCodeComponentBase : AbpComponentBase
         {
             return LowCodeAppState.IsDesign;
         }
-    }
-
-    public class LowCodeMessageService(IJSRuntime js)
-    {
-        public async Task SuccessAsync(string msg) => await js.InvokeVoidAsync("alert", msg);
-        public async Task ErrorAsync(string msg) => await js.InvokeVoidAsync("alert", "错误: " + msg);
-        public async Task WarningAsync(string msg) => await js.InvokeVoidAsync("alert", "警告: " + msg);
-        public async Task InfoAsync(string msg) => await js.InvokeVoidAsync("alert", msg);
-        public void Warning(string msg) => js.InvokeVoidAsync("alert", "警告: " + msg);
     }
 
     protected Uri GetBaseUri()
