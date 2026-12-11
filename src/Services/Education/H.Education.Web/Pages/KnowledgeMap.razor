@@ -1,0 +1,1086 @@
+@page "/education/knowledge-map"
+
+@layout EducationLayout
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@using System.Globalization
+
+<div class="edu-km-root">
+    <div class="edu-km-map" id="@MapContainerId"></div>
+
+    @if (!ready)
+    {
+        <div class="edu-km-loading">地图加载中…</div>
+    }
+
+    <div class="edu-km-era">
+        <div class="edu-km-era-name">@CurrentEra.Name</div>
+        <div class="edu-km-era-span">@SpanText(CurrentEra.Start, CurrentEra.End)</div>
+        <div class="edu-km-era-year">@YearText(year)</div>
+    </div>
+
+    <div class="edu-km-tools">
+        <button type="button" class="edu-km-tool-btn" aria-haspopup="true" aria-expanded="@PanelExpanded"
+                @onclick="() => panelOpen = !panelOpen">
+            图层
+            <span class="edu-km-caret @(panelOpen ? "open" : "")">▾</span>
+        </button>
+        <button type="button" class="edu-km-tool-btn @(eventsOpen ? "on" : "")"
+                @onclick="() => eventsOpen = !eventsOpen">
+            事件
+        </button>
+
+        @if (panelOpen)
+        {
+            <div class="edu-km-backdrop" @onclick="() => panelOpen = false"></div>
+            <div class="edu-km-panel">
+                @foreach (var group in LayerGroups)
+                {
+                    <div class="edu-km-group">@group.Title</div>
+                    @foreach (var layer in group.Layers)
+                    {
+                        var item = layer;
+                        <label class="edu-km-layer @(IsEmpty(item.Id) ? "empty" : "")">
+                            <input type="checkbox" checked="@enabledLayers.Contains(item.Id)"
+                                   @onchange="() => ToggleLayerAsync(item.Id)" />
+                            <span class="edu-km-swatch" style="background:@item.Color"></span>
+                            <span class="edu-km-layer-name">@item.Name</span>
+                            <span class="edu-km-layer-count">@CountText(item.Id)</span>
+                        </label>
+                        @if (item.Id == "culture")
+                        {
+                            <div class="edu-km-inline-legend">
+                                @foreach (var category in CultureCategories)
+                                {
+                                    <span class="edu-km-inline-item"><i style="background:@category.Value"></i>@category.Key</span>
+                                }
+                            </div>
+                        }
+                    }
+                }
+                <div class="edu-km-hint">按所选年份过滤：疆域、古地名、周边部族与文化取该年份仍在存续的条目，事件取本时期内截至当年已发生的条目；现代省份与现代地级市仅 1912 年后显示。</div>
+            </div>
+        }
+    </div>
+
+    @if (state.Legend.Length > 0)
+    {
+        <div class="edu-km-legend">
+            <div class="edu-km-legend-title">@CurrentEra.Name · @YearText(year)</div>
+            <div class="edu-km-legend-grid">
+                @foreach (var item in state.Legend)
+                {
+                    <span class="edu-km-legend-item"><i style="background:@item.Color"></i>@item.Name</span>
+                }
+            </div>
+            <div class="edu-km-legend-foot">
+                <span><b class="edu-km-mark-capital"></b>都城</span>
+                <span><b class="edu-km-mark-place"></b>古地名 @state.Places 处</span>
+                <span><b class="edu-km-mark-event"></b>事件 @state.Events 条</span>
+            </div>
+        </div>
+    }
+
+    @if (eventsOpen && state.EventList.Length > 0)
+    {
+        <div class="edu-km-events">
+            <div class="edu-km-events-head">
+                <span>重大事件</span>
+                <span class="edu-km-events-count">@state.EventList.Length 条</span>
+            </div>
+            <div class="edu-km-events-body">
+                @for (var i = 0; i < state.EventList.Length; i++)
+                {
+                    var index = i;
+                    var item = state.EventList[index];
+                    <button type="button" class="edu-km-event-item @(index == activeEvent ? "active" : "")"
+                            @onclick="() => FocusEventAsync(index)">
+                        <span class="edu-km-event-year">@YearShort(item.Year)</span>
+                        <span class="edu-km-event-text">
+                            <b>@item.Name</b>
+                            <em>@item.Desc</em>
+                        </span>
+                    </button>
+                }
+            </div>
+        </div>
+    }
+
+    <div class="edu-km-timeline">
+        <div class="edu-km-ctrl">
+            <button type="button" class="edu-km-play @(playing ? "on" : "")" title="按年代推进"
+                    @onclick="() => _ = TogglePlayAsync()">@(playing ? "❚❚" : "▶")</button>
+            <button type="button" class="edu-km-speed" title="播放速度" @onclick="CycleSpeed">@speed×</button>
+        </div>
+
+        <div class="edu-km-track-wrap">
+            <div class="edu-km-track">
+                @foreach (var era in Eras)
+                {
+                    var grow = era.End - era.Start;
+                    <div class="edu-km-block @(era == CurrentEra ? "active" : "") @(grow < 130 ? "narrow" : "")"
+                         style="flex:@grow 1 0;background:@era.Color" title="@era.Name @SpanText(era.Start, era.End)">
+                        <span>@era.Name</span>
+                    </div>
+                }
+            </div>
+            <div class="edu-km-marker" style="left:@Pct(year)%">
+                <span class="edu-km-marker-year">@YearText(year)</span>
+                <i></i>
+            </div>
+            <input class="edu-km-scrub" type="range" min="@(Eras[0].Start)" max="@(Eras[^1].End)" step="1"
+                   value="@year" aria-label="年份" @oninput="OnScrubAsync" />
+            <div class="edu-km-ticks">
+                @foreach (var tick in Ticks)
+                {
+                    <span style="left:@Pct(tick)%">@YearShort(tick)</span>
+                }
+            </div>
+        </div>
+
+        <div class="edu-km-step">
+            <button type="button" title="往前" @onclick="() => StepYearAsync(-1)">◀</button>
+            <button type="button" title="往后" @onclick="() => StepYearAsync(1)">▶</button>
+            <button type="button" class="edu-km-reset" @onclick="ResetViewAsync">复位</button>
+        </div>
+    </div>
+</div>
+
+<style>
+    .content-container > .edu-km-root {
+        flex: 1 1 auto;
+        min-height: 460px;
+        position: relative;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #e6edf2;
+        border: 1px solid #dfe3e8;
+    }
+
+    /* 地图自成一个层叠上下文，Leaflet 内部的 z-index 不会盖住时间轴与图层下拉 */
+    .edu-km-map {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        background: #e6edf2;
+    }
+
+    .edu-km-loading {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #e6edf2;
+        color: #4e5969;
+        font-size: 14px;
+    }
+
+    .edu-km-era {
+        position: absolute;
+        top: 12px;
+        left: 56px;
+        z-index: 10;
+        padding: 8px 14px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, .92);
+        border: 1px solid #e6e0d4;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
+        pointer-events: none;
+    }
+
+    .edu-km-era-name {
+        font-size: 17px;
+        font-weight: 600;
+        color: #4a3b2a;
+    }
+
+    .edu-km-era-span {
+        margin-top: 2px;
+        font-size: 12px;
+        color: #9a9184;
+    }
+
+    .edu-km-era-year {
+        margin-top: 4px;
+        font-size: 13px;
+        color: #b0623a;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .edu-km-tools {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        z-index: 20;
+        display: flex;
+        gap: 8px;
+    }
+
+    .edu-km-tool-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 6px;
+        border: 1px solid #e6e0d4;
+        background: #fff;
+        color: #4a3b2a;
+        font-size: 14px;
+        font-family: inherit;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+    }
+
+    .edu-km-tool-btn:hover {
+        border-color: #c8a06a;
+        color: #a86a3a;
+    }
+
+    .edu-km-tool-btn.on {
+        border-color: #c8a06a;
+        background: #f7efe3;
+        color: #a86a3a;
+    }
+
+    .edu-km-caret {
+        font-size: 12px;
+        transition: transform .15s;
+    }
+
+        .edu-km-caret.open {
+            transform: rotate(180deg);
+        }
+
+    .edu-km-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 15;
+    }
+
+    .edu-km-panel {
+        position: absolute;
+        top: 38px;
+        right: 0;
+        z-index: 20;
+        width: 276px;
+        padding: 10px 12px 12px;
+        border-radius: 8px;
+        border: 1px solid #e6e0d4;
+        background: #fffdf9;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, .16);
+    }
+
+    .edu-km-group {
+        margin: 8px 0 4px;
+        font-size: 12px;
+        color: #9a9184;
+    }
+
+        .edu-km-group:first-child {
+            margin-top: 0;
+        }
+
+    .edu-km-layer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 4px;
+        border-radius: 4px;
+        font-size: 14px;
+        color: #4a3b2a;
+        cursor: pointer;
+    }
+
+        .edu-km-layer:hover {
+            background: #f7f3ea;
+        }
+
+        .edu-km-layer.empty {
+            color: #a9a196;
+        }
+
+        .edu-km-layer input {
+            cursor: pointer;
+            accent-color: #b0623a;
+        }
+
+    .edu-km-swatch {
+        flex: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+    }
+
+    .edu-km-layer-name {
+        flex: 1;
+    }
+
+    .edu-km-layer-count {
+        font-size: 12px;
+        color: #9a9184;
+    }
+
+    .edu-km-inline-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 10px;
+        padding: 2px 4px 6px 26px;
+    }
+
+    .edu-km-inline-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        color: #6b6154;
+    }
+
+        .edu-km-inline-item i {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+
+    .edu-km-hint {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #efe9dd;
+        font-size: 12px;
+        line-height: 1.6;
+        color: #9a9184;
+    }
+
+    /* 左下：当前时期政权图例 */
+    .edu-km-legend {
+        position: absolute;
+        left: 12px;
+        bottom: 118px;
+        z-index: 10;
+        width: 250px;
+        max-height: 190px;
+        overflow: auto;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #e6e0d4;
+        background: rgba(255, 253, 249, .94);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, .1);
+    }
+
+    .edu-km-legend-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #4a3b2a;
+        margin-bottom: 8px;
+    }
+
+    .edu-km-legend-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+    }
+
+    .edu-km-legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        color: #6b6154;
+    }
+
+        .edu-km-legend-item i {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            border: 1px solid rgba(0, 0, 0, .12);
+        }
+
+    .edu-km-legend-foot {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #efe9dd;
+        font-size: 12px;
+        color: #9a9184;
+    }
+
+        .edu-km-legend-foot span {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .edu-km-legend-foot b {
+            display: inline-block;
+        }
+
+    .edu-km-mark-capital {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        border: 2px solid #b03a2e;
+        background: radial-gradient(circle, #b03a2e 0 30%, #fff 34% 100%);
+    }
+
+    .edu-km-mark-place {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 1.5px solid #5b6572;
+        background: #fff;
+    }
+
+    .edu-km-mark-event {
+        width: 9px;
+        height: 9px;
+        background: #b03a2e;
+        transform: rotate(45deg);
+    }
+
+    /* 右侧：重大事件列表 */
+    .edu-km-events {
+        position: absolute;
+        top: 56px;
+        right: 12px;
+        bottom: 118px;
+        z-index: 12;
+        width: 296px;
+        display: flex;
+        flex-direction: column;
+        border-radius: 8px;
+        border: 1px solid #e6e0d4;
+        background: rgba(255, 253, 249, .96);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+        overflow: hidden;
+    }
+
+    .edu-km-events-head {
+        flex: none;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        padding: 10px 12px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #4a3b2a;
+        border-bottom: 1px solid #efe9dd;
+    }
+
+    .edu-km-events-count {
+        font-size: 12px;
+        font-weight: 400;
+        color: #9a9184;
+    }
+
+    .edu-km-events-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 6px;
+    }
+
+    .edu-km-event-item {
+        display: flex;
+        gap: 10px;
+        width: 100%;
+        padding: 8px 10px;
+        margin-bottom: 6px;
+        border: 1px solid #efe9dd;
+        border-radius: 6px;
+        background: #fff;
+        text-align: left;
+        font-family: inherit;
+        cursor: pointer;
+    }
+
+        .edu-km-event-item:hover {
+            border-color: #d9c8ae;
+        }
+
+        .edu-km-event-item.active {
+            border-color: #b03a2e;
+            background: #fdf6f4;
+        }
+
+    .edu-km-event-year {
+        flex: none;
+        width: 62px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #b03a2e;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .edu-km-event-text {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+        .edu-km-event-text b {
+            font-size: 13px;
+            color: #4a3b2a;
+        }
+
+        .edu-km-event-text em {
+            font-style: normal;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #7b7264;
+        }
+
+    /* 底部时间轴 */
+    .edu-km-timeline {
+        position: absolute;
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        z-index: 14;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px 12px;
+        border-radius: 8px;
+        border: 1px solid #e6e0d4;
+        background: rgba(255, 253, 249, .95);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+    }
+
+    .edu-km-ctrl,
+    .edu-km-step {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .edu-km-ctrl button,
+    .edu-km-step button {
+        height: 28px;
+        min-width: 28px;
+        padding: 0 8px;
+        border-radius: 4px;
+        border: 1px solid #e0d9cb;
+        background: #fff;
+        color: #6b6154;
+        font-size: 12px;
+        font-family: inherit;
+        cursor: pointer;
+    }
+
+        .edu-km-ctrl button:hover,
+        .edu-km-step button:hover {
+            border-color: #c8a06a;
+            color: #a86a3a;
+        }
+
+    .edu-km-play.on {
+        border-color: #b0623a;
+        background: #f7efe3;
+        color: #a86a3a;
+    }
+
+    .edu-km-track-wrap {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        height: 62px;
+        padding-top: 20px;
+    }
+
+    .edu-km-track {
+        display: flex;
+        height: 26px;
+        border-radius: 4px;
+        overflow: hidden;
+        border: 1px solid #e0d9cb;
+        background: #f4f0e7;
+    }
+
+    .edu-km-block {
+        position: relative;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-right: 1px solid rgba(255, 255, 255, .6);
+        opacity: .55;
+        pointer-events: none;
+    }
+
+        .edu-km-block:last-child {
+            border-right: 0;
+        }
+
+        .edu-km-block span {
+            font-size: 12px;
+            color: #fff;
+            white-space: nowrap;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+            overflow: hidden;
+        }
+
+        .edu-km-block.narrow span {
+            display: none;
+        }
+
+        .edu-km-block.active {
+            opacity: 1;
+            box-shadow: inset 0 0 0 2px rgba(74, 59, 42, .55);
+        }
+
+    /* 透明滑杆覆盖色块条：点击或拖动即按年代定位年份 */
+    .edu-km-scrub {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 20px;
+        width: 100%;
+        height: 26px;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+        z-index: 3;
+    }
+
+    .edu-km-marker {
+        position: absolute;
+        top: 0;
+        z-index: 2;
+        transform: translateX(-50%);
+        pointer-events: none;
+        text-align: center;
+    }
+
+    .edu-km-marker-year {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 4px;
+        background: #4a3b2a;
+        color: #fff;
+        font-size: 12px;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .edu-km-marker i {
+        display: block;
+        margin: 0 auto;
+        width: 2px;
+        height: 24px;
+        background: #4a3b2a;
+    }
+
+    .edu-km-ticks {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 48px;
+        height: 14px;
+        pointer-events: none;
+    }
+
+        .edu-km-ticks span {
+            position: absolute;
+            transform: translateX(-50%);
+            font-size: 11px;
+            color: #9a9184;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+
+    /* 地图里由 JS 生成的标注 */
+    .km-anchor {
+        width: 0;
+        height: 0;
+    }
+
+    .km-province-label {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        font-size: 11px;
+        color: #7b8794;
+        text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+    }
+
+    .km-country-label {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        font-size: 12px;
+        color: #9aa6b2;
+        text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+    }
+
+    .km-people-label {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        font-size: 13px;
+        letter-spacing: 1px;
+        color: #8b7f6b;
+        text-shadow: 0 0 4px #f1ebdf, 0 0 4px #f1ebdf;
+    }
+
+    .km-territory-label {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        font-size: 16px;
+        font-weight: 600;
+        color: #4a3b2a;
+        letter-spacing: 1px;
+        text-shadow: 0 0 4px rgba(255, 255, 255, .9), 0 0 4px rgba(255, 255, 255, .9), 0 0 8px rgba(255, 255, 255, .7);
+    }
+
+    .km-province-label::before,
+    .km-country-label::before,
+    .km-people-label::before,
+    .km-territory-label::before,
+    .km-place-label::before {
+        display: none;
+    }
+
+    .km-capital,
+    .km-event,
+    .km-place {
+        background: transparent;
+        border: 0;
+    }
+
+    .km-capital-dot {
+        display: block;
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        border: 2px solid #b03a2e;
+        border-radius: 50%;
+        background: radial-gradient(circle, #b03a2e 0 30%, #fff 34% 100%);
+    }
+
+    .km-place-dot {
+        display: block;
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        border: 1.5px solid #5b6572;
+        border-radius: 50%;
+        background: #fff;
+    }
+
+        .km-place.capital .km-place-dot {
+            background: #5b6572;
+        }
+
+    .km-place-label {
+        padding: 0 2px;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        font-size: 11px;
+        color: #5b6572;
+        text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+    }
+
+        .km-place-label.capital {
+            font-weight: 600;
+            color: #2f3742;
+        }
+
+    .km-event-dot {
+        display: block;
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        border: 1.5px solid #fff;
+        background: #b03a2e;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+        transform: rotate(45deg);
+    }
+
+    .km-pop-title {
+        margin-bottom: 4px;
+        font-size: 15px;
+        font-weight: 600;
+        color: #4a3b2a;
+    }
+
+    .km-pop-meta {
+        margin-bottom: 6px;
+        font-size: 12px;
+        color: #9a9184;
+    }
+
+    .km-pop-capital {
+        margin-bottom: 6px;
+        font-size: 13px;
+        color: #6b6154;
+    }
+
+    .km-pop-desc {
+        max-width: 260px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: #6b6154;
+    }
+</style>
+
+@code {
+    private const string MapContainerId = "edu-knowledge-map";
+
+    private IJSObjectReference? module;
+    private bool ready;
+    private bool panelOpen;
+    private bool eventsOpen = true;
+    private bool playing;
+    private bool disposed;
+    private int eraIndex = 6;
+    private int year = 700;
+    private int speed = 1;
+    private int activeEvent = -1;
+    private readonly HashSet<string> enabledLayers = ["geo", "territory", "culture", "events"];
+    private MapState state = new();
+
+    private static readonly Era[] Eras =
+    [
+        new("夏商", -2070, -1046, -1200, "#b9a17f"),
+        new("西周", -1046, -771, -900, "#a9b18a"),
+        new("春秋战国", -770, -221, -300, "#8fa3ad"),
+        new("秦", -221, -202, -215, "#6f6b78"),
+        new("汉", -202, 220, -60, "#c07a5b"),
+        new("三国两晋南北朝", 220, 589, 250, "#7f8fc4"),
+        new("隋唐", 589, 907, 700, "#c9a24a"),
+        new("五代十国", 907, 960, 950, "#a98bb0"),
+        new("宋辽夏金", 960, 1279, 1100, "#6f9fc4"),
+        new("元", 1279, 1368, 1300, "#8d9a86"),
+        new("明", 1368, 1644, 1500, "#c4736b"),
+        new("清", 1644, 1912, 1800, "#b98f4a"),
+        new("近现代", 1912, 2026, 2000, "#7fae8f")
+    ];
+
+    private static readonly int[] Ticks = [-2070, -1046, -221, 220, 589, 907, 1279, 1644, 1912];
+
+    private static readonly LayerGroup[] LayerGroups =
+    [
+        new("基础图层", [
+            new LayerItem("geo", "地理参照", "#e2d9c6"),
+            new LayerItem("provinces", "现代省份", "#8d99a6"),
+            new LayerItem("cities", "现代地级市", "#9fb0bd"),
+            new LayerItem("territory", "历史疆域", "#c8553d")
+        ]),
+        new("特色图层", [
+            new LayerItem("culture", "文化", "#165dff"),
+            new LayerItem("events", "重大事件", "#b03a2e")
+        ])
+    ];
+
+    private static readonly Dictionary<string, string> CultureCategories = new()
+    {
+        ["思想"] = "#7b5cd6",
+        ["文学"] = "#165dff",
+        ["艺术"] = "#e8823a",
+        ["科技"] = "#12a150",
+        ["建筑"] = "#8c6f4e"
+    };
+
+    private Era CurrentEra => Eras[eraIndex];
+    private string PanelExpanded => panelOpen ? "true" : "false";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/H.Education.Web/js/knowledge-map.js");
+        await module.InvokeVoidAsync("init", MapContainerId, CultureCategories);
+        ready = true;
+        await ApplyAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        if (module is null || disposed) return;
+
+        state = await module.InvokeAsync<MapState>("setState", year, CurrentEra.Start, enabledLayers.ToArray());
+        activeEvent = -1;
+        StateHasChanged();
+    }
+
+    private async Task TogglePlayAsync()
+    {
+        playing = !playing;
+        if (!playing) return;
+
+        year = Math.Clamp(year, CurrentEra.Start, CurrentEra.End);
+
+        while (playing && !disposed && module is not null)
+        {
+            await Task.Delay(220 / speed);
+            if (!playing || disposed) break;
+
+            var step = StepSize();
+            if (year + step >= CurrentEra.End)
+            {
+                year = CurrentEra.End;
+                await ApplyAsync();
+                break;
+            }
+
+            year += step;
+            await ApplyAsync();
+        }
+
+        playing = false;
+        StateHasChanged();
+    }
+
+    // 必须加括号：`a - b switch {…}` 会被解析成 a - (b switch {…})
+    private int StepSize() => (CurrentEra.End - CurrentEra.Start) switch
+    {
+        > 900 => 8,
+        > 400 => 5,
+        > 150 => 3,
+        _ => 1
+    };
+
+    private void CycleSpeed() => speed = speed switch { 1 => 2, 2 => 4, _ => 1 };
+
+    private async Task OnScrubAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var value)) return;
+
+        year = Math.Clamp(value, Eras[0].Start, Eras[^1].End);
+        var index = Array.FindIndex(Eras, era => year >= era.Start && year <= era.End);
+        if (index >= 0) eraIndex = index;
+        await ApplyAsync();
+    }
+
+    private async Task StepYearAsync(int direction)
+    {
+        year = Math.Clamp(year + direction * StepSize(), CurrentEra.Start, CurrentEra.End);
+        await ApplyAsync();
+    }
+
+    private async Task ToggleLayerAsync(string id)
+    {
+        if (!enabledLayers.Remove(id)) enabledLayers.Add(id);
+
+        await ApplyAsync();
+    }
+
+    private async Task FocusEventAsync(int index)
+    {
+        if (module is null || disposed) return;
+
+        activeEvent = index;
+        await module.InvokeVoidAsync("focusEvent", index);
+    }
+
+    private async Task ResetViewAsync()
+    {
+        if (module is null || disposed) return;
+
+        await module.InvokeVoidAsync("invalidate");
+    }
+
+    private int CountOf(string id) => id switch
+    {
+        "geo" => state.Geo,
+        "provinces" => state.Provinces,
+        "cities" => state.Cities,
+        "territory" => state.Territory + state.Places,
+        "culture" => state.Culture,
+        "events" => state.Events,
+        _ => 0
+    };
+
+    private bool IsEmpty(string id) => id == "territory"
+        ? state.Territory == 0 && state.Places == 0
+        : CountOf(id) <= 0;
+
+    private string CountText(string id) => id switch
+    {
+        "territory" => IsEmpty(id) ? "该时期无数据" : $"{state.Territory} 疆域 · {state.Places} 古地名",
+        // 地级市数据按需加载，-1 表示尚未勾选过
+        "cities" => state.Cities switch { 0 => "该时期无数据", < 0 => "勾选后加载", _ => $"{state.Cities} 个" },
+        "provinces" => state.Provinces > 0 ? $"{state.Provinces} 个" : "该时期无数据",
+        "geo" => state.Geo > 0 ? $"{state.Geo} 处" : "该时期无数据",
+        _ => CountOf(id) > 0 ? $"{CountOf(id)} 条" : "该时期无数据"
+    };
+
+    private static string YearText(int value) => value < 0 ? $"公元前 {-value} 年" : $"公元 {value} 年";
+
+    private static string YearShort(int value) => value < 0 ? $"前{-value}" : value >= 2026 ? "今" : value.ToString();
+
+    private static string SpanText(int start, int end) => $"{YearText(start)} — {YearText(end)}";
+
+    private static string Pct(int value)
+    {
+        var span = (double)(Eras[^1].End - Eras[0].Start);
+        var ratio = (value - Eras[0].Start) / span * 100;
+        return Math.Clamp(ratio, 0, 100).ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        playing = false;
+        if (module is null) return;
+
+        try
+        {
+            await module.InvokeVoidAsync("dispose");
+            await module.DisposeAsync();
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
+        {
+        }
+
+        module = null;
+    }
+
+    private sealed record Era(string Name, int Start, int End, int DefaultYear, string Color);
+
+    private sealed record LayerItem(string Id, string Name, string Color);
+
+    private sealed record LayerGroup(string Title, LayerItem[] Layers);
+
+    private sealed class MapState
+    {
+        public int Geo { get; set; }
+        public int Provinces { get; set; }
+        public int Cities { get; set; }
+        public int Territory { get; set; }
+        public int Places { get; set; }
+        public int Culture { get; set; }
+        public int Events { get; set; }
+        public LegendEntry[] Legend { get; set; } = [];
+        public EventEntry[] EventList { get; set; } = [];
+    }
+
+    private sealed class LegendEntry
+    {
+        public string Name { get; set; } = "";
+        public string Color { get; set; } = "";
+    }
+
+    private sealed class EventEntry
+    {
+        public int Year { get; set; }
+        public string Name { get; set; } = "";
+        public string Place { get; set; } = "";
+        public string Desc { get; set; } = "";
+    }
+}
