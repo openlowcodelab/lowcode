@@ -20,18 +20,41 @@
     </div>
 
     <div class="edu-km-tools">
-        <button type="button" class="edu-km-tool-btn" aria-haspopup="true" aria-expanded="@PanelExpanded"
-                @onclick="() => panelOpen = !panelOpen">
-            图层
-            <span class="edu-km-caret @(panelOpen ? "open" : "")">▾</span>
+        <button type="button" class="edu-km-tool-btn @(panelOpen ? "on" : "")" title="图层" aria-label="图层"
+                aria-haspopup="true" aria-expanded="@PanelExpanded" @onclick="() => panelOpen = !panelOpen">
+            <svg class="edu-km-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" />
+                <path d="M3.5 12.5 12 16.8l8.5-4.3" />
+                <path d="M3.5 17.2 12 21.5l8.5-4.3" />
+            </svg>
         </button>
-        <button type="button" class="edu-km-tool-btn @(eventsOpen ? "on" : "")"
+        <button type="button" class="edu-km-tool-btn @(eventsOpen ? "on" : "")" title="重大事件" aria-label="重大事件"
                 @onclick="() => eventsOpen = !eventsOpen">
-            事件
+            <svg class="edu-km-ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 21V3" />
+                <path d="M6 4h12l-2.6 4.2L18 12H6" />
+            </svg>
         </button>
-        <button type="button" class="edu-km-tool-btn @(fullscreen ? "on" : "")"
-                title="全屏展示地图范围" @onclick="ToggleFullscreenAsync">
-            @(fullscreen ? "退出全屏" : "全屏")
+        <button type="button" class="edu-km-tool-btn @(fullscreen ? "on" : "")" title="@(fullscreen ? "退出全屏" : "全屏展示地图范围")"
+                aria-label="@(fullscreen ? "退出全屏" : "全屏")" @onclick="ToggleFullscreenAsync">
+            @if (fullscreen)
+            {
+                <svg class="edu-km-ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M10 4v6H4" />
+                    <path d="M14 20v-6h6" />
+                    <path d="M20 10h-6V4" />
+                    <path d="M4 14h6v6" />
+                </svg>
+            }
+            else
+            {
+                <svg class="edu-km-ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 10V4h6" />
+                    <path d="M20 14v6h-6" />
+                    <path d="M14 4h6v6" />
+                    <path d="M10 20H4v-6" />
+                </svg>
+            }
         </button>
 
         @if (panelOpen)
@@ -145,7 +168,12 @@
         <div class="edu-km-step">
             <button type="button" title="往前" @onclick="() => StepYearAsync(-1)">◀</button>
             <button type="button" title="往后" @onclick="() => StepYearAsync(1)">▶</button>
-            <button type="button" class="edu-km-reset" @onclick="ResetViewAsync">复位</button>
+            <button type="button" class="edu-km-reset" title="复位视图" aria-label="复位视图" @onclick="ResetViewAsync">
+                <svg class="edu-km-ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 12a8 8 0 1 1-2.4-5.7" />
+                    <path d="M20 3v5h-5" />
+                </svg>
+            </button>
         </div>
     </div>
 </div>
@@ -195,15 +223,16 @@
         font-size: 14px;
     }
 
+    /* 悬浮控件统一铺一层浅色纱：既要压住底图读得清，又不能完全挡住地图 */
     .edu-km-era {
         position: absolute;
         top: 12px;
         left: 56px;
         z-index: 10;
-        padding: 8px 14px;
+        padding: 7px 12px;
         border-radius: 8px;
-        background: rgba(255, 255, 255, .92);
-        border: 1px solid #e6e0d4;
+        border: 1px solid rgba(74, 59, 42, .18);
+        background: rgba(255, 253, 249, .55);
         box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
         pointer-events: none;
     }
@@ -217,7 +246,7 @@
     .edu-km-era-span {
         margin-top: 2px;
         font-size: 12px;
-        color: #9a9184;
+        color: #6b6154;
     }
 
     .edu-km-era-year {
@@ -229,48 +258,50 @@
 
     .edu-km-tools {
         position: absolute;
-        top: 12px;
+        top: 10px;
         right: 12px;
         z-index: 20;
         display: flex;
-        gap: 8px;
+        gap: 4px;
     }
 
     .edu-km-tool-btn {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        height: 32px;
-        padding: 0 12px;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
         border-radius: 6px;
-        border: 1px solid #e6e0d4;
-        background: #fff;
+        border: 1px solid rgba(74, 59, 42, .18);
+        background: rgba(255, 253, 249, .55);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
         color: #4a3b2a;
-        font-size: 14px;
         font-family: inherit;
         cursor: pointer;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+    }
+
+    .edu-km-ico {
+        width: 17px;
+        height: 17px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
     }
 
     .edu-km-tool-btn:hover {
         border-color: #c8a06a;
+        background: rgba(255, 253, 249, .82);
         color: #a86a3a;
     }
 
     .edu-km-tool-btn.on {
         border-color: #c8a06a;
-        background: #f7efe3;
+        background: rgba(247, 239, 227, .88);
         color: #a86a3a;
     }
-
-    .edu-km-caret {
-        font-size: 12px;
-        transition: transform .15s;
-    }
-
-        .edu-km-caret.open {
-            transform: rotate(180deg);
-        }
 
     .edu-km-backdrop {
         position: fixed;
@@ -280,21 +311,22 @@
 
     .edu-km-panel {
         position: absolute;
-        top: 38px;
+        top: 36px;
         right: 0;
         z-index: 20;
         width: 276px;
         padding: 10px 12px 12px;
         border-radius: 8px;
-        border: 1px solid #e6e0d4;
-        background: #fffdf9;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, .16);
+        border: 1px solid rgba(74, 59, 42, .18);
+        /* 下拉会压在事件面板上，两层半透明叠起来就糊了，这里只留一点点透 */
+        background: rgba(255, 253, 249, .95);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
     }
 
     .edu-km-group {
         margin: 8px 0 4px;
         font-size: 12px;
-        color: #9a9184;
+        color: #6b6154;
     }
 
         .edu-km-group:first-child {
@@ -313,11 +345,11 @@
     }
 
         .edu-km-layer:hover {
-            background: #f7f3ea;
+            background: rgba(74, 59, 42, .07);
         }
 
         .edu-km-layer.empty {
-            color: #a9a196;
+            color: #857c70;
         }
 
         .edu-km-layer input {
@@ -338,7 +370,7 @@
 
     .edu-km-layer-count {
         font-size: 12px;
-        color: #9a9184;
+        color: #6b6154;
     }
 
     .edu-km-inline-legend {
@@ -366,26 +398,26 @@
     .edu-km-hint {
         margin-top: 8px;
         padding-top: 8px;
-        border-top: 1px solid #efe9dd;
+        border-top: 1px solid rgba(74, 59, 42, .25);
         font-size: 12px;
         line-height: 1.6;
-        color: #9a9184;
+        color: #6b6154;
     }
 
     /* 左下：当前时期政权图例 */
     .edu-km-legend {
         position: absolute;
         left: 12px;
-        bottom: 118px;
+        bottom: 72px;
         z-index: 10;
         width: 250px;
         max-height: 190px;
         overflow: auto;
         padding: 10px 12px;
         border-radius: 8px;
-        border: 1px solid #e6e0d4;
-        background: rgba(255, 253, 249, .94);
-        box-shadow: 0 2px 10px rgba(0, 0, 0, .1);
+        border: 1px solid rgba(74, 59, 42, .18);
+        background: rgba(255, 253, 249, .55);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
     }
 
     .edu-km-legend-title {
@@ -406,7 +438,7 @@
         align-items: center;
         gap: 5px;
         font-size: 12px;
-        color: #6b6154;
+        color: #5a5245;
     }
 
         .edu-km-legend-item i {
@@ -423,9 +455,9 @@
         gap: 4px 12px;
         margin-top: 8px;
         padding-top: 8px;
-        border-top: 1px solid #efe9dd;
+        border-top: 1px solid rgba(74, 59, 42, .25);
         font-size: 12px;
-        color: #9a9184;
+        color: #6b6154;
     }
 
         .edu-km-legend-foot span {
@@ -464,17 +496,17 @@
     /* 右侧：重大事件列表 */
     .edu-km-events {
         position: absolute;
-        top: 56px;
+        top: 48px;
         right: 12px;
-        bottom: 118px;
+        bottom: 72px;
         z-index: 12;
         width: 296px;
         display: flex;
         flex-direction: column;
         border-radius: 8px;
-        border: 1px solid #e6e0d4;
-        background: rgba(255, 253, 249, .96);
-        box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+        border: 1px solid rgba(74, 59, 42, .18);
+        background: rgba(255, 253, 249, .55);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, .1);
         overflow: hidden;
     }
 
@@ -483,47 +515,48 @@
         display: flex;
         align-items: baseline;
         justify-content: space-between;
-        padding: 10px 12px;
+        padding: 9px 12px 8px;
         font-size: 14px;
         font-weight: 600;
         color: #4a3b2a;
-        border-bottom: 1px solid #efe9dd;
+        border-bottom: 1px solid rgba(74, 59, 42, .2);
     }
 
     .edu-km-events-count {
         font-size: 12px;
         font-weight: 400;
-        color: #9a9184;
+        color: #6b6154;
     }
 
     .edu-km-events-body {
         flex: 1;
         min-height: 0;
         overflow-y: auto;
-        padding: 6px;
+        padding: 8px 10px 2px;
     }
 
     .edu-km-event-item {
         display: flex;
         gap: 10px;
         width: 100%;
-        padding: 8px 10px;
+        padding: 7px 9px;
         margin-bottom: 6px;
-        border: 1px solid #efe9dd;
+        border: 1px solid rgba(74, 59, 42, .18);
         border-radius: 6px;
-        background: #fff;
+        background: rgba(255, 253, 249, .6);
         text-align: left;
         font-family: inherit;
         cursor: pointer;
     }
 
         .edu-km-event-item:hover {
-            border-color: #d9c8ae;
+            border-color: #c8a06a;
+            background: rgba(255, 253, 249, .82);
         }
 
         .edu-km-event-item.active {
             border-color: #b03a2e;
-            background: #fdf6f4;
+            background: rgba(247, 239, 227, .88);
         }
 
     .edu-km-event-year {
@@ -552,7 +585,7 @@
             font-style: normal;
             font-size: 12px;
             line-height: 1.6;
-            color: #7b7264;
+            color: #6b6154;
         }
 
     /* 底部时间轴 */
@@ -560,16 +593,14 @@
         position: absolute;
         left: 12px;
         right: 12px;
-        bottom: 12px;
+        bottom: 10px;
         z-index: 14;
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 10px 12px 12px;
-        border-radius: 8px;
-        border: 1px solid #e6e0d4;
-        background: rgba(255, 253, 249, .95);
-        box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+        gap: 8px;
+        padding: 5px 8px 6px;
+        background: transparent;
+        text-shadow: 0 0 3px rgba(255, 255, 255, .95), 0 1px 2px rgba(255, 255, 255, .9);
     }
 
     .edu-km-ctrl,
@@ -577,19 +608,22 @@
         flex: none;
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
     }
 
     .edu-km-ctrl button,
     .edu-km-step button {
-        height: 28px;
-        min-width: 28px;
-        padding: 0 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 24px;
+        min-width: 24px;
+        padding: 0 5px;
         border-radius: 4px;
-        border: 1px solid #e0d9cb;
-        background: #fff;
-        color: #6b6154;
-        font-size: 12px;
+        border: 1px solid rgba(74, 59, 42, .18);
+        background: rgba(255, 253, 249, .55);
+        color: #4a3b2a;
+        font-size: 11px;
         font-family: inherit;
         cursor: pointer;
     }
@@ -597,12 +631,13 @@
         .edu-km-ctrl button:hover,
         .edu-km-step button:hover {
             border-color: #c8a06a;
+            background: rgba(255, 253, 249, .82);
             color: #a86a3a;
         }
 
     .edu-km-play.on {
         border-color: #b0623a;
-        background: #f7efe3;
+        background: rgba(247, 239, 227, .88);
         color: #a86a3a;
     }
 
@@ -610,17 +645,17 @@
         position: relative;
         flex: 1;
         min-width: 0;
-        height: 62px;
-        padding-top: 20px;
+        height: 31px;
+        padding-top: 15px;
     }
 
     .edu-km-track {
         display: flex;
-        height: 26px;
-        border-radius: 4px;
+        height: 17px;
+        border-radius: 3px;
         overflow: hidden;
-        border: 1px solid #e0d9cb;
-        background: #f4f0e7;
+        border: 1px solid rgba(74, 59, 42, .3);
+        background: rgba(255, 255, 255, .35);
     }
 
     .edu-km-block {
@@ -639,10 +674,11 @@
         }
 
         .edu-km-block span {
-            font-size: 12px;
+            font-size: 11px;
+            line-height: 1;
             color: #fff;
             white-space: nowrap;
-            text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
             overflow: hidden;
         }
 
@@ -660,9 +696,9 @@
         position: absolute;
         left: 0;
         right: 0;
-        top: 20px;
+        top: 15px;
         width: 100%;
-        height: 26px;
+        height: 19px;
         margin: 0;
         opacity: 0;
         cursor: pointer;
@@ -680,20 +716,22 @@
 
     .edu-km-marker-year {
         display: inline-block;
-        padding: 2px 8px;
-        border-radius: 4px;
+        padding: 1px 6px;
+        border-radius: 3px;
         background: #4a3b2a;
         color: #fff;
-        font-size: 12px;
+        font-size: 11px;
+        line-height: 1.25;
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
+        text-shadow: none;
     }
 
     .edu-km-marker i {
         display: block;
         margin: 0 auto;
         width: 2px;
-        height: 24px;
+        height: 18px;
         background: #4a3b2a;
     }
 
@@ -701,8 +739,8 @@
         position: absolute;
         left: 0;
         right: 0;
-        top: 48px;
-        height: 14px;
+        top: 35px;
+        height: 11px;
         pointer-events: none;
     }
 
@@ -710,10 +748,40 @@
             position: absolute;
             transform: translateX(-50%);
             font-size: 11px;
-            color: #9a9184;
+            line-height: 11px;
+            color: #6b6154;
             white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
+
+    /* Leaflet 缩放按钮：默认是实心白方块，改成与其余控件同一层浅色纱 */
+    .edu-km-root .leaflet-bar {
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .1);
+        border-radius: 6px;
+        overflow: hidden;
+    }
+
+        .edu-km-root .leaflet-bar a {
+            box-sizing: border-box;
+            width: 30px;
+            height: 30px;
+            line-height: 30px;
+            font-size: 18px;
+            background: rgba(255, 253, 249, .55);
+            border-bottom: 1px solid rgba(74, 59, 42, .2);
+            color: #4a3b2a;
+        }
+
+            .edu-km-root .leaflet-bar a:hover,
+            .edu-km-root .leaflet-bar a:focus {
+                background: rgba(255, 253, 249, .82);
+                color: #a86a3a;
+            }
+
+            .edu-km-root .leaflet-bar a.leaflet-disabled {
+                background: rgba(255, 253, 249, .3);
+                color: rgba(74, 59, 42, .4);
+            }
 
     /* 地图里由 JS 生成的标注 */
     .km-anchor {
