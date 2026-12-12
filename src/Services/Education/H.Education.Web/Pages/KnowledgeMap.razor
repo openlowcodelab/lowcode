@@ -29,6 +29,10 @@
                 @onclick="() => eventsOpen = !eventsOpen">
             事件
         </button>
+        <button type="button" class="edu-km-tool-btn @(fullscreen ? "on" : "")"
+                title="全屏展示地图范围" @onclick="ToggleFullscreenAsync">
+            @(fullscreen ? "退出全屏" : "全屏")
+        </button>
 
         @if (panelOpen)
         {
@@ -58,7 +62,7 @@
                         }
                     }
                 }
-                <div class="edu-km-hint">按所选年份过滤：疆域、古地名、周边部族与文化取该年份仍在存续的条目，事件取本时期内截至当年已发生的条目；现代省份与现代地级市仅 1912 年后显示。</div>
+                <div class="edu-km-hint">按所选年份过滤：疆域、古地名、周边部族与文化取该年份仍在存续的条目，事件取本时期内截至当年已发生的条目；地形、现代省份与现代地级市始终显示，便于古今对照。</div>
             </div>
         }
     </div>
@@ -155,6 +159,20 @@
         overflow: hidden;
         background: #e6edf2;
         border: 1px solid #dfe3e8;
+    }
+
+    /* 全屏时去掉容器自身的圆角与描边，让地图铺满屏幕 */
+    .edu-km-root:fullscreen,
+    .edu-km-root.km-css-fullscreen {
+        border: 0;
+        border-radius: 0;
+    }
+
+    /* 原生全屏不可用时的回退：铺满浏览器视口 */
+    .edu-km-root.km-css-fullscreen {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
     }
 
     /* 地图自成一个层叠上下文，Leaflet 内部的 z-index 不会盖住时间轴与图层下拉 */
@@ -842,16 +860,18 @@
     private const string MapContainerId = "edu-knowledge-map";
 
     private IJSObjectReference? module;
+    private DotNetObjectReference<KnowledgeMap>? selfRef;
     private bool ready;
     private bool panelOpen;
     private bool eventsOpen = true;
+    private bool fullscreen;
     private bool playing;
     private bool disposed;
     private int eraIndex = 6;
     private int year = 700;
     private int speed = 1;
     private int activeEvent = -1;
-    private readonly HashSet<string> enabledLayers = ["geo", "territory", "culture", "events"];
+    private readonly HashSet<string> enabledLayers = ["terrain", "geo", "provinces", "territory", "culture", "events"];
     private MapState state = new();
 
     private static readonly Era[] Eras =
@@ -876,6 +896,7 @@
     private static readonly LayerGroup[] LayerGroups =
     [
         new("基础图层", [
+            new LayerItem("terrain", "地形", "#8a7a66"),
             new LayerItem("geo", "地理参照", "#e2d9c6"),
             new LayerItem("provinces", "现代省份", "#8d99a6"),
             new LayerItem("cities", "现代地级市", "#9fb0bd"),
@@ -904,7 +925,8 @@
         if (!firstRender) return;
 
         module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/H.Education.Web/js/knowledge-map.js");
-        await module.InvokeVoidAsync("init", MapContainerId, CultureCategories);
+        selfRef = DotNetObjectReference.Create(this);
+        await module.InvokeVoidAsync("init", MapContainerId, CultureCategories, selfRef);
         ready = true;
         await ApplyAsync();
     }
@@ -995,6 +1017,23 @@
         await module.InvokeVoidAsync("invalidate");
     }
 
+    private async Task ToggleFullscreenAsync()
+    {
+        if (module is null || disposed) return;
+
+        fullscreen = await module.InvokeAsync<bool>("toggleFullscreen");
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnFullscreenChange(bool active)
+    {
+        if (disposed) return;
+
+        fullscreen = active;
+        StateHasChanged();
+    }
+
     private int CountOf(string id) => id switch
     {
         "geo" => state.Geo,
@@ -1006,16 +1045,21 @@
         _ => 0
     };
 
-    private bool IsEmpty(string id) => id == "territory"
-        ? state.Territory == 0 && state.Places == 0
-        : CountOf(id) <= 0;
+    private bool IsEmpty(string id) => id switch
+    {
+        "territory" => state.Territory == 0 && state.Places == 0,
+        // 地形与现代行政区划不随年份过滤，任何时期都作为古今对照的参照
+        "terrain" or "provinces" or "cities" => false,
+        _ => CountOf(id) <= 0
+    };
 
     private string CountText(string id) => id switch
     {
         "territory" => IsEmpty(id) ? "该时期无数据" : $"{state.Territory} 疆域 · {state.Places} 古地名",
         // 地级市数据按需加载，-1 表示尚未勾选过
-        "cities" => state.Cities switch { 0 => "该时期无数据", < 0 => "勾选后加载", _ => $"{state.Cities} 个" },
-        "provinces" => state.Provinces > 0 ? $"{state.Provinces} 个" : "该时期无数据",
+        "cities" => state.Cities < 0 ? "勾选后加载" : $"{state.Cities} 个",
+        "provinces" => $"{state.Provinces} 个",
+        "terrain" => "山体阴影",
         "geo" => state.Geo > 0 ? $"{state.Geo} 处" : "该时期无数据",
         _ => CountOf(id) > 0 ? $"{CountOf(id)} 条" : "该时期无数据"
     };
@@ -1037,18 +1081,23 @@
     {
         disposed = true;
         playing = false;
-        if (module is null) return;
-
-        try
+        if (module is not null)
         {
-            await module.InvokeVoidAsync("dispose");
-            await module.DisposeAsync();
-        }
-        catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
-        {
+            try
+            {
+                await module.InvokeVoidAsync("dispose");
+                await module.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or OperationCanceledException)
+            {
+            }
+
+            module = null;
         }
 
-        module = null;
+        // JS 侧注销监听之后再释放引用，避免退出动画回调打到已释放的对象
+        selfRef?.Dispose();
+        selfRef = null;
     }
 
     private sealed record Era(string Name, int Start, int End, int DefaultYear, string Color);

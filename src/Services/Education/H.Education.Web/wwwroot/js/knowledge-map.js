@@ -1,12 +1,13 @@
 // 知识地图：Leaflet 负责绘制，图层开关与时间轴由 Blazor 页面驱动。
-// 图层数据按年份过滤：疆域、古地名、周边部族、文化按起止年份区间，事件显示本时期内截至当年的条目，
-// 现代省份与现代地级市只在 1912 年之后出现；地级市数据体积大，勾选该图层时才加载。
+// 图层数据按年份过滤：疆域、古地名、周边部族、文化按起止年份区间，事件显示本时期内截至当年的条目；
+// 现代省份与现代地级市不随年份过滤，始终显示以便古今对照；地级市数据体积大，勾选该图层时才加载；
+// 地形是静态的山体阴影图，同样不随年份变化。
 const MODULE_URL = import.meta.url;
 
-// 初始视野比现代中国略大，历史疆域与古地名里超出今日国界的部分（和林、奴儿干、碎叶等）也看得见
-const INITIAL_BOUNDS = [[14, 66], [56, 142]];
-const MAX_BOUNDS = [[2, 40], [66, 170]];
-const MODERN_START_YEAR = 1912;
+// 初始视野比现代中国大出一圈，历史疆域与古地名里超出今日国界的部分（和林、奴儿干、碎叶等）也看得见
+const INITIAL_BOUNDS = [[8, 56], [60, 150]];
+// 地形底图覆盖范围，拖出这个范围后地图留白
+const TERRAIN_BOUNDS = [[-5, 25], [70, 180]];
 
 let L = null;
 let map = null;
@@ -14,11 +15,15 @@ let data = null;
 let citiesData = null;
 let citiesPromise = null;
 let landLayer = null;
+let terrainLayer = null;
 let provincesLayer = null;
 let provinceLabelLayer = null;
 let citiesLayer = null;
 let groups = null;
 let categories = {};
+let rootEl = null;
+let fullscreenNotifier = null;
+let cssFullscreen = false;
 let renderedEvents = [];
 let state = { year: 0, eraStart: 0, layers: new Set() };
 
@@ -94,8 +99,10 @@ function popupHtml(title, meta, desc) {
 
 function addGraticule() {
     const lines = [];
-    for (let lon = 60; lon <= 150; lon += 10) lines.push([[15, lon], [60, lon]]);
-    for (let lat = 10; lat <= 60; lat += 10) lines.push([[lat, 60], [lat, 150]]);
+    const [south, west] = TERRAIN_BOUNDS[0];
+    const [north, east] = TERRAIN_BOUNDS[1];
+    for (let lon = 30; lon <= 170; lon += 10) lines.push([[south, lon], [north, lon]]);
+    for (let lat = 0; lat <= 70; lat += 10) lines.push([[lat, west], [lat, east]]);
     L.polyline(lines, { pane: 'base', color: '#d8d2c6', weight: 1, dashArray: '2 6', interactive: false }).addTo(map);
 }
 
@@ -112,6 +119,14 @@ function buildLandLayer() {
             ? { stroke: false, fillColor: '#f1ebdf', fillOpacity: 1 }
             // 无名要素是南海诸岛归属范围线
             : { color: '#b9c4cf', weight: 1.2, dashArray: '4 4', fillOpacity: 0 }
+    });
+}
+
+// 地形是带透明通道的山体阴影图，叠在陆地底色之上，只压暗山体、不改变海陆配色
+function buildTerrainLayer() {
+    return L.imageOverlay(assetUrl('../data/terrain.webp'), TERRAIN_BOUNDS, {
+        pane: 'terrain',
+        interactive: false
     });
 }
 
@@ -334,17 +349,20 @@ function render() {
     const counts = { provinces: 0, cities: 0, geo: 0, territory: 0, places: 0, culture: 0, events: 0 };
     const legend = [];
     const eventList = [];
-    const modern = state.year >= MODERN_START_YEAR;
 
-    counts.provinces = modern ? namedCount(data.provinces) : 0;
+    counts.provinces = namedCount(data.provinces);
     // -1 表示数据尚未加载，面板上显示为「勾选后加载」
-    counts.cities = !modern ? 0 : (citiesData ? citiesData.features.length : -1);
+    counts.cities = citiesData ? citiesData.features.length : -1;
 
     const showLand = state.layers.has('geo');
     if (showLand && !map.hasLayer(landLayer)) landLayer.addTo(map);
     else if (!showLand && map.hasLayer(landLayer)) map.removeLayer(landLayer);
 
-    const showProvinces = state.layers.has('provinces') && counts.provinces > 0;
+    const showTerrain = state.layers.has('terrain');
+    if (showTerrain && !map.hasLayer(terrainLayer)) terrainLayer.addTo(map);
+    else if (!showTerrain && map.hasLayer(terrainLayer)) map.removeLayer(terrainLayer);
+
+    const showProvinces = state.layers.has('provinces');
     if (showProvinces && !map.hasLayer(provincesLayer)) {
         provincesLayer.addTo(map);
         provinceLabelLayer.addTo(map);
@@ -353,7 +371,7 @@ function render() {
         map.removeLayer(provinceLabelLayer);
     }
 
-    const showCities = state.layers.has('cities') && modern && !!citiesData;
+    const showCities = state.layers.has('cities') && !!citiesData;
     if (showCities && !citiesLayer) citiesLayer = buildCityLayer();
     if (showCities && !map.hasLayer(citiesLayer)) {
         citiesLayer.addTo(map);
@@ -375,7 +393,64 @@ function render() {
     return { ...counts, legend, eventList };
 }
 
-export async function init(containerId, cultureCategories) {
+function isFullscreen() {
+    return document.fullscreenElement === rootEl || cssFullscreen;
+}
+
+function applySize() {
+    if (!map) return;
+    // 尺寸变化带过渡动画，稍后再量一次容器
+    map.invalidateSize();
+    setTimeout(() => { if (map) map.invalidateSize(); }, 250);
+}
+
+function onFullscreenChange() {
+    applySize();
+    fullscreenNotifier?.invokeMethodAsync('OnFullscreenChange', isFullscreen());
+}
+
+// 内嵌页面或权限受限时原生全屏不可用，退回到铺满视口
+function setCssFullscreen(on) {
+    if (!rootEl) return;
+    cssFullscreen = on;
+    rootEl.classList.toggle('km-css-fullscreen', on);
+    if (on) document.addEventListener('keydown', onEscKey);
+    else document.removeEventListener('keydown', onEscKey);
+    applySize();
+    fullscreenNotifier?.invokeMethodAsync('OnFullscreenChange', isFullscreen());
+}
+
+function onEscKey(e) {
+    if (e.key === 'Escape') setCssFullscreen(false);
+}
+
+export async function toggleFullscreen() {
+    if (!rootEl) return false;
+
+    if (document.fullscreenElement === rootEl) {
+        try {
+            await document.exitFullscreen();
+        } catch (err) {
+            console.error('退出全屏失败', err);
+        }
+        return false;
+    }
+
+    if (cssFullscreen) {
+        setCssFullscreen(false);
+        return false;
+    }
+
+    try {
+        await rootEl.requestFullscreen();
+    } catch (err) {
+        setCssFullscreen(true);
+    }
+
+    return isFullscreen();
+}
+
+export async function init(containerId, cultureCategories, fullscreenRef) {
     await ensureLeaflet();
     data = await loadData();
     categories = cultureCategories || {};
@@ -383,25 +458,30 @@ export async function init(containerId, cultureCategories) {
     const container = document.getElementById(containerId);
     if (!container) throw new Error(`地图容器不存在：${containerId}`);
 
+    // 全屏作用于整块地图区域，时间轴、图例、图层面板一起保留
+    rootEl = container.closest('.edu-km-root') || container;
+    fullscreenNotifier = fullscreenRef || null;
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+
+    // 不设 maxBounds：拖到数据边缘后仍可继续拖，范围外留白
     map = L.map(container, {
         center: [35, 106],
         zoom: 4,
         minZoom: 3,
         maxZoom: 9,
         zoomControl: false,
-        attributionControl: false,
-        maxBounds: MAX_BOUNDS,
-        maxBoundsViscosity: 1
+        attributionControl: false
     });
     L.control.zoom({ position: 'topleft' }).addTo(map);
 
-    // 底图、政区、疆域、文化各占一层，保证叠放顺序与勾选顺序无关
-    [['land', 200], ['base', 220], ['territory', 240], ['culture', 260]].forEach(([name, z]) => {
+    // 底图、地形、政区、疆域、文化各占一层，保证叠放顺序与勾选顺序无关
+    [['land', 200], ['terrain', 210], ['base', 220], ['territory', 240], ['culture', 260]].forEach(([name, z]) => {
         map.createPane(name).style.zIndex = z;
     });
 
     addGraticule();
     landLayer = buildLandLayer();
+    terrainLayer = buildTerrainLayer();
 
     const provinces = buildProvinceLayer();
     provincesLayer = provinces.polygons;
@@ -415,14 +495,15 @@ export async function init(containerId, cultureCategories) {
     };
 
     map.invalidateSize();
-    map.fitBounds(INITIAL_BOUNDS);
+    // 首次定位不做动画：后台标签页里 rAF 不触发，动画平移会停在半路，视野就落不到目标范围
+    map.fitBounds(INITIAL_BOUNDS, { animate: false });
     // 缩放后古地名的标签密度策略会变，需要重画
     map.on('zoomend', () => { if (data && groups) render(); });
 }
 
 export async function setState(year, eraStart, layerIds) {
     state = { year, eraStart, layers: new Set(layerIds || []) };
-    if (state.layers.has('cities') && state.year >= MODERN_START_YEAR) await ensureCities();
+    if (state.layers.has('cities')) await ensureCities();
 
     return render();
 }
@@ -437,15 +518,23 @@ export function focusEvent(index) {
 export function invalidate() {
     if (!map) return;
     map.invalidateSize();
-    map.fitBounds(INITIAL_BOUNDS);
+    map.fitBounds(INITIAL_BOUNDS, { animate: false });
 }
 
 export function dispose() {
     if (!map) return;
+    document.removeEventListener('fullscreenchange', onFullscreenChange);
+    document.removeEventListener('keydown', onEscKey);
+    if (document.fullscreenElement === rootEl) document.exitFullscreen().catch(() => { });
+    if (rootEl) rootEl.classList.remove('km-css-fullscreen');
+    cssFullscreen = false;
+    fullscreenNotifier = null;
+    rootEl = null;
     map.remove();
     map = null;
     groups = null;
     landLayer = null;
+    terrainLayer = null;
     provincesLayer = null;
     provinceLabelLayer = null;
     citiesLayer = null;
