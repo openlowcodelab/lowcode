@@ -132,6 +132,84 @@ export function stop() {
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
 }
 
+// ---- 讲解朗读 ----
+// 动画演示要按"这一句念完没有"决定下一步什么时候走，所以这两个入口是到整句结束才 resolve；
+// 上面的 playAudio 是一开播就返回，只用来判断"能不能放响"，不能拿来卡时间。
+
+export function narrate(url, rate) {
+    if (!url) return Promise.resolve('error');
+
+    stop();
+
+    const el = new Audio();
+    el.preload = 'auto';
+    el.preservesPitch = true;
+    el.webkitPreservesPitch = true;
+    el.src = url;
+    el.playbackRate = rate > 0 ? rate : 1;
+    audio = el;
+
+    return new Promise(resolve => {
+        let watchdog = 0;
+        const finish = status => {
+            clearTimeout(watchdog);
+            if (pending === resolve) pending = null;
+            el.onplaying = el.onended = el.onerror = null;
+            resolve(status);
+        };
+
+        pending = resolve;
+        // 开声之前 22 秒不响应就当服务端挂了；开声之后按句长给足余量，别把长句掐在半截
+        el.onplaying = () => {
+            clearTimeout(watchdog);
+            watchdog = setTimeout(() => { el.pause(); finish('timeout'); }, 60000);
+        };
+        el.onended = () => finish('ok');
+        el.onerror = () => finish('error');
+        watchdog = setTimeout(() => {
+            el.pause();
+            el.removeAttribute('src');
+            el.load();
+            finish('timeout');
+        }, 22000);
+        el.play().catch(err => finish(err && err.name === 'NotAllowedError' ? 'blocked' : 'error'));
+    });
+}
+
+export async function narrateLocal(text, rate) {
+    if (typeof speechSynthesis === 'undefined' || !text) return 'error';
+
+    stop();
+
+    const lang = isEnglish(text) ? 'en-US' : 'zh-CN';
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = lang;
+    utterance.rate = rate > 0 ? rate : 1;
+
+    await ensureVoices();
+    const voice = pickVoice(lang);
+    if (voice) utterance.voice = voice;
+
+    return await new Promise(resolve => {
+        let settled = false;
+        let watchdog = 0;
+        const finish = status => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(watchdog);
+            if (pending === resolve) pending = null;
+            utterance.onend = utterance.onerror = null;
+            resolve(status);
+        };
+
+        pending = resolve;
+        utterance.onend = () => finish('ok');
+        utterance.onerror = () => finish('error');
+        watchdog = setTimeout(() => { speechSynthesis.cancel(); finish('timeout'); }, 20000);
+        speechSynthesis.speak(utterance);
+    });
+}
+
 if (typeof speechSynthesis !== 'undefined') {
     refreshVoices();
     speechSynthesis.onvoiceschanged = refreshVoices;

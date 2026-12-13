@@ -2,7 +2,7 @@
 // 点状图层按起止年份过滤（诗词取创作年后、名人取在世年间），事件取本时期内截至当年的条目；
 // 现代省份、现代地级市与地形不随年份变化，始终作为古今对照；地级市数据体积大，勾选时才加载。
 // 动画演示交给 event-demo.js 的播放器，这里只负责把数据组装成 scene。
-import { createDemoPlayer } from './event-demo.js';
+import { createDemoPlayer, TYPE_STYLE } from './event-demo.js';
 
 const MODULE_URL = import.meta.url;
 
@@ -183,7 +183,7 @@ function popupForLayer(layerId, it) {
         : `${esc(it.category)} · ${esc(it.place)} · ${esc(spanText(beginOf(it), endOf(it)))}`;
 
     if (layerId === 'poems') {
-        const foot = linksHtml([it.author, ...(it.links || [])]);
+        const foot = linksHtml([it.author, ...(it.links || [])]) + demoBtnHtml('poems', it.name, '吟诵演示');
         return popupShell(it.name,
             `${dot}${esc(it.author)} · ${esc(it.dynasty)} · ${yearText(it.year)} · ${esc(it.place)}`,
             quoteHtml(it.lines) + `<div class="km-pop-desc">${esc(it.note)}</div>`, foot);
@@ -198,7 +198,9 @@ function popupForLayer(layerId, it) {
             `<div class="km-pop-desc">${esc(it.deeds)}</div>`, foot);
     }
 
-    const foot = linksHtml(it.links || []);
+    const demoKind = ['culture', 'economy'].includes(layerId)
+        ? demoBtnHtml(layerId, it.name, guideDemoLabel(layerId, it)) : '';
+    const foot = linksHtml(it.links || []) + demoKind;
     return popupShell(it.name,
         `${dot}${esc(it.category)} · ${esc(it.place)} · ${esc(life)}`,
         `<div class="km-pop-desc">${esc(it.desc)}</div>`, foot);
@@ -625,45 +627,80 @@ function drawEvents(counts) {
 
     for (const e of visible) {
         const hasDemo = !!demos[e.name];
+        // 事件点按类型换形状，战争带刀、起义带火、建国带星，与动画基调对上
+        const styleKey = TYPE_STYLE[e.type] || 'other';
         const marker = L.marker([e.lat, e.lon], {
             icon: L.divIcon({
-                className: 'km-event', html: '<span class="km-event-dot"></span>',
-                iconSize: [13, 13], iconAnchor: [6.5, 6.5]
+                className: `km-event ev-${styleKey}`,
+                html: `<span class="km-event-dot"></span><b class="km-event-sym"></b>`,
+                iconSize: [15, 15], iconAnchor: [7.5, 7.5]
             })
         }).bindPopup(() => popupShell(e.name,
-            `${esc(yearText(e.year))} · ${esc(e.place)}`,
+            `${esc(yearText(e.year))} · ${esc(e.type || '事件')} · ${esc(e.place)}`,
             `<div class="km-pop-desc">${esc(e.desc)}</div>`,
             hasDemo ? demoBtnHtml('event', e.name, '动画演示') : ''))
-            .bindTooltip(esc(e.name), { direction: 'top', className: 'km-tip' })
+            .bindTooltip(`${esc(e.name)}${e.type ? ` · ${esc(e.type)}` : ''}`, { direction: 'top', className: 'km-tip' })
             .addTo(groups.events);
 
         refIndex[`events:${e.name}`] = marker;
     }
 }
 
+// 战争/建国类动画最后那道推进线就是决胜一击，给它补上插旗；其余线不插，免得满屏旗子
+function decisiveBanner(steps, style) {
+    if (style !== 'war' && style !== 'state') return steps;
+    let last = -1;
+    for (let i = steps.length - 1; i >= 0; i--) {
+        if (steps[i].kind === 'arrow' || steps[i].kind === 'march') { last = i; break; }
+    }
+    if (last < 0) return steps;
+    return steps.map((s, i) => (s.kind === 'arrow' || s.kind === 'march')
+        ? { ...s, banner: i === last ? s.banner !== false : s.banner === true }
+        : s);
+}
+
 function sceneForEvent(name) {
     const demo = (data.demos || {})[name];
     if (!demo) return null;
     const ev = (data.events || []).find(e => e.name === name);
-    return { title: name, dur: demo.dur, sides: demo.sides, steps: demo.steps, intro: ev ? ev.desc : '' };
+    const style = demo.style || (ev && TYPE_STYLE[ev.type]);
+    return {
+        title: name, dur: demo.dur, sides: demo.sides, steps: decisiveBanner(demo.steps, style),
+        intro: ev ? ev.desc : '', tag: demo.tag || (ev && ev.type), style
+    };
 }
 
-// 人物足迹、都城迁转、既有路线都复用同一个播放器，数据不必各写一份动画
+// 长途跋涉的走法不一样：跨海用船、北上用马、搬家用车，其余步行
+function gaitFor(lon1, lat1, lon2, lat2, hint) {
+    if (hint) return hint;
+    const dLat = Math.abs(lat2 - lat1);
+    const dLon = Math.abs(lon2 - lon1);
+    if (dLat > 6 || dLon > 18) return 'horse';
+    return 'walk';
+}
+
+// 人物足迹：不再画成一根根箭头，而是一步一个脚印，人骑在推进端
 function sceneForTrail(name) {
     const f = (data.figures || []).find(it => it.name === name);
     if (!f || !f.trail || f.trail.length < 3) return null;
     const steps = [{ t: 0, kind: 'cap', cap: `${f.name} · ${f.role}` }];
     const span = f.trail.length;
+    const sea = (f.category === '探索' && /海|洋|港|岛/.test(f.trail.map(p => p.label || '').join('')));
     f.trail.forEach((p, i) => {
-        const t = Math.min(0.94, 0.05 + i * (0.85 / span));
-        steps.push({ t, kind: 'point', lon: p.lon, lat: p.lat, label: p.label, side: '足迹', sym: i === 0 ? 'dot' : 'city', cap: `${yearText(p.year)} ${p.label}${p.note ? ` · ${p.note}` : ''}` });
+        const t = Math.min(0.93, 0.05 + i * (0.84 / span));
+        steps.push({ t, kind: 'point', lon: p.lon, lat: p.lat, label: p.label, side: '足迹', sym: i === 0 ? 'star' : 'city', cap: `${yearText(p.year)} ${p.label}${p.note ? ` · ${p.note}` : ''}` });
         if (i > 0) {
             const q = f.trail[i - 1];
-            steps.push({ t: Math.min(0.95, t + 0.01), kind: 'arrow', from: [q.lon, q.lat], to: [p.lon, p.lat], side: '足迹', curve: 0.15, dash: true });
+            steps.push({
+                t: Math.min(0.95, t + 0.01), kind: 'foot',
+                from: [q.lon, q.lat], to: [p.lon, p.lat], side: '足迹',
+                gait: sea ? 'ship' : gaitFor(q.lon, q.lat, p.lon, p.lat),
+                steps: 10, curve: 0.14
+            });
         }
     });
     steps.push({ t: 0.99, kind: 'cap', cap: `${f.deeds}` });
-    return { title: `${f.name}的足迹`, dur: 14 + span * 1.6, sides: { 足迹: '#8b5a2b' }, steps };
+    return { title: `${f.name}的足迹`, dur: 14 + span * 1.6, sides: { 足迹: '#8b5a2b' }, steps, tag: '足迹', style: 'trail' };
 }
 
 function sceneForCapitals(polity) {
@@ -671,26 +708,138 @@ function sceneForCapitals(polity) {
     if (!hit || !hit.moves || hit.moves.length < 2) return null;
     const steps = [{ t: 0, kind: 'cap', cap: `${hit.polity}的都城一路搬过 ${hit.moves.length - 1} 次` }];
     hit.moves.forEach((m, i) => {
-        const t = Math.min(0.92, 0.06 + i * (0.8 / hit.moves.length));
+        const t = Math.min(0.9, 0.06 + i * (0.78 / hit.moves.length));
         steps.push({ t, kind: 'point', lon: m.lon, lat: m.lat, label: m.name, side: '都', sym: 'star', cap: `${yearText(m.year)} ${m.name} · ${m.note || ''}` });
         if (i > 0) {
             const q = hit.moves[i - 1];
-            steps.push({ t: t + 0.01, kind: 'arrow', from: [q.lon, q.lat], to: [m.lon, m.lat], side: '迁', curve: 0.2 });
+            // 迁都是拖家带口搬家，用车马双辙而不是行军箭头
+            steps.push({ t: Math.min(0.94, t + 0.01), kind: 'foot', from: [q.lon, q.lat], to: [m.lon, m.lat], side: '迁', gait: 'cart', steps: 12, curve: 0.18 });
         }
     });
-    return { title: `${hit.polity}迁都`, dur: 10 + hit.moves.length * 2.4, sides: { 都: '#b03a2e', 迁: '#8b5a2b' }, steps };
+    return { title: `${hit.polity}迁都`, dur: 10 + hit.moves.length * 2.4, sides: { 都: '#b03a2e', 迁: '#8b5a2b' }, steps, tag: '迁都', style: 'travel' };
 }
 
 function sceneForRoute(name) {
     const r = (data.routes || []).find(x => x.name === name);
     if (!r || !r.stops || r.stops.length < 2) return null;
+    const sea = r.category === '海上丝路' || r.category === '东渡出海';
     const steps = [{ t: 0, kind: 'cap', cap: r.desc }];
     r.stops.forEach((s, i) => {
-        const t = Math.min(0.95, 0.04 + i * (0.9 / r.stops.length));
-        steps.push({ t, kind: 'point', lon: s.lon, lat: s.lat, label: s.label, side: '线', sym: 'city', cap: `${yearText(s.year)} ${s.label}${s.note ? ` · ${s.note}` : ''}` });
+        const t = Math.min(0.9, 0.04 + i * (0.86 / r.stops.length));
+        steps.push({ t, kind: 'point', lon: s.lon, lat: s.lat, label: s.label, side: '线', sym: i === 0 ? 'star' : 'city', cap: `${yearText(s.year)} ${s.label}${s.note ? ` · ${s.note}` : ''}` });
     });
-    steps.push({ t: 0.99, kind: 'route', ref: r.name });
-    return { title: r.name, dur: 12 + r.stops.length * 1.8, sides: { 线: r.color || '#c9a24a' }, steps };
+    steps.push({ t: 0.97, kind: 'route', ref: r.name, gait: sea ? 'ship' : 'horse' });
+    return {
+        title: r.name, dur: 12 + r.stops.length * 1.8, sides: { 线: r.color || '#c9a24a' }, steps,
+        tag: '路线', style: 'travel'
+    };
+}
+
+// 诗词：走到那一地才写下那一句，所以先演作者的来路，再逐句浮出名句
+function sceneForPoem(name) {
+    const p = (data.poems || []).find(it => it.name === name);
+    if (!p || !Number.isFinite(p.lon)) return null;
+    const author = (data.figures || []).find(f => f.name === p.author);
+    const steps = [{
+        t: 0, kind: 'cap',
+        cap: `${p.dynasty || ''} ${p.author} 于${p.place || '其地'}作《${p.name}》`
+    }];
+    let t = 0.06;
+    if (author && Number.isFinite(author.lon)) {
+        steps.push({ t, kind: 'point', lon: author.lon, lat: author.lat, label: `${author.name}起家处`, side: '行旅', sym: 'dot' });
+        steps.push({
+            t: Math.min(0.42, t + 0.02), kind: 'foot',
+            from: [author.lon, author.lat], to: [p.lon, p.lat], side: '行旅',
+            gait: gaitFor(author.lon, author.lat, p.lon, p.lat), steps: 14, curve: 0.16
+        });
+        t = 0.46;
+    }
+    steps.push({ t, kind: 'ink', lon: p.lon, lat: p.lat, side: '诗', label: p.place || '创作地', radius: 260000, cap: p.note || p.theme || '' });
+    // 名句按逗号句号切开，一句一条字幕，像逐行落墨
+    const clauses = String(p.lines || '').split(/[，。；！？、]/).map(x => x.trim()).filter(x => x.length > 1);
+    clauses.slice(0, 5).forEach((clause, i) => {
+        steps.push({ t: Math.min(0.96, t + 0.05 + i * (0.46 / Math.max(1, clauses.length))), kind: 'cap', cap: `《${p.name}》${clause}` });
+    });
+    const linked = (p.links || []).filter(x => (data.events || []).some(e => e.name === x));
+    for (const evName of linked.slice(0, 1)) {
+        const ev = (data.events || []).find(e => e.name === evName);
+        if (ev) steps.push({ t: 0.97, kind: 'ink', lon: ev.lon, lat: ev.lat, side: '事', label: ev.name, radius: 200000, cap: `${ev.name}：${ev.desc}` });
+    }
+    return {
+        title: `${p.author}·${p.name}`, dur: 12 + clauses.length * 1.6,
+        sides: { 行旅: '#8b5a2b', 诗: '#7b5cd6', 事: '#b03a2e' }, steps, tag: '诗词', style: 'poem'
+    };
+}
+
+// 文化成就：起源地生根，再沿 spread 往多地传，全程不出现进攻箭头
+function sceneForCulture(name) {
+    const c = (data.culture || []).find(it => it.name === name);
+    if (!c || !Number.isFinite(c.lon)) return null;
+    const color = colorOf('culture', c);
+    const steps = [{ t: 0, kind: 'cap', cap: c.desc }];
+    steps.push({ t: 0.06, kind: 'ink', lon: c.lon, lat: c.lat, side: '源', label: c.place || '起源地', radius: 300000 });
+    const spread = (c.spread || []).filter(s => Number.isFinite(s.lon));
+    if (!spread.length) {
+        steps.push({ t: 0.4, kind: 'point', lon: c.lon, lat: c.lat, side: '源', sym: c.category === '建筑' ? 'tower' : 'book', label: c.name, cap: `${c.category}·${c.place || ''}` });
+        steps.push({ t: 0.6, kind: 'ripple', lon: c.lon, lat: c.lat, side: '源', radius: 620000, cap: '影响就此铺开' });
+        steps.push({ t: 0.95, kind: 'cap', cap: `${c.name}：${c.desc}` });
+        return { title: c.name, dur: 13, sides: { 源: color }, steps, tag: c.category || '文化', style: 'culture' };
+    }
+    steps.push({ t: 0.16, kind: 'point', lon: c.lon, lat: c.lat, side: '源', sym: 'seal', label: c.place || '' });
+    const each = 0.72 / spread.length;
+    spread.forEach((s, i) => {
+        const t = 0.24 + i * each;
+        steps.push({
+            t, kind: 'flow', from: [c.lon, c.lat], to: [s.lon, s.lat], side: '传',
+            label: s.label, count: 3, curve: 0.14, goods: GOODS_BY_CATEGORY[c.category]
+        });
+        steps.push({ t: Math.min(0.94, t + each * 0.6), kind: 'point', lon: s.lon, lat: s.lat, side: '传', sym: 'city', cap: s.note ? `${yearText(s.year)} ${s.label} · ${s.note}` : `${s.year ? yearText(s.year) + ' ' : ''}${s.label}` });
+    });
+    steps.push({ t: 0.97, kind: 'cap', cap: `${c.name}从${c.place || '起源地'}一路传到${spread[spread.length - 1].label || '四方'}` });
+    return { title: c.name, dur: 14 + spread.length * 2, sides: { 源: color, 传: '#4c6ef5' }, steps, tag: c.category || '文化', style: 'culture' };
+}
+
+// 经济条目：产地盖印，货物沿 flow 走动，讲钱从哪里来
+function sceneForEconomy(name) {
+    const e = (data.economy || []).find(it => it.name === name);
+    if (!e || !Number.isFinite(e.lon)) return null;
+    const color = colorOf('economy', e);
+    const steps = [{ t: 0, kind: 'cap', cap: e.desc }];
+    steps.push({ t: 0.07, kind: 'point', lon: e.lon, lat: e.lat, side: '地', sym: 'seal', label: e.place || '', cap: `${e.category} · ${e.place || ''}` });
+    const flow = (e.flow || []).filter(s => Number.isFinite(s.lon));
+    if (!flow.length) {
+        steps.push({ t: 0.4, kind: 'ripple', lon: e.lon, lat: e.lat, side: '地', radius: 560000, cap: '行用范围渐开' });
+        steps.push({ t: 0.8, kind: 'cap', cap: e.desc });
+        return { title: e.name, dur: 12, sides: { 地: color }, steps, tag: e.category || '经济', style: 'economy' };
+    }
+    const each = 0.7 / flow.length;
+    flow.forEach((s, i) => {
+        const t = 0.18 + i * each;
+        steps.push({
+            t, kind: 'flow', from: [e.lon, e.lat], to: [s.lon, s.lat], side: '货',
+            label: s.label, goods: s.goods, count: 3, curve: 0.12
+        });
+        if (s.note) steps.push({ t: Math.min(0.95, t + each * 0.55), kind: 'cap', cap: `${s.label} · ${s.note}` });
+    });
+    steps.push({ t: 0.97, kind: 'point', lon: e.lon, lat: e.lat, side: '地', sym: 'coin', label: e.name });
+    return { title: e.name, dur: 13 + flow.length * 1.8, sides: { 地: color, 货: '#c9a24a' }, steps, tag: e.category || '经济', style: 'economy' };
+}
+
+// 文化创造对外传播时路上带的东西，只影响流向点上的小字
+const GOODS_BY_CATEGORY = { 科技: '书', 思想: '书', 文学: '书', 宗教: '书', 艺术: '书', 医学: '书', 教育: '书', 建筑: '书' };
+
+// 图层名与弹窗里的 kind 不同名，统一走这一个入口，弹窗和讲解面板就不会各演各的
+function sceneFor(kind, name) {
+    switch (kind) {
+        case 'events': case 'event': return sceneForEvent(name);
+        case 'figures': case 'trail': return sceneForTrail(name);
+        case 'routes': case 'route': return sceneForRoute(name);
+        case 'capitals': return sceneForCapitals(name);
+        case 'poems': return sceneForPoem(name);
+        case 'culture': return sceneForCulture(name);
+        case 'economy': return sceneForEconomy(name);
+        default: return null;
+    }
 }
 
 function startScene(scene) {
@@ -725,10 +874,7 @@ function onPopupClick(e) {
 
     if (demo) {
         const [kind, key] = demo.dataset.demo.split(/:(.+)/);
-        const scene = kind === 'event' ? sceneForEvent(key)
-            : kind === 'trail' ? sceneForTrail(key)
-                : kind === 'capitals' ? sceneForCapitals(key)
-                    : kind === 'route' ? sceneForRoute(key) : null;
+        const scene = sceneFor(kind, key);
         if (scene) {
             map.closePopup();
             startScene(scene);
@@ -975,7 +1121,31 @@ function guideHasDemo(kind, it) {
     if (kind === 'events') return !!(data.demos || {})[it.name];
     if (kind === 'figures') return !!(it.trail && it.trail.length > 2);
     if (kind === 'routes') return !!(it.stops && it.stops.length > 1);
-    return false;
+    // 诗词/文化/经济的动画是现场从条目数据拼的，只要有落点就能演
+    return Number.isFinite(it.lon) && Number.isFinite(it.lat);
+}
+
+// 讲解条目右侧的按钮文案，直接告诉用户这点下去会看到什么过程
+function guideDemoLabel(kind, it) {
+    switch (kind) {
+        case 'events': return '动画演示';
+        case 'figures': return '足迹演示';
+        case 'routes': return '路线演示';
+        case 'poems': return '吟诵演示';
+        case 'culture': return (it && it.spread && it.spread.length) ? '传播演示' : '影响演示';
+        case 'economy': return (it && it.flow && it.flow.length) ? '流通演示' : '影响演示';
+        default: return '动画演示';
+    }
+}
+
+function guideTag(kind, it) {
+    if (kind === 'events') return it.type || '';
+    if (kind === 'figures') return it.trail && it.trail.length > 2 ? '足迹' : '';
+    if (kind === 'routes') return '路线';
+    if (kind === 'poems') return '诗词';
+    if (kind === 'culture') return '文化';
+    if (kind === 'economy') return '经济';
+    return '';
 }
 
 function guideYear(kind, it) {
@@ -1004,7 +1174,9 @@ function guideEntries(kinds) {
                 sub: guideSub(kind, it),
                 text: guideText(kind, it) || '',
                 place: it.place || '',
-                hasDemo: guideHasDemo(kind, it)
+                hasDemo: guideHasDemo(kind, it),
+                demoLabel: guideDemoLabel(kind, it),
+                tag: guideTag(kind, it)
             });
         }
     }
@@ -1031,10 +1203,7 @@ export function focusGuide(kind, name) {
 }
 
 export function startGuideDemo(kind, name) {
-    const scene = kind === 'events' ? sceneForEvent(name)
-        : kind === 'figures' ? sceneForTrail(name)
-            : kind === 'routes' ? sceneForRoute(name) : null;
-    return startScene(scene);
+    return startScene(sceneFor(kind, name));
 }
 
 
