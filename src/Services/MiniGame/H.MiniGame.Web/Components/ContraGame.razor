@@ -1,0 +1,1645 @@
+@namespace H.MiniGame.Web.Components
+@inherits GameComponentBase
+@implements IDisposable
+@inject IMiniGameAppService GameService
+@inject IJSRuntime JS
+
+@* 魂斗罗：横版跑动射击，八向开枪 + 一击即死 + 军械舱换枪 + 8 幕关底 boss。
+   世界层只靠一个 translate 移动镜头，地形 / 平台 / 掩体各合并成一条 path，
+   每帧变化的只有敌人、子弹、道具与玩家，节点数压在百来个工作得起来。 *@
+<div class="mg-focus" tabindex="0" @ref="focusTarget"
+     @onkeydown="HandleKeyDown" @onkeyup="HandleKeyUp" @onclick="@(() => RefocusAsync(focusTarget))">
+    <div class="mg-stage">
+        <div class="mg-stage-side">
+            <div class="mg-stats">
+                <div class="mg-stat"><span class="mg-stat-value">@(_stageIndex + 1)/@ContraStages.Count</span><span class="mg-stat-label">幕次</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_lives</span><span class="mg-stat-label">剩余生命</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_kills</span><span class="mg-stat-label">击毁</span></div>
+                <div class="mg-stat"><span class="mg-stat-value">@_score</span><span class="mg-stat-label">得分</span></div>
+            </div>
+
+            <div class="mg-controls">
+                @if (_status == "ready")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Start">出发</button>
+                }
+                else if (_status == "running")
+                {
+                    <button class="h-btn" @onclick="TogglePause">暂停</button>
+                }
+                else if (_status is "paused" or "banner")
+                {
+                    <button class="h-btn h-btn-primary" @onclick="Resume">继续</button>
+                }
+                <button class="h-btn" @onclick="RestartStage">重打本幕</button>
+                <button class="h-btn" @onclick="OpenSelect">选幕</button>
+            </div>
+
+            <div class="mg-contra-keys">
+                <span>← → / A D 跑动 · ↑ 朝上打 · ↓ 下蹲贴地扫</span>
+                <span>空格 / J 跳 · Z / K 开枪（按住连发）· X / N 手雷</span>
+                <span>打爆飞过的军械舱换枪：M 机关枪 S 霰弹 F 火焰 L 激光</span>
+                <span>P 暂停 · R 重打本幕 · 一击即死，检查点复活</span>
+            </div>
+        </div>
+
+        <div class="mg-stage-main">
+            <div class="mg-contra">
+                <div class="mg-contra-scene">
+                    <svg class="mg-contra-svg" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid meet"
+                         aria-label="魂斗罗：横版跑动射击，八幕关卡与关底 boss">
+                        @* 三层背景（星空 / 雪山 / 树冠带）+ 两层前景（巨石崖体 / 草皮顶），
+                           崖体与树冠用 pattern 平铺，一整段地形只占一个节点 *@
+                        <defs>
+                            <pattern id="contraRock" width="48" height="34" patternUnits="userSpaceOnUse">
+                                <rect width="48" height="34" fill="@_stage.Pal.Rock" />
+                                <path d="M3 3h42v22h-42z" fill="none" stroke="@_stage.Pal.RockDark" stroke-width="4" />
+                                <path d="M7 7h15v5h-15z" fill="@_stage.Pal.Rock" opacity=".7" />
+                                <path d="M26 17h13v5h-13z" fill="@_stage.Pal.RockDark" opacity=".5" />
+                            </pattern>
+                            <pattern id="contraCanopy" width="32" height="30" patternUnits="userSpaceOnUse" patternTransform="@CanopyShift">
+                                <rect width="32" height="30" fill="@_stage.Pal.CanopyDark" />
+                                <path d="M2 2h12v8h-12zM16 4h12v7h-12zM4 12h10v7h-10zM18 13h11v7h-11z" fill="@_stage.Pal.Canopy" />
+                                <path d="M14 0h3v30h-3zM29 0h3v30h-3z" fill="@_stage.Pal.CanopyDark" opacity=".75" />
+                            </pattern>
+                            <pattern id="contraWater" width="40" height="20" patternUnits="userSpaceOnUse" patternTransform="@WaterShift">
+                                <rect width="40" height="20" fill="@_stage.Pal.Water" />
+                                <path d="M2 4h12v3h-12zM20 11h14v3h-14z" fill="#ffffff" opacity=".26" />
+                            </pattern>
+                        </defs>
+
+                        <rect x="0" y="0" width="960" height="540" fill="@_stage.Pal.Sky" />
+                        <path d="@_starsD" fill="#f2f6ff" opacity=".9" />
+                        <path d="@_mountD" fill="@_stage.Pal.Mountain" />
+                        <path d="@_snowD" fill="@_stage.Pal.Snow" />
+                        <rect x="0" y="@CanopyTop" width="960" height="@CanopyH" fill="url(#contraCanopy)" />
+                        <path d="@_canopyEdgeD" fill="@_stage.Pal.Canopy" />
+
+                        <g transform="@_worldT">
+                            <path d="@_waterD" fill="url(#contraWater)" />
+                            <path d="@_cliffD" fill="url(#contraRock)" stroke="@_stage.Pal.RockDark" stroke-width="3" />
+                            <path d="@_grassEdgeD" fill="@_stage.Pal.GrassDark" />
+                            <path d="@_grassD" fill="@_stage.Pal.Grass" />
+                            <path d="@_coverD" fill="@_stage.Pal.CanopyDark" opacity=".92" />
+                            <path d="@_lineD" stroke="rgba(255,255,255,.18)" stroke-width="2" fill="none" />
+
+                            @foreach (var p in _pods)
+                            {
+                                if (!p.Down)
+                                {
+                                    <g transform="@($"translate({p.X:0.#},{p.Y:0.#})")">
+                                        <rect x="-17" y="-12" width="34" height="24" rx="5" fill="#dfe7f2" stroke="#8794ab" stroke-width="2" />
+                                        <text class="mg-contra-mark" x="0" y="6">@p.Weapon</text>
+                                    </g>
+                                }
+                            }
+                            @foreach (var d in _drops)
+                            {
+                                if (!d.Taken)
+                                {
+                                    <g transform="@($"translate({d.X:0.#},{d.Y:0.#})")">
+                                        <rect x="-13" y="-11" width="26" height="22" rx="4" fill="#ffd83d" stroke="#b47c00" stroke-width="2" />
+                                        <text class="mg-contra-mark" x="0" y="6">@d.Weapon</text>
+                                    </g>
+                                }
+                            }
+
+                            @foreach (var f in _foes)
+                            {
+                                if (f.Alive)
+                                {
+                                    <path d="@FoePath(f)" class="@($"mg-contra-foe-{f.Kind}")" />
+                                    <path d="@FoeMark(f)" fill="@FoeAccent(f.Kind)" />
+                                }
+                            }
+
+                            @if (_bossOn)
+                            {
+                                <path d="@_bossBodyD" fill="@_stage.Pal.Rock" stroke="@_stage.Pal.RockDark" stroke-width="4" />
+                                <path d="@_bossArmD" fill="@_stage.Pal.RockDark" />
+                                <circle class="mg-contra-core" cx="@_coreX" cy="@_coreY" r="@_coreR" />
+                            }
+
+                            @foreach (var s in _shots)
+                            {
+                                <rect class="@($"mg-contra-shot{(s.Mine ? "-p" : "-e")}")"
+                                      x="@($"{s.X - s.Len / 2:0.#}")" y="@($"{s.Y - 2.4:0.#}")"
+                                      width="@($"{s.Len:0.#}")" height="@($"{s.H:0.#}")" rx="1.6" />
+                            }
+
+                            @if (!_playerDead)
+                            {
+                                <g transform="@($"translate({_px:0.#},{_py:0.#})")">
+                                    <path d="@_legsD" fill="#2f4bd8" />
+                                    <path d="@_torsoD" fill="#d8483f" />
+                                    <path d="@_skinD" fill="#f0c9a0" />
+                                    <path d="@_gunD" fill="#20263a" />
+                                    @if (_invuln > 0)
+                                    {
+                                        <circle class="mg-contra-shield" cx="0" cy="-22" r="26" />
+                                    }
+                                </g>
+                            }
+
+                            @foreach (var b in _booms)
+                            {
+                                var r = 8 + (1 - b.T / b.Max) * b.R;
+                                <circle cx="@($"{b.X:0.#}")" cy="@($"{b.Y:0.#}")" r="@($"{r:0.#}")" fill="#ff8a3d" opacity="@($"{b.T / b.Max:0.##}")" />
+                                <circle cx="@($"{b.X:0.#}")" cy="@($"{b.Y:0.#}")" r="@($"{r * 0.5:0.#}")" fill="#ffe27a" opacity="@($"{b.T / b.Max:0.##}")" />
+                            }
+                        </g>
+                    </svg>
+
+                    <div class="mg-contra-hud">
+                        <span class="mg-contra-stage">@(_stage.Icon) 第 @(_stageIndex + 1) 幕 · @(_stage.Name)</span>
+                        <span class="mg-contra-weapon" title="当前武器">@(WeaponName(_weapon)) <b>@_weapon</b></span>
+                        <span class="mg-contra-lives">
+                            @for (var i = 0; i < _lives; i++)
+                            {
+                                <i>❤</i>
+                            }
+                        </span>
+                        <span class="mg-contra-bomb" title="手雷（X / N）">💣 @_bombs</span>
+                        <span class="mg-contra-time">@_stageTime.ToString("0.0")s<small>/@(_stage.TimeTarget)s</small></span>
+                        @if (_bossOn)
+                        {
+                            <div class="mg-contra-boss">
+                                <span>@(_stage.BossName)</span>
+                                <div class="mg-contra-boss-bar"><i style="@($"width:{Math.Max(0, _bossHp / _bossMax * 100):0}%")"></i></div>
+                            </div>
+                        }
+                        @if (_progress > 0 && !_bossOn && _status == "running")
+                        {
+                            <div class="mg-contra-progress" title="本幕推进度"><i style="@($"width:{_progress * 100:0}%")"></i></div>
+                        }
+                    </div>
+
+                    @if (_status == "ready")
+                    {
+                        <div class="mg-contra-overlay">
+                            <div class="mg-contra-dialog">
+                                <span class="mg-contra-kicker">CONTRA · @_stage.Name</span>
+                                <h3>@(ResumeLabel)</h3>
+                                <p>@(_stage.Brief)</p>
+                                <p>八向开枪：按 <strong>↑</strong> 打正上方，<strong>↑ + 方向</strong> 斜上，<strong>↓ + 方向</strong> 斜下，<strong>↓</strong> 下蹲贴地扫。军械舱会横着飞过，打爆它掉出武器箱，吃 <strong>M / S / F / L</strong> 换枪；死一次掉回步枪，但掉在地上的枪包跑回去还能捡。</p>
+                                <p>被打到、被撞到、掉进坑里都直接少一条命，共 @_conf.Lives 条；检查点复活，关底有 boss。打通一幕自动接下一幕，全部 @_stageTotal 幕打完才算通关。</p>
+                                <button class="h-btn h-btn-primary" @onclick="Start">开始 @_stage.Name</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "paused")
+                    {
+                        <div class="mg-contra-overlay">
+                            <div class="mg-contra-dialog">
+                                <span class="mg-contra-kicker">PAUSED</span>
+                                <h3>已暂停</h3>
+                                <p>按 P 或点按钮继续。</p>
+                                <button class="h-btn h-btn-primary" @onclick="Resume">继续战斗</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "banner")
+                    {
+                        <div class="mg-contra-overlay">
+                            <div class="mg-contra-dialog">
+                                <span class="mg-contra-kicker">@($"STAGE {_stageIndex + 1} CLEARED")</span>
+                                <h3>@(_stage.Name) 打通</h3>
+                                <p>@_detail</p>
+                                <button class="h-btn h-btn-primary" @onclick="NextStage">进入 @_nextName</button>
+                            </div>
+                        </div>
+                    }
+                    else if (_status == "over")
+                    {
+                        <div class="mg-contra-overlay">
+                            <div class="mg-contra-dialog">
+                                <span class="mg-contra-kicker">@(_won ? "MISSION COMPLETE" : "GAME OVER")</span>
+                                <h3>@_headline</h3>
+                                <p>@_detail</p>
+                                <div class="mg-controls">
+                                    <button class="h-btn h-btn-primary" @onclick="Restart">再来一次</button>
+                                    <button class="h-btn" @onclick="OpenSelect">选择关卡</button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else if (_showSelect)
+                    {
+                        <div class="mg-contra-overlay">
+                            <div class="mg-contra-dialog mg-contra-wide">
+                                <span class="mg-contra-kicker">STAGE SELECT</span>
+                                <h3>选择关卡</h3>
+                                <p>已打通的幕可以随时重打，进度按玩家名记在服务端。</p>
+                                <div class="mg-contra-rows">
+                                    @foreach (var row in SelectRows())
+                                    {
+                                        <button class="mg-contra-row" disabled="@(!row.Unlocked)" @onclick="@(() => PickStage(row.Index))">
+                                            <span class="mg-contra-row-no">@((row.Index + 1).ToString("00"))</span>
+                                            <span class="mg-contra-row-name">@row.Icon @row.Name</span>
+                                            <span class="mg-contra-row-state">@(row.Unlocked ? row.Cleared ? $"✓ {row.BestTime:0}s" : "可挑战" : "未解锁")</span>
+                                        </button>
+                                    }
+                                </div>
+                                <button class="h-btn" @onclick="@(() => _showSelect = false)">关闭</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mg-contra-touch">
+                    <button type="button" aria-label="向左" @onpointerdown="@(() => Touch("left", true))"
+                            @onpointerup="@(() => Touch("left", false))" @onpointercancel="@(() => Touch("left", false))"
+                            @onpointerleave="@(() => Touch("left", false))">◀</button>
+                    <button type="button" aria-label="向右" @onpointerdown="@(() => Touch("right", true))"
+                            @onpointerup="@(() => Touch("right", false))" @onpointercancel="@(() => Touch("right", false))"
+                            @onpointerleave="@(() => Touch("right", false))">▶</button>
+                    <button type="button" aria-label="跳跃" class="jump" @onpointerdown="@(() => Touch("jump", true))"
+                            @onpointerup="@(() => Touch("jump", false))" @onpointercancel="@(() => Touch("jump", false))"
+                            @onpointerleave="@(() => Touch("jump", false))">跳</button>
+                    <button type="button" aria-label="开枪" class="fire" @onpointerdown="@(() => Touch("fire", true))"
+                            @onpointerup="@(() => Touch("fire", false))" @onpointercancel="@(() => Touch("fire", false))"
+                            @onpointerleave="@(() => Touch("fire", false))">开枪</button>
+                    <button type="button" aria-label="手雷" class="bomb" @onpointerdown="@(() => Touch("bomb", true))"
+                            @onpointerup="@(() => Touch("bomb", false))" @onpointercancel="@(() => Touch("bomb", false))"
+                            @onpointerleave="@(() => Touch("bomb", false))">雷</button>
+                </div>
+            </div>
+
+            @if (_message is not null && _status == "running")
+            {
+                <div class="mg-notice @(_warn ? "mg-notice-warn" : "mg-notice-info")">@_message</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    public sealed record GamePreset(int Lives, int Bombs, double EnemyHp, double AiSkill, double BossHp, double FireRate, int Par);
+
+    /// <summary>挑战档血更厚、射击更密更快，参照分按「打完大部分幕」定</summary>
+    public static GamePreset Preset(string? difficulty) => GameDifficulty.Normalize(difficulty) switch
+    {
+        GameDifficulty.Easy => new(5, 5, 0.75, 0.70, 0.75, 1.25, 8000),
+        GameDifficulty.Hard => new(3, 3, 1.60, 1.30, 1.45, 0.80, 16000),
+        _ => new(3, 4, 1.00, 1.00, 1.00, 1.00, 12000)
+    };
+
+    /// <summary>游玩页的玩家昵称，存档按它记账</summary>
+    [Parameter] public string? PlayerName { get; set; }
+
+    private const double Tick = 1.0 / 50;
+    private const double Floor = 300;
+    private const double Gravity = 2100;
+    private const double JumpV = -760;
+    private const double RunSpeed = 240;
+    private const double HalfW = 13;
+    private const double StandH = 42;
+    private const double ProneH = 22;
+    private const string StageKey = "miniGameContraStage";
+    private const string WeaponKey = "miniGameContraStartWeapon";
+
+    private static readonly string[] WeaponCodes = ["rifle", "M", "S", "F", "L"];
+
+    private readonly List<FloorSeg> _floors = [];
+    private readonly List<Plat> _plats = [];
+    private readonly List<Cover> _covers = [];
+    private readonly List<Foe> _foes = [];
+    private readonly List<Shot> _shots = [];
+    private readonly List<Pod> _pods = [];
+    private readonly List<Drop> _drops = [];
+    private readonly List<Blast> _booms = [];
+    private readonly List<Check> _checks = [];
+    private readonly List<StageRow> _rows = [];
+
+    private string _cliffD = string.Empty;
+    private string _grassD = string.Empty;
+    private string _grassEdgeD = string.Empty;
+    private string _waterD = string.Empty;
+    private string _coverD = string.Empty;
+    private string _lineD = string.Empty;
+    private string _starsD = string.Empty;
+    private string _mountD = string.Empty;
+    private string _snowD = string.Empty;
+    private string _canopyEdgeD = string.Empty;
+    private string _worldT = "translate(0,0)";
+    private string _torsoD = string.Empty;
+    private string _legsD = string.Empty;
+    private string _skinD = string.Empty;
+    private string _gunD = string.Empty;
+    private string _bossBodyD = string.Empty;
+    private string _bossArmD = string.Empty;
+
+    private ElementReference focusTarget;
+    private System.Threading.Timer? _timer;
+    private ContraStage _stage = ContraStages.All[0];
+    private GamePreset _conf = Preset(GameDifficulty.Normal);
+    private Random _rng = new(1);
+
+    private int _stageIndex;
+    private int _stageTotal = ContraStages.Count;
+    private int _lives;
+    private int _bombs;
+    private int _kills;
+    private int _score;
+    private int _clearedCount;
+    private int _deaths;
+    private int _ticking;
+    private bool _disposed;
+    private bool _remote;
+    private bool _won;
+    private bool _warn;
+    private bool _playerDead;
+    private bool _bossOn;
+    private bool _showSelect;
+    private double _bossHp;
+    private double _bossMax;
+    private double _coreX;
+    private double _coreY;
+    private double _coreR = 20;
+    private double _px;
+    private double _py = Floor;
+    private double _pvx;
+    private double _pvy;
+    private double _camX;
+    private double _camY;
+    private double _stageTime;
+    private double _runPhase;
+    private double _invuln;
+    private double _respawnLeft;
+    private double _fireLeft;
+    private double _progress;
+    private double _finishX;
+    private string _weapon = "rifle";
+    private string _status = "ready";
+    private string? _message;
+    private string _headline = string.Empty;
+    private string _detail = string.Empty;
+    private DateTime _last = DateTime.Now;
+
+    private bool _left;
+    private bool _right;
+    private bool _up;
+    private bool _down;
+    private bool _fire;
+
+    private sealed class FloorSeg { public double X0; public double X1; public double Top = Floor; }
+    private sealed class Plat { public double X; public double Y; public double W; public double H = 16; }
+    private sealed class Cover { public double X; public double Y; public double W; public double H; }
+    private sealed class Check { public double X; public double Y; }
+    private sealed class Blast { public double X; public double Y; public double T; public double Max; public double R; }
+    private sealed class StageRow { public int Index; public string Name = string.Empty; public string Icon = string.Empty; public bool Cleared; public bool Unlocked; public double BestTime; }
+
+    private sealed class Foe
+    {
+        public string Kind = "runner";
+        public double X;
+        public double Y;
+        public double Vx;
+        public double Hp;
+        public double Cd;
+        public double T;
+        public double Anchor;
+        public int Dir = -1;
+        public bool Alive = true;
+    }
+
+    private sealed class Shot
+    {
+        public double X;
+        public double Y;
+        public double Vx;
+        public double Vy;
+        public double Len = 12;
+        public double H = 5;
+        public double Life = 2.4;
+        public double Dmg = 1;
+        public bool Mine;
+        public bool Pierce;
+    }
+
+    private sealed class Pod
+    {
+        public double X;
+        public double Y;
+        public double Vx;
+        public double Hp = 2;
+        public string Weapon = "M";
+        public bool Down;
+    }
+
+    private sealed class Drop
+    {
+        public double X;
+        public double Y;
+        public double Vy;
+        public string Weapon = "M";
+        public bool Taken;
+    }
+
+    private int _face = 1;
+    private bool _prone;
+    private bool _grounded;
+    private const int CanopyTop = 200;
+    private const int CanopyH = 100;
+    private string CanopyShift => $"translate({-_camX * 0.25 % 32:0.#},0)";
+    private string WaterShift => $"translate({-_camX * 0.7 % 40:0.#},0)";
+
+    private string WeaponName(string w) => w switch
+    {
+        "M" => "机关枪",
+        "S" => "霰弹",
+        "F" => "火焰枪",
+        "L" => "激光",
+        _ => "步枪"
+    };
+
+    private string ResumeLabel => _stageIndex == 0 ? "第一幕：丛林遭遇" : $"接着上次：第 {_stageIndex + 1} 幕";
+    private string _nextName => ContraStages.At(_stageIndex + 1).Name;
+    private string StageTag => $"{_stageIndex + 1}-{_stage.Code}";
+
+    protected override int NormalizeScore(int raw) => GameScore.Normalize(raw, _conf.Par);
+
+    protected override void OnInitialized()
+    {
+        _conf = Preset(Level);
+        _lives = _conf.Lives;
+        _bombs = _conf.Bombs;
+        BuildStage();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RestoreAsync();
+        StartTimer();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        StopTimer();
+        GC.SuppressFinalize(this);
+    }
+
+    // ---- 进度：服务端优先，localStorage 兜底 ----
+
+    private async Task RestoreAsync()
+    {
+        try
+        {
+            var profile = (await GameService.GetContraProfileAsync(PlayerName)).Data;
+            if (profile is not null)
+            {
+                _remote = true;
+                _clearedCount = profile.ClearedCount;
+                _rows.Clear();
+                for (var i = 0; i < ContraStages.Count; i++)
+                {
+                    var s = ContraStages.All[i];
+                    var rec = profile.Stages.FirstOrDefault(x => string.Equals(x.StageCode, s.Code, StringComparison.OrdinalIgnoreCase));
+                    _rows.Add(new StageRow
+                    {
+                        Index = i,
+                        Name = s.Name,
+                        Icon = s.Icon,
+                        Cleared = rec?.Cleared ?? false,
+                        Unlocked = i <= profile.ClearedCount,
+                        BestTime = rec?.BestTimeSeconds ?? 0
+                    });
+                }
+
+                _stageIndex = ResumeIndex(profile.ClearedCount, ContraStages.IndexOf(profile.CurrentStageCode));
+            }
+        }
+        catch (Exception)
+        {
+            // 后端不可用时退回本地记的那一幕
+        }
+
+        if (!_remote)
+        {
+            try
+            {
+                var saved = await JS.InvokeAsync<string?>("localStorage.getItem", StageKey);
+                if (int.TryParse(saved, out var idx) && idx > 0) _stageIndex = Math.Clamp(idx, 0, ContraStages.Count - 1);
+                var gun = await JS.InvokeAsync<string?>("localStorage.getItem", WeaponKey);
+                if (gun is not null && WeaponCodes.Contains(gun)) _weapon = gun;
+            }
+            catch (Exception)
+            {
+                // 隐私模式：从第一幕步枪开始
+            }
+        }
+
+        if (!_disposed) await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>续玩落在「已打通前缀之后的第一幕」，全打穿就回到第一幕重刷成绩</summary>
+    private static int ResumeIndex(int cleared, int current)
+    {
+        if (cleared >= ContraStages.Count) return 0;
+        return Math.Clamp(Math.Max(cleared, current > cleared ? cleared : current), 0, ContraStages.Count - 1);
+    }
+
+    private async Task PersistAsync(bool cleared)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", StageKey, _stageIndex.ToString());
+            await JS.InvokeVoidAsync("localStorage.setItem", WeaponKey, _weapon);
+        }
+        catch (Exception)
+        {
+            // 写不进去不影响本局
+        }
+
+        if (!_remote) return;
+        try
+        {
+            var profile = (await GameService.SaveContraRunAsync(new SaveContraRunDto
+            {
+                PlayerName = PlayerName,
+                StageCode = _stage.Code,
+                Score = _score,
+                DurationSeconds = (int)_stageTime,
+                Cleared = cleared,
+                Kills = _kills,
+                LivesLost = _deaths,
+                WeaponCode = _weapon
+            })).Data;
+            if (profile is not null) _clearedCount = profile.ClearedCount;
+        }
+        catch (Exception)
+        {
+            // 存档只是附加信息，失败了本局照玩
+        }
+    }
+
+    // ---- 关卡生成 ----
+
+    /// <summary>种子含幕编码与难度，同一幕每次进来都是同一套地形与编成（不能用 HashCode.Combine，进程随机化会漂）</summary>
+    private static int StageSeed(string key, string level)
+    {
+        var hash = 2166136261u;
+        var s = key + "|" + level;
+        for (var i = 0; i < s.Length; i++)
+        {
+            hash ^= s[i];
+            hash *= 16777619u;
+        }
+        return (int)(hash & 0x7fffffff);
+    }
+
+    private void BuildStage()
+    {
+        _stage = ContraStages.At(_stageIndex);
+        _rng = new Random(StageSeed(StageTag, Level));
+        _floors.Clear(); _plats.Clear(); _covers.Clear();
+        _foes.Clear(); _shots.Clear(); _pods.Clear(); _drops.Clear(); _booms.Clear(); _checks.Clear();
+
+        _finishX = _stage.Length - 320;
+        if (_stage.Vertical) BuildVertical();
+        else BuildHorizontal();
+
+        BuildPaths();
+        BuildBackdrop();
+        SpawnFoes();
+        SpawnPods();
+        _bossOn = false;
+        _stageTime = 0;
+        _progress = 0;
+        _playerDead = false;
+        _respawnLeft = 0;
+        _invuln = 1.6;
+        _px = _stage.Vertical ? 200 : 90;
+        _py = _stage.Vertical ? _stage.Length - 90 : Floor;
+        _pvx = _pvy = 0;
+        _camX = 0;
+        _camY = _stage.Vertical ? Math.Max(0, _py - 360) : 0;
+    }
+
+    private void BuildHorizontal()
+    {
+        var x = 0.0;
+        var firstPit = _stage.Length * 0.24;
+        while (x < _stage.Length)
+        {
+            var w = 420 + Next(320);
+            _floors.Add(new FloorSeg { X0 = x, X1 = x + w });
+            x += w;
+            // 终点前留一段平地给 boss
+            if (_stage.Hazard is "pit" or "lava" or "ice" && x > firstPit && x < _stage.Length - 1100 && Next(100) < 52)
+                x += 96 + Next(78);
+        }
+
+        for (var i = 0; i < _stage.Platforms; i++)
+        {
+            var w = 90 + Next(70);
+            var px = 260 + i * (_stage.Length - 700) / Math.Max(1, _stage.Platforms) + Next(70);
+            var py = Floor + 44 + Next(132);
+            _plats.Add(new Plat { X = px, Y = py, W = w });
+        }
+
+        for (var i = 0; i < _stage.Cover; i++)
+        {
+            var w = 30 + Next(26);
+            _covers.Add(new Cover { X = 380 + Next(_stage.Length - 900), Y = Floor - w, W = w, H = w });
+        }
+
+    }
+
+    private void BuildVertical()
+    {
+        // 纵卷：底部一块地，往上交替铺平台，井壁就是左右两条硬边
+        _floors.Add(new FloorSeg { X0 = 0, X1 = 960, Top = _stage.Length - 70 });
+        var y = _stage.Length - 190;
+        var side = 0;
+        while (y > 260)
+        {
+            var w = 110 + Next(80);
+            var x = side == 0 ? 60 + Next(180) : 960 - w - 60 - Next(180);
+            _plats.Add(new Plat { X = x, Y = y, W = w });
+            if (Next(100) < 46) _plats.Add(new Plat { X = 320 + Next(220), Y = y - 40, W = 120 + Next(60) });
+            side = 1 - side;
+            y -= 104 + Next(36);
+        }
+
+        for (var i = 0; i < _stage.Cover; i++)
+            _covers.Add(new Cover { X = Next(880), Y = _stage.Length - 70 - 34, W = 34 + Next(20), H = 34 });
+
+        _finishX = 480;
+    }
+
+    /// <summary>
+    /// 地形按 FC 原版的层次拼：每块地面 / 平台都是「草皮顶 + 巨石崖体」两条 path，
+    /// 崖底再铺一条河，坑道里就露出水面。全部合并成三个节点，滚动时只换 d 字符串。
+    /// </summary>
+    private void BuildPaths()
+    {
+        var cliff = new System.Text.StringBuilder();
+        var grass = new System.Text.StringBuilder();
+        var edge = new System.Text.StringBuilder();
+
+        foreach (var f in _floors)
+        {
+            var w = f.X1 - f.X0;
+            cliff.Append(Box(f.X0, f.Top, w, 540 - f.Top));
+            grass.Append(Box(f.X0, f.Top - 11, w, 11));
+            edge.Append(Box(f.X0, f.Top, w, 5));
+        }
+
+        foreach (var p in _plats)
+        {
+            cliff.Append(Box(p.X, p.Y, p.W, 36));
+            grass.Append(Box(p.X, p.Y - 10, p.W, 10));
+            edge.Append(Box(p.X, p.Y, p.W, 4));
+        }
+
+        _cliffD = cliff.ToString();
+        _grassD = grass.ToString();
+        _grassEdgeD = edge.ToString();
+        _waterD = Box(0, 486, _stage.Vertical ? 960 : _stage.Length, 54);
+
+        var cv = new System.Text.StringBuilder();
+        foreach (var c in _covers)
+            cv.Append(Box(c.X, c.Y - c.H, c.W, c.H).Replace("Z", "Z") + $"M{c.X + 4:0.#},{c.Y - c.H - 5:0.#}h{(c.W - 8):0.#}v5h-{(c.W - 8):0.#}Z");
+        _coverD = cv.ToString();
+
+        var l = new System.Text.StringBuilder();
+        foreach (var c in _checks)
+            l.Append($"M{c.X:0.#},{c.Y:0.#}v-56h4v56ZM{c.X + 4:0.#},{c.Y - 56:0.#}h22v14h-22Z");
+        _lineD = l.ToString();
+    }
+
+    private static string Box(double x, double y, double w, double h) =>
+        $"M{x:0.#},{y:0.#}h{w:0.#}v{h:0.#}h{-w:0.#}Z";
+
+    /// <summary>背景层：星点、雪山与树冠上缘的亮色簇，全按幕编码定种子，重开同一幕画面一致</summary>
+    private void BuildBackdrop()
+    {
+        var rng = new Random(StageSeed(_stage.Code, "backdrop"));
+
+        var st = new System.Text.StringBuilder();
+        for (var i = 0; i < 54; i++)
+        {
+            var x = rng.Next(0, 958);
+            var y = rng.Next(4, CanopyTop - 26);
+            var sz = rng.Next(100) < 18 ? 3 : 2;
+            st.Append(Box(x, y, sz, sz));
+        }
+        _starsD = st.ToString();
+
+        var m = new System.Text.StringBuilder();
+        var sn = new System.Text.StringBuilder();
+        var baseY = CanopyTop + 10;
+        for (var i = 0; i < 4; i++)
+        {
+            var cx = 96 + i * 232 + rng.Next(-22, 23);
+            var h = 92 + rng.Next(58);
+            var w = 112 + rng.Next(44);
+            m.Append($"M{cx - w},{baseY}L{cx},{baseY - h}L{cx + w},{baseY}Z");
+            var t = h * 0.36;
+            var hw = w * t / h;
+            sn.Append($"M{cx - hw:0.#},{baseY - t:0.#}L{cx - hw * 0.45:0.#},{baseY - t * 0.66:0.#}"
+                + $"L{cx + hw * 0.18:0.#},{baseY - t * 1.02:0.#}L{cx + hw * 0.6:0.#},{baseY - t * 0.6:0.#}"
+                + $"L{cx + hw:0.#},{baseY - t:0.#}L{cx:0.#},{baseY - h}Z");
+        }
+        _mountD = m.ToString();
+        _snowD = sn.ToString();
+
+        var ce = new System.Text.StringBuilder();
+        for (var i = 0; i < 34; i++)
+        {
+            var x = i * 30 + rng.Next(-4, 5);
+            var h = 12 + rng.Next(12);
+            ce.Append(Box(x, CanopyTop - h, 22, h + 6));
+        }
+        _canopyEdgeD = ce.ToString();
+    }
+
+    private void SpawnFoes()
+    {
+        var spots = new List<double>();
+        var total = 0;
+        foreach (var (kind, count) in ContraStages.ParseSpawns(_stage.Spawns)) total += count;
+        for (var i = 0; i < total; i++)
+            spots.Add(_stage.Vertical ? 420 + Next(520) : 520 + (double)i * (_stage.Length - 1100) / Math.Max(1, total) + Next(70));
+
+        var n = 0;
+        foreach (var (kind, count) in ContraStages.ParseSpawns(_stage.Spawns))
+        {
+            for (var i = 0; i < count && n < spots.Count; i++, n++)
+            {
+                var x = spots[n];
+                var y = _stage.Vertical ? _stage.Length - 190 - (double)n * (_stage.Length - 520) / Math.Max(1, total) : Floor;
+                if (kind is "turret")
+                {
+                    var plat = _plats.Count == 0 ? null : _plats[Math.Min(_plats.Count - 1, n % _plats.Count)];
+                    x = plat is null ? x : plat.X + plat.W / 2;
+                    y = plat is null ? Floor : plat.Y;
+                }
+                else if (kind is "drone")
+                {
+                    y = _stage.Vertical ? y - 120 : Floor - 150 - Next(90);
+                }
+
+                _foes.Add(new Foe
+                {
+                    Kind = kind,
+                    X = x,
+                    Y = y,
+                    Anchor = y,
+                    Dir = x > _px ? -1 : 1,
+                    Hp = kind switch { "heavy" => 3, "turret" => 2, _ => 1 } * _conf.EnemyHp,
+                    Cd = 0.6 + Next(90) / 100.0,
+                    Vx = kind is "runner" or "bomber" ? (54 + Next(34)) : 0
+                });
+            }
+        }
+    }
+
+    private void SpawnPods()
+    {
+        for (var i = 0; i < _stage.Pods; i++)
+        {
+            var x = _stage.Vertical ? 120 + Next(300) : 420 + i * (_stage.Length - 1000) / Math.Max(1, _stage.Pods) + Next(80);
+            var y = _stage.Vertical ? _stage.Length - 700 - i * 620 : Floor - 190 - Next(60);
+            _pods.Add(new Pod
+            {
+                X = x,
+                Y = y,
+                Vx = Next(2) == 0 ? 96 : -96,
+                Weapon = WeaponCodes[1 + (i + _stageIndex) % (WeaponCodes.Length - 1)]
+            });
+        }
+    }
+
+    private int Next(int max) => max <= 0 ? 0 : _rng.Next(max);
+    private double Next(double max) => max <= 1 ? 0 : _rng.Next((int)max);
+
+    // ---- 生命周期 ----
+
+    private void Start()
+    {
+        if (_status is "banner") { NextStage(); return; }
+        if (_status != "ready") return;
+        _status = "running";
+        _last = DateTime.Now;
+        _message = _stage.Vertical ? "往上爬，别掉下去" : "向右推进，打爆军械舱换枪";
+        _warn = false;
+        MarkStart();
+        StartTimer();
+        _ = RefocusAsync(focusTarget);
+    }
+
+    private void Resume()
+    {
+        if (_status == "paused") { _status = "running"; _last = DateTime.Now; StartTimer(); }
+        else if (_status == "banner") NextStage();
+    }
+
+    private void TogglePause()
+    {
+        if (_status != "running") return;
+        _status = "paused";
+        StopTimer();
+    }
+
+    private void StartTimer()
+    {
+        StopTimer();
+        var ms = (int)(Tick * 1000);
+        _timer = new System.Threading.Timer(OnTick, null, ms, ms);
+    }
+
+    private void StopTimer()
+    {
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void OnTick(object? state)
+    {
+        if (_disposed || Interlocked.Exchange(ref _ticking, 1) == 1) return;
+
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                Step();
+                if (!_disposed) StateHasChanged();
+            }
+            finally { Interlocked.Exchange(ref _ticking, 0); }
+        });
+    }
+
+    private void RestartStage()
+    {
+        _score = Math.Max(0, _score - 300);
+        BuildStage();
+        _status = "running";
+        _last = DateTime.Now;
+        MarkStart();
+        StartTimer();
+    }
+
+    private async Task Restart()
+    {
+        _lives = _conf.Lives;
+        _bombs = _conf.Bombs;
+        _kills = 0;
+        _score = 0;
+        _deaths = 0;
+        _won = false;
+        _weapon = await StartWeaponAsync();
+        BuildStage();
+        _status = "running";
+        _last = DateTime.Now;
+        MarkStart();
+        StartTimer();
+    }
+
+    private void NextStage()
+    {
+        if (_stageIndex >= _stageTotal - 1) { _ = FinishAsync(true); return; }
+        _stageIndex++;
+        BuildStage();
+        _status = "running";
+        _last = DateTime.Now;
+        _message = $"第 {_stageIndex + 1} 幕 · {_stage.Name}";
+        StartTimer();
+    }
+
+    /// <summary>浏览器线程上不能阻塞等 JS，否则整个渲染同步上下文一起卡死</summary>
+    private async Task<string> StartWeaponAsync()
+    {
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", WeaponKey);
+            if (saved is not null && WeaponCodes.Contains(saved)) return saved;
+        }
+        catch (Exception)
+        {
+            // 拿不到就用步枪
+        }
+        return "rifle";
+    }
+
+    // ---- 每帧 ----
+
+    private void Step()
+    {
+        if (_status != "running") return;
+
+        var now = DateTime.Now;
+        var dt = Math.Clamp((now - _last).TotalSeconds, 0, 0.08);
+        _last = now;
+        if (dt <= 0) return;
+
+        _stageTime += dt;
+        _invuln = Math.Max(0, _invuln - dt);
+        _fireLeft = Math.Max(0, _fireLeft - dt);
+
+        if (_playerDead)
+        {
+            _respawnLeft -= dt;
+            if (_respawnLeft <= 0) RespawnOrFinish();
+            UpdateBooms(dt);
+            return;
+        }
+
+        MovePlayer(dt);
+        Shoot();
+        UpdateFoes(dt);
+        UpdatePods(dt);
+        UpdateShots(dt);
+        UpdateBoss(dt);
+        UpdateBooms(dt);
+        Camera(dt);
+
+        if (!_bossOn)
+        {
+            _progress = _stage.Vertical
+                ? Math.Clamp(1 - (_py - 260) / Math.Max(1, _stage.Length - 330), 0, 1)
+                : Math.Clamp(_px / _finishX, 0, 1);
+            var arrived = _stage.Vertical ? _py < 340 : _px >= _finishX;
+            if (arrived) OpenBoss();
+        }
+    }
+
+    private void MovePlayer(double dt)
+    {
+        var dir = (_right ? 1 : 0) - (_left ? 1 : 0);
+        var surface = SurfaceUnder();
+        var speed = surface switch { "water" => RunSpeed * 0.62, "ice" => RunSpeed, _ => RunSpeed };
+
+        if (_prone && _grounded) speed *= 0.25;
+        _pvx += (dir * speed - _pvx) * Math.Min(1, dt * (surface == "ice" ? 2.4 : 12));
+        if (dir != 0) _face = dir;
+        _prone = _down && _grounded;
+
+        _pvy += Gravity * (surface == "water" ? 0.42 : 1) * dt;
+        _px += _pvx * dt;
+        _py += _pvy * dt;
+        _runPhase += Math.Abs(_pvx) * dt * 0.06;
+
+        _px = Math.Clamp(_px, 20, _stage.Vertical ? 940 : _stage.Length - 20);
+        _grounded = false;
+
+        var h = _prone ? ProneH : StandH;
+        foreach (var f in _floors)
+        {
+            if (_px + HalfW < f.X0 || _px - HalfW > f.X1) continue;
+            if (_py >= f.Top - 1 && _py - h <= f.Top) { Land(f.Top); break; }
+        }
+
+        if (!_grounded && _pvy >= 0)
+        {
+            foreach (var p in _plats)
+            {
+                if (_px + HalfW < p.X || _px - HalfW > p.X + p.W) continue;
+                var prev = _py - _pvy * dt;
+                if (prev <= p.Y + 6 && _py >= p.Y) { Land(p.Y); break; }
+            }
+        }
+
+        CheckBottom();
+        BuildPlayerPaths();
+    }
+
+    private void Land(double top)
+    {
+        _py = top;
+        _pvy = 0;
+        _grounded = true;
+    }
+
+    /// <summary>横幕掉出崖底就进河 / 熔岩；纵幕底部是实地，不作死亡判定</summary>
+    private void CheckBottom()
+    {
+        if (_stage.Vertical || _py < 500) return;
+        KillPlayer(_stage.Hazard switch { "lava" => "熔岩", "water" => "溺水", _ => "坠坑" });
+    }
+
+    private string SurfaceUnder()
+    {
+        if (!_stage.Vertical && _py > 452) return "water";
+        return _stage.Hazard == "ice" ? "ice" : "ground";
+    }
+
+    private void Jump()
+    {
+        if (!_grounded || _playerDead || _status != "running") return;
+        _pvy = JumpV * (SurfaceUnder() == "water" ? 0.72 : 1);
+        _grounded = false;
+    }
+
+    private void Shoot()
+    {
+        if (!_fire || _fireLeft > 0) return;
+        var (ax, ay) = Aim();
+        var (cd, dmg, speed, len, pierce) = WeaponStat(_weapon);
+        _fireLeft = cd / Math.Max(0.4, _conf.FireRate);
+
+        if (_weapon == "S")
+        {
+            for (var i = -2; i <= 2; i++)
+            {
+                var a = Math.Atan2(ay, ax) + i * 0.16;
+                AddShot(Math.Cos(a) * speed, Math.Sin(a) * speed, dmg, len, false, i == 0);
+            }
+        }
+        else AddShot(ax * speed, ay * speed, dmg, len, pierce, true);
+    }
+
+    private (double, double) Aim()
+    {
+        if (_up && _left) return (-0.707, -0.707);
+        if (_up && _right) return (0.707, -0.707);
+        if (_up) return (0, -1);
+        if (_down && !_grounded) return _face > 0 ? (0.707, 0.707) : (-0.707, 0.707);
+        return (_face, 0);
+    }
+
+    private (double Cd, double Dmg, double Speed, double Len, bool Pierce) WeaponStat(string w) => w switch
+    {
+        "M" => (0.10, 0.8, 720, 13, false),
+        "S" => (0.30, 1.0, 620, 11, false),
+        "F" => (0.34, 2.2, 430, 20, true),
+        "L" => (0.20, 1.6, 1150, 34, true),
+        _ => (0.26, 1.0, 660, 13, false)
+    };
+
+    private void AddShot(double vx, double vy, double dmg, double len, bool pierce, bool mine)
+    {
+        if (_shots.Count > 90) _shots.RemoveAt(0);
+        _shots.Add(new Shot
+        {
+            X = _px + (mine ? vx * 0.02 : 0),
+            Y = (_prone ? _py - 10 : _py - 26) + (mine ? vy * 0.02 : 0),
+            Vx = vx,
+            Vy = vy,
+            Dmg = dmg,
+            Len = len,
+            H = len > 24 ? 3.4 : 5,
+            Pierce = pierce,
+            Mine = mine
+        });
+    }
+
+    private void UpdatePods(double dt)
+    {
+        foreach (var p in _pods)
+        {
+            if (p.Down) continue;
+            p.X += p.Vx * dt;
+            p.Y += Math.Sin(p.X * 0.012) * 16 * dt;
+            if (p.X < -60 || p.X > _stage.Length + 60) p.Vx = -p.Vx;
+        }
+
+        foreach (var d in _drops)
+        {
+            if (d.Taken) continue;
+            d.Vy += Gravity * 0.6 * dt;
+            d.Y += d.Vy * dt;
+            var top = FloorAt(d.X);
+            if (d.Y >= top) { d.Y = top; d.Vy = 0; }
+            if (Math.Abs(d.X - _px) < 26 && Math.Abs(d.Y - _py) < 46)
+            {
+                d.Taken = true;
+                _weapon = d.Weapon;
+                _score += 40;
+                _message = $"{WeaponName(d.Weapon)} 到手（{_stageIconHint(d.Weapon)}）";
+                _warn = false;
+            }
+        }
+    }
+
+    private string _stageIconHint(string w) => w switch { "M" => "连发压制", "S" => "五路扇形", "F" => "穿透高伤", "L" => "细长光束", _ => "单发" };
+
+    private double FloorAt(double x)
+    {
+        foreach (var f in _floors) if (x >= f.X0 && x <= f.X1) return f.Top;
+        return _stage.Vertical ? _stage.Length - 70 : Floor;
+    }
+
+    private void UpdateFoes(double dt)
+    {
+        for (var i = _foes.Count - 1; i >= 0; i--)
+        {
+            var f = _foes[i];
+            if (!f.Alive) { _foes.RemoveAt(i); continue; }
+            // 只算镜头附近两屏内的，远处的怪等着被走近
+            if (Math.Abs(f.X - _px) > 1500) continue;
+
+            f.T += dt;
+            f.Cd -= dt;
+            var dx = _px - f.X;
+            f.Dir = dx >= 0 ? 1 : -1;
+
+            switch (f.Kind)
+            {
+                case "runner":
+                    f.X += f.Dir * f.Vx * dt;
+                    f.Y = FloorAt(f.X);
+                    break;
+                case "bomber":
+                    f.X += f.Dir * (f.Vx * 1.25) * dt;
+                    f.Y = FloorAt(f.X);
+                    if (Math.Abs(dx) < 52) { Kill(f); Boom(f.X, f.Y, 26); KillPlayer("自爆"); break; }
+                    break;
+                case "shooter":
+                    if (Math.Abs(dx) > 250) f.X += f.Dir * 46 * dt;
+                    else if (f.Cd <= 0) { FoeShoot(f, 1); f.Cd = 1.35 / _conf.AiSkill; }
+                    f.Y = FloorAt(f.X);
+                    break;
+                case "heavy":
+                    if (Math.Abs(dx) > 200) f.X += f.Dir * 38 * dt;
+                    else if (f.Cd <= 0) { FoeShoot(f, 2); f.Cd = 1.9 / _conf.AiSkill; }
+                    f.Y = FloorAt(f.X);
+                    break;
+                case "turret":
+                    if (f.Cd <= 0) { FoeShoot(f, _stageIndex > 3 ? 3 : 1); f.Cd = 1.6 / _conf.AiSkill; }
+                    break;
+                case "drone":
+                    f.X += f.Dir * 92 * dt;
+                    f.Y = f.Anchor + Math.Sin(f.T * 2.4) * 46;
+                    if (f.X < 40 || f.X > _stage.Length - 40) f.Dir = -f.Dir;
+                    if (f.Cd <= 0 && Math.Abs(dx) < 420) { FoeShoot(f, 1); f.Cd = 2.1 / _conf.AiSkill; }
+                    break;
+            }
+
+            if (Math.Abs(f.X - _px) < 22 && Math.Abs(f.Y - _py) < 40) KillPlayer("撞击");
+        }
+    }
+
+    private void FoeShoot(Foe f, int bullets)
+    {
+        var ang = Math.Atan2((_py - 24) - f.Y, _px - f.X);
+        for (var i = 0; i < bullets; i++)
+        {
+            var a = ang + (i - (bullets - 1) / 2.0) * 0.13;
+            if (_shots.Count > 90) _shots.RemoveAt(0);
+            _shots.Add(new Shot
+            {
+                X = f.X,
+                Y = f.Y - 18,
+                Vx = Math.Cos(a) * 290 * _conf.AiSkill,
+                Vy = Math.Sin(a) * 290 * _conf.AiSkill,
+                Len = 10,
+                Dmg = 1,
+                Life = 3.4
+            });
+        }
+    }
+
+    private void UpdateShots(double dt)
+    {
+        for (var i = _shots.Count - 1; i >= 0; i--)
+        {
+            var s = _shots[i];
+            s.X += s.Vx * dt;
+            s.Y += s.Vy * dt;
+            s.Life -= dt;
+
+            if (s.Life <= 0 || s.X < -80 || s.X > _stage.Length + 80 || s.Y > _stage.Length + 400)
+            {
+                _shots.RemoveAt(i);
+                continue;
+            }
+
+            if (s.Mine)
+            {
+                var hit = false;
+                foreach (var f in _foes)
+                {
+                    if (!f.Alive) continue;
+                    var top = _stage.Vertical ? f.Y : f.Y - 40;
+                    if (s.X > f.X - 18 && s.X < f.X + 18 && s.Y > top - 6 && s.Y < f.Y + 8)
+                    {
+                        f.Hp -= s.Dmg;
+                        Boom(s.X, s.Y, 9);
+                        if (f.Hp <= 0) { Kill(f); _score += Value(f.Kind); _kills++; }
+                        if (!s.Pierce) { hit = true; break; }
+                    }
+                }
+
+                if (!hit && _bossOn && HitsBoss(s)) { HitBoss(s); if (!s.Pierce) hit = true; }
+                if (!hit) hit = HitsPod(s);
+                if (!hit && SolidAt(s.X, s.Y)) { Boom(s.X, s.Y, 7); _shots.RemoveAt(i); }
+                continue;
+            }
+
+            if (_playerDead || _invuln > 0) continue;
+            var hy = _prone ? _py - ProneH : _py - StandH;
+            if (s.X > _px - HalfW - 3 && s.X < _px + HalfW + 3 && s.Y > hy - 4 && s.Y < _py + 4)
+            {
+                _shots.RemoveAt(i);
+                KillPlayer("中弹");
+            }
+        }
+    }
+
+    /// <summary>军械舱要被打爆才掉落武器箱，撞过去不算</summary>
+    private bool HitsPod(Shot s)
+    {
+        foreach (var p in _pods)
+        {
+            if (p.Down) continue;
+            if (Math.Abs(s.X - p.X) > 20 || Math.Abs(s.Y - p.Y) > 16) continue;
+            p.Hp -= s.Dmg;
+            Boom(s.X, s.Y, 10);
+            if (p.Hp > 0) return !s.Pierce;
+            p.Down = true;
+            _drops.Add(new Drop { X = p.X, Y = p.Y, Vy = 40, Weapon = p.Weapon });
+            _score += 30;
+            return true;
+        }
+        return false;
+    }
+
+    private bool SolidAt(double x, double y)
+    {
+        foreach (var p in _plats)
+            if (x >= p.X && x <= p.X + p.W && y >= p.Y && y <= p.Y + p.H + 4) return true;
+        return y > Floor + 200 && !_stage.Vertical;
+    }
+
+    private static int Value(string kind) => kind switch
+    {
+        "runner" => 60,
+        "shooter" => 90,
+        "turret" => 130,
+        "drone" => 110,
+        "bomber" => 100,
+        "heavy" => 180,
+        _ => 50
+    };
+
+    private void Kill(Foe f)
+    {
+        f.Alive = false;
+        Boom(f.X, f.Y - 20, 18);
+    }
+
+    private void Boom(double x, double y, double r)
+    {
+        if (_booms.Count > 16) _booms.RemoveAt(0);
+        _booms.Add(new Blast { X = x, Y = y, R = r, T = 0.42, Max = 0.42 });
+    }
+
+    private void UpdateBooms(double dt)
+    {
+        for (var i = _booms.Count - 1; i >= 0; i--)
+        {
+            _booms[i].T -= dt;
+            if (_booms[i].T <= 0) _booms.RemoveAt(i);
+        }
+    }
+
+    // ---- boss ----
+
+    private void OpenBoss()
+    {
+        _bossOn = true;
+        _bossMax = _stage.BossHp * _conf.BossHp;
+        _bossHp = _bossMax;
+        _coreR = _stage.BossKind is "alien" or "fish" ? 22 : 18;
+        _message = $"{_stage.BossName} 出现！打亮点";
+        _warn = true;
+        foreach (var f in _foes) f.Alive = false;
+        _foes.Clear();
+    }
+
+    private void UpdateBoss(double dt)
+    {
+        if (!_bossOn) return;
+
+        var bx = _stage.Vertical ? 480 : Math.Min(_px + 300, _stage.Length - 120);
+        var by = _stage.Vertical ? 200 : Floor;
+        _coreX = bx + Math.Sin(_stageTime * (_stage.BossKind == "fish" ? 1.7 : 0.9)) * (_stage.Vertical ? 190 : 70);
+        _coreY = by - 120 + Math.Cos(_stageTime * 1.3) * (_stage.BossKind is "tentacle" or "alien" ? 46 : 22);
+        _coreR = 18 + (Math.Sin(_stageTime * 3) + 1) * 3;
+
+        if (_bossHp <= _bossMax * 0.45 && _stage.BossKind is "alien" or "colossus" && _phase == 0)
+        {
+            _phase = 1;
+            _message = "破壳了！第二阶段弹幕更快";
+            _warn = true;
+        }
+
+        _bossCd -= dt;
+        if (_bossCd > 0) return;
+        var interval = _phase == 0 ? 1.5 : 0.95;
+        _bossCd = interval / _conf.AiSkill;
+
+        var bullets = _stage.BossKind switch { "gate" or "tank" => 3, "alien" => 5, "colossus" => 4, _ => 2 };
+        if (_phase == 1) bullets += 1;
+        var ang = Math.Atan2((_py - 24) - _coreY, _px - _coreX);
+        for (var i = 0; i < bullets; i++)
+        {
+            var a = ang + (i - (bullets - 1) / 2.0) * 0.17;
+            if (_shots.Count > 90) _shots.RemoveAt(0);
+            _shots.Add(new Shot
+            {
+                X = _coreX,
+                Y = _coreY,
+                Vx = Math.Cos(a) * 250 * _conf.AiSkill,
+                Vy = Math.Sin(a) * 250 * _conf.AiSkill,
+                Len = 14,
+                H = 7,
+                Life = 4
+            });
+        }
+
+        if (_stage.BossKind is "fort" or "core" && Next(100) < 34) SpawnAdds();
+    }
+
+    private int _phase;
+    private double _bossCd;
+
+    private void SpawnAdds()
+    {
+        if (_foes.Count > 9) return;
+        _foes.Add(new Foe { Kind = "runner", X = _coreX - 90, Y = FloorAt(_coreX - 90), Hp = _conf.EnemyHp, Vx = 66, Cd = 9 });
+        _foes.Add(new Foe { Kind = "runner", X = _coreX + 90, Y = FloorAt(_coreX + 90), Hp = _conf.EnemyHp, Vx = 66, Cd = 9 });
+    }
+
+    private bool HitsBoss(Shot s) =>
+        (s.X - _coreX) * (s.X - _coreX) + (s.Y - _coreY) * (s.Y - _coreY) <= (_coreR + 12) * (_coreR + 12)
+        || (s.X > _coreX - 84 && s.X < _coreX + 84 && s.Y > _coreY - 70 && s.Y < _coreY + 70);
+
+    private void HitBoss(Shot s)
+    {
+        var core = (s.X - _coreX) * (s.X - _coreX) + (s.Y - _coreY) * (s.Y - _coreY) <= (_coreR + 6) * (_coreR + 6);
+        _bossHp -= s.Dmg * (core ? 2.2 : 1);
+        Boom(s.X, s.Y, core ? 14 : 8);
+        if (_bossHp > 0) return;
+
+        _bossOn = false;
+        Boom(_coreX, _coreY, 60);
+        _score += 900 + _stageIndex * 160;
+        _kills++;
+        _clearedCount = Math.Max(_clearedCount, _stageIndex + 1);
+        _detail = $"{_stage.Name} 打通 · 用时 {_stageTime:0.0}s · 击毁 {_kills} · 剩余 {_lives} 命";
+        _message = null;
+        _ = PersistAsync(true);
+        if (_stageIndex >= _stageTotal - 1) { _ = FinishAsync(true); return; }
+        _status = "banner";
+        StopTimer();
+    }
+
+    private void BuildBossPaths()
+    {
+        if (!_bossOn) { _bossBodyD = string.Empty; _bossArmD = string.Empty; return; }
+        var x = _coreX;
+        var y = _coreY;
+        var w = _stage.BossKind switch { "fish" => 96, "gate" => 78, "tank" => 90, _ => 84 };
+        var h = _stage.BossKind switch { "fish" => 54, "colossus" => 120, _ => 92 };
+
+        _bossBodyD = _stage.BossKind switch
+        {
+            "fish" => $"M{x - w},{y}Q{x - w * 0.4},{y - h} {x + w * 0.5},{y - h * 0.5}Q{x + w},{y - h * 0.1} {x + w * 0.6},{y + h * 0.6}Q{x - w * 0.2},{y + h} {x - w},{y}Z",
+            "tentacle" => $"M{x - w},{y + h}Q{x - w * 0.6},{y - h} {x},{y - h * 1.2}Q{x + w * 0.6},{y - h} {x + w},{y + h}Z",
+            "alien" => $"M{x - w},{y}Q{x - w * 0.9},{y - h} {x},{y - h * 1.1}Q{x + w * 0.9},{y - h} {x + w},{y}Q{x + w * 0.5},{y + h * 0.7} {x},{y + h * 0.8}Q{x - w * 0.5},{y + h * 0.7} {x - w},{y}Z",
+            _ => $"M{x - w},{y + h * 0.6}L{x - w},{y - h * 0.6}L{x - w * 0.6},{y - h}L{x + w * 0.6},{y - h}L{x + w},{y - h * 0.6}L{x + w},{y + h * 0.6}Z"
+        };
+
+        var arm = new System.Text.StringBuilder();
+        for (var i = -1; i <= 1; i += 2)
+            arm.Append($"M{x + i * w * 0.72:0.#},{y - h * 0.2:0.#}h{34 * i:0.#}v{16:0.#}h{-34 * i:0.#}Z");
+        arm.Append($"M{x - 16:0.#},{y - h * 1.05:0.#}h32v18h-32Z");
+        _bossArmD = arm.ToString();
+    }
+
+    // ---- 玩家状态 ----
+
+    private void KillPlayer(string cause)
+    {
+        if (_playerDead || _invuln > 0) return;
+        _playerDead = true;
+        _deaths++;
+        _lives--;
+        _score = Math.Max(0, _score - 120);
+        Boom(_px, _py - 24, 30);
+        _respawnLeft = 1.1;
+        _message = $"{cause} 阵亡，剩 @_lives 条命";
+        _warn = true;
+        _weapon = "rifle";
+    }
+
+    private void RespawnOrFinish()
+    {
+        if (_lives <= 0) { _ = FinishAsync(false); return; }
+
+        var spot = new Check { X = _stage.Vertical ? 200 : 90, Y = _stage.Vertical ? _stage.Length - 90 : Floor };
+        foreach (var c in _checks)
+        {
+            var reached = _stage.Vertical ? _py < c.Y : _px > c.X - 40;
+            if (reached) spot = c;
+        }
+
+        _px = spot.X;
+        _py = spot.Y;
+        _pvx = _pvy = 0;
+        _playerDead = false;
+        _invuln = 2.2;
+        _shots.Clear();
+        _warn = false;
+    }
+
+    /// <summary>人物按 2px 网格拼方块，配合 crispEdges 才有 FC 那种颗粒感</summary>
+    private void BuildPlayerPaths()
+    {
+        var step = _grounded && Math.Abs(_pvx) > 20 ? Math.Round(Math.Sin(_runPhase * 6) * 6, 1) : 0;
+
+        if (_prone)
+        {
+            _torsoD = $"M-16,-20h30v12h-30Z M-20,-8h36v6h-36Z";
+            _legsD = $"M-24,-12h10v10h-10Z M-14,-10h8v8h-8Z";
+            _skinD = $"M10,-24h12v11h-12Z";
+        }
+        else
+        {
+            _torsoD = "M-9,-36h18v19h-18Z";
+            _legsD = $"M-9,-17h7v{13 + step:0.#}h-7Z M2,-17h7v{13 - step:0.#}h-7Z"
+                   + $"M-11,{-4 + step:0.#}h11v4h-11Z M1,{-4 - step:0.#}h11v4h-11Z";
+            _skinD = "M-6,-47h13v11h-13Z";
+        }
+
+        var (ax, ay) = Aim();
+        var ox = ax * 5;
+        var oy = (_prone ? -14 : -27) + ay * 7;
+        var ex = ax * 30;
+        var ey = (_prone ? -14 : -27) + ay * 30;
+        var nx = -(ey - oy);
+        var ny = ex - ox;
+        var nl = Math.Max(0.01, Math.Sqrt(nx * nx + ny * ny));
+        nx = nx / nl * 2.6;
+        ny = ny / nl * 2.6;
+        _gunD = $"M{ox - nx:0.#},{oy - ny:0.#}L{ex - nx:0.#},{ey - ny:0.#}L{ex + nx:0.#},{ey + ny:0.#}L{ox + nx:0.#},{oy + ny:0.#}Z";
+    }
+
+    private void Camera(double dt)
+    {
+        var wantX = Math.Clamp(_px - 380, 0, Math.Max(0, _stage.Length - 960));
+        var wantY = _stage.Vertical ? Math.Clamp(_py - 330, 0, Math.Max(0, _stage.Length - 540)) : 0;
+        _camX += (wantX - _camX) * Math.Min(1, dt * 6.5);
+        _camY += (wantY - _camY) * Math.Min(1, dt * 4.2);
+        _worldT = $"translate({-_camX:0.#},{-_camY:0.#})";
+        BuildBossPaths();
+    }
+
+    // ---- 结算 ----
+
+    private async Task FinishAsync(bool won)
+    {
+        if (_status == "over") return;
+        StopTimer();
+        _status = "over";
+        _won = won;
+
+        var stageBonus = _clearedCount * 800;
+        var lifeBonus = won ? _lives * 500 : 0;
+        var timeBonus = won ? 1200 : 0;
+        var score = Math.Max(0, _score + stageBonus + lifeBonus + timeBonus - _deaths * 60);
+        _headline = won ? "🏆 全部八幕打穿" : $"💀 止步第 {_stageIndex + 1} 幕";
+        _detail = won
+            ? $"击毁 {_kills} · 用掉 {_deaths} 次复活 · 总分 {score}"
+            : $"打通 {_clearedCount}/{_stageTotal} 幕 · 击毁 {_kills} · 得分 {score}";
+
+        _ = PersistAsync(false);
+        await ReportAsync(score, won ? GameResults.Win : GameResults.Lose, _detail);
+    }
+
+    // ---- 画面小工具 ----
+
+    /// <summary>敌兵也是方块拼的：躯干 + 头 + 腿一条 path，枪口 / 装甲另给一条强调色</summary>
+    private string FoePath(Foe f)
+    {
+        var x = Math.Round(f.X, 1);
+        var y = Math.Round(f.Y, 1);
+        return f.Kind switch
+        {
+            "turret" => $"M{x - 18},{y}h36v-10h-36Z M{x - 12},{y - 10}h24v-12h-24Z",
+            "drone" => $"M{x - 16},{y - 4}h10v6h-10Z M{x + 6},{y - 4}h10v6h-10Z M{x - 7},{y - 12}h14v12h-14Z",
+            "bomber" => $"M{x - 11},{y}h22v-16h-22Z M{x - 6},{y - 16}h12v-6h-12Z",
+            "heavy" => $"M{x - 13},{y}h26v-26h-26Z M{x - 9},{y - 26}h18v-12h-18Z M{x - 15},{y - 14}h6v14h-6Z M{x + 9},{y - 14}h6v14h-6Z",
+            _ => $"M{x - 8},{y}h7v-15h-7Z M{x + 1},{y}h7v-15h-7Z M{x - 8},{y - 15}h16v-17h-16Z M{x - 6},{y - 32}h12v-11h-12Z"
+        };
+    }
+
+    private string FoeMark(Foe f)
+    {
+        var x = Math.Round(f.X, 1);
+        var y = Math.Round(f.Y, 1);
+        var d = f.Dir > 0 ? 1 : -1;
+        return f.Kind switch
+        {
+            "turret" => $"M{x},{y - 18}h{26 * d:0.#}v6h{-26 * d:0.#}Z",
+            "drone" => $"M{x - 3},{y - 10}h6v6h-6Z",
+            "bomber" => $"M{x - 2},{y - 26}h4v8h-4Z",
+            "heavy" => $"M{x - 13},{y - 24}h26v6h-26Z M{x + 10 * d},{y - 34}h{20 * d:0.#}v5h{-20 * d:0.#}Z",
+            _ => $"M{x + 6 * d},{y - 26}h{20 * d:0.#}v4h{-20 * d:0.#}Z M{x - 6},{y - 32}h12v4h-12Z"
+        };
+    }
+
+    private static string FoeAccent(string kind) => kind switch
+    {
+        "heavy" => "#c9a24a",
+        "turret" => "#8b93a5",
+        "drone" => "#9ec6e8",
+        "bomber" => "#e0562a",
+        _ => "#d8483f"
+    };
+
+    private List<StageRow> SelectRows()
+    {
+        if (_rows.Count == 0)
+        {
+            for (var i = 0; i < ContraStages.Count; i++)
+            {
+                var s = ContraStages.All[i];
+                _rows.Add(new StageRow { Index = i, Name = s.Name, Icon = s.Icon, Unlocked = i <= _clearedCount });
+            }
+        }
+        return _rows;
+    }
+
+    private void OpenSelect() => _showSelect = true;
+
+    private void PickStage(int index)
+    {
+        if (index > _clearedCount) return;
+        _showSelect = false;
+        _stageIndex = index;
+        BuildStage();
+        _status = "ready";
+        StopTimer();
+    }
+
+    private void Grenade()
+    {
+        if (_bombs <= 0 || _status != "running" || _playerDead) return;
+        _bombs--;
+        Boom(_px, _py - 30, 70);
+        foreach (var f in _foes)
+        {
+            if (!f.Alive || Math.Abs(f.X - _px) > 560) continue;
+            f.Alive = false;
+            _kills++;
+            _score += Value(f.Kind);
+            Boom(f.X, f.Y - 18, 20);
+        }
+        if (_bossOn) HitBoss(new Shot { X = _coreX, Y = _coreY, Dmg = 8 });
+        _shots.Clear();
+        _message = "手雷清空屏幕！";
+        _warn = false;
+    }
+
+    private void Touch(string action, bool on)
+    {
+        switch (action)
+        {
+            case "left": _left = on; break;
+            case "right": _right = on; break;
+            case "jump": if (on) Jump(); break;
+            case "fire": _fire = on; if (on && _status == "ready") Start(); break;
+            case "bomb": if (on) Grenade(); break;
+        }
+    }
+
+    private void HandleKeyDown(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowLeft" or "a" or "A": _left = true; break;
+            case "ArrowRight" or "d" or "D": _right = true; break;
+            case "ArrowUp" or "w" or "W": _up = true; break;
+            case "ArrowDown" or "s" or "S": _down = true; break;
+            case " " or "j" or "J":
+                if (_status == "ready") Start();
+                else Jump();
+                break;
+            case "z" or "Z" or "k" or "K" or "Enter":
+                if (_status == "ready") Start();
+                else _fire = true;
+                break;
+            case "x" or "X" or "n" or "N": Grenade(); break;
+            case "p" or "P": TogglePause(); break;
+            case "r" or "R": RestartStage(); break;
+        }
+    }
+
+    private void HandleKeyUp(KeyboardEventArgs args)
+    {
+        switch (args.Key)
+        {
+            case "ArrowLeft" or "a" or "A": _left = false; break;
+            case "ArrowRight" or "d" or "D": _right = false; break;
+            case "ArrowUp" or "w" or "W": _up = false; break;
+            case "ArrowDown" or "s" or "S": _down = false; break;
+            case "z" or "Z" or "k" or "K" or "Enter": _fire = false; break;
+        }
+    }
+}

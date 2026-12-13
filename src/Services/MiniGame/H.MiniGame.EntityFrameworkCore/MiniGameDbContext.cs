@@ -16,6 +16,10 @@ public class MiniGameDbContext : AbpDbContext<MiniGameDbContext>
 
     public DbSet<HillClimbVehiclePart> HillClimbVehicleParts { get; set; } = null!;
 
+    public DbSet<ContraProfile> ContraProfiles { get; set; } = null!;
+
+    public DbSet<ContraStageRecord> ContraStageRecords { get; set; } = null!;
+
     public MiniGameDbContext(DbContextOptions<MiniGameDbContext> options) : base(options)
     {
     }
@@ -67,6 +71,25 @@ public class MiniGameDbContext : AbpDbContext<MiniGameDbContext>
             b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
             b.Property(x => x.VehicleCode).IsRequired().HasMaxLength(32);
             b.HasIndex(x => new { x.PlayerName, x.VehicleCode }).IsUnique();
+        });
+
+        modelBuilder.Entity<ContraProfile>(b =>
+        {
+            b.ToTable("MiniGameContraProfiles");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
+            b.Property(x => x.CurrentStageCode).IsRequired().HasMaxLength(32);
+            b.Property(x => x.UnlockedWeapons).IsRequired().HasMaxLength(256);
+            b.HasIndex(x => x.PlayerName).IsUnique();
+        });
+
+        modelBuilder.Entity<ContraStageRecord>(b =>
+        {
+            b.ToTable("MiniGameContraStageRecords");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.PlayerName).IsRequired().HasMaxLength(64);
+            b.Property(x => x.StageCode).IsRequired().HasMaxLength(32);
+            b.HasIndex(x => new { x.PlayerName, x.StageCode }).IsUnique();
         });
     }
 }

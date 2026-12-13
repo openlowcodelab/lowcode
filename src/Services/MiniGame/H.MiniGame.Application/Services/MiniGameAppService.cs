@@ -24,17 +24,23 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
     private readonly IRepository<HillClimbProfile, Guid> _hillClimbProfiles;
     private readonly IRepository<HillClimbMapRecord, Guid> _hillClimbMapRecords;
     private readonly IRepository<HillClimbVehiclePart, Guid> _hillClimbVehicleParts;
+    private readonly IRepository<ContraProfile, Guid> _contraProfiles;
+    private readonly IRepository<ContraStageRecord, Guid> _contraStageRecords;
 
     public MiniGameAppService(
         IRepository<GamePlayRecord, Guid> playRecords,
         IRepository<HillClimbProfile, Guid> hillClimbProfiles,
         IRepository<HillClimbMapRecord, Guid> hillClimbMapRecords,
-        IRepository<HillClimbVehiclePart, Guid> hillClimbVehicleParts)
+        IRepository<HillClimbVehiclePart, Guid> hillClimbVehicleParts,
+        IRepository<ContraProfile, Guid> contraProfiles,
+        IRepository<ContraStageRecord, Guid> contraStageRecords)
     {
         _playRecords = playRecords;
         _hillClimbProfiles = hillClimbProfiles;
         _hillClimbMapRecords = hillClimbMapRecords;
         _hillClimbVehicleParts = hillClimbVehicleParts;
+        _contraProfiles = contraProfiles;
+        _contraStageRecords = contraStageRecords;
     }
 
     public async Task<BaseOutput<GameStatsDto>> RecordPlayAsync(RecordGamePlayDto input)
@@ -311,6 +317,117 @@ public class MiniGameAppService : ApplicationService, IMiniGameAppService
         profile.Coins -= cost;
         await _hillClimbProfiles.UpdateAsync(profile, autoSave: true);
         return new(await ToDtoAsync(profile));
+    }
+
+    // ---- 魂斗罗进度 ----
+
+    public async Task<BaseOutput<ContraProfileDto>> GetContraProfileAsync(string? playerName)
+    {
+        var profile = await FindOrCreateContraProfileAsync(playerName);
+        return new(await ToContraDtoAsync(profile));
+    }
+
+    public async Task<BaseOutput<ContraProfileDto>> SaveContraRunAsync(SaveContraRunDto input)
+    {
+        var stageCode = TrimOrNull(input.StageCode) ?? throw new UserFriendlyException("幕编码不能为空");
+        if (stageCode.Length > 32) stageCode = stageCode[..32];
+
+        var profile = await FindOrCreateContraProfileAsync(input.PlayerName);
+        profile.TotalRuns++;
+        profile.BestScore = Math.Max(profile.BestScore, Math.Max(0, input.Score));
+        profile.CurrentStageCode = stageCode;
+
+        // 摸到过哪把枪按累计记，死亡掉枪不影响收集；目录在客户端，服务端只钳长度
+        var weapon = TrimOrNull(input.WeaponCode);
+        if (weapon is not null)
+        {
+            if (weapon.Length > 32) weapon = weapon[..32];
+            var owned = SplitList(profile.UnlockedWeapons).ToList();
+            if (!owned.Contains(weapon, StringComparer.OrdinalIgnoreCase))
+            {
+                owned.Add(weapon);
+                profile.UnlockedWeapons = string.Join(',', owned.Distinct(StringComparer.OrdinalIgnoreCase));
+            }
+        }
+
+        await _contraProfiles.UpdateAsync(profile, autoSave: true);
+
+        var records = await _contraStageRecords.GetQueryableAsync();
+        var record = await AsyncExecuter.FirstOrDefaultAsync(
+            records.Where(x => x.PlayerName == profile.PlayerName && x.StageCode == stageCode));
+
+        if (record is null)
+        {
+            await _contraStageRecords.InsertAsync(new ContraStageRecord
+            {
+                PlayerName = profile.PlayerName,
+                StageCode = stageCode,
+                Cleared = input.Cleared,
+                BestScore = Math.Max(0, input.Score),
+                BestTimeSeconds = input.Cleared ? Math.Clamp(input.DurationSeconds, 0, 86400) : 0,
+                BestKills = Math.Clamp(input.Kills, 0, 100000),
+                Runs = 1
+            }, autoSave: true);
+        }
+        else
+        {
+            record.Runs++;
+            record.Cleared |= input.Cleared;
+            record.BestScore = Math.Max(record.BestScore, Math.Max(0, input.Score));
+            record.BestKills = Math.Max(record.BestKills, Math.Clamp(input.Kills, 0, 100000));
+            if (input.Cleared)
+            {
+                var seconds = Math.Clamp(input.DurationSeconds, 0, 86400);
+                record.BestTimeSeconds = record.BestTimeSeconds <= 0 ? seconds : Math.Min(record.BestTimeSeconds, seconds);
+            }
+
+            await _contraStageRecords.UpdateAsync(record, autoSave: true);
+        }
+
+        return new(await ToContraDtoAsync(profile));
+    }
+
+    private async Task<ContraProfile> FindOrCreateContraProfileAsync(string? playerName)
+    {
+        var name = TrimOrNull(playerName)
+                   ?? TrimOrNull(CurrentUser?.UserName)
+                   ?? TrimOrNull(CurrentUser?.Name)
+                   ?? "匿名玩家";
+        if (name.Length > 64) name = name[..64];
+
+        var query = await _contraProfiles.GetQueryableAsync();
+        var profile = await AsyncExecuter.FirstOrDefaultAsync(query.Where(x => x.PlayerName == name));
+        if (profile is not null) return profile;
+
+        profile = new ContraProfile { PlayerName = name };
+        await _contraProfiles.InsertAsync(profile, autoSave: true);
+        return profile;
+    }
+
+    private async Task<ContraProfileDto> ToContraDtoAsync(ContraProfile profile)
+    {
+        var records = await _contraStageRecords.GetQueryableAsync();
+        var mine = await AsyncExecuter.ToListAsync(
+            records.Where(x => x.PlayerName == profile.PlayerName));
+
+        return new ContraProfileDto
+        {
+            PlayerName = profile.PlayerName,
+            ClearedCount = mine.Count(x => x.Cleared),
+            CurrentStageCode = profile.CurrentStageCode,
+            UnlockedWeapons = profile.UnlockedWeapons,
+            BestScore = profile.BestScore,
+            TotalRuns = profile.TotalRuns,
+            Stages = mine.Select(x => new ContraStageProgressDto
+            {
+                StageCode = x.StageCode,
+                Cleared = x.Cleared,
+                BestScore = x.BestScore,
+                BestTimeSeconds = x.BestTimeSeconds,
+                BestKills = x.BestKills,
+                Runs = x.Runs
+            }).ToList()
+        };
     }
 
     private async Task<HillClimbVehiclePart> FindOrCreateVehiclePartsAsync(string playerName, string vehicleCode)

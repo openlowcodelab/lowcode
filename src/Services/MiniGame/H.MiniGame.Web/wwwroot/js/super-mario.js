@@ -102,6 +102,19 @@ export function createSuperMario(canvas, options, callback) {
     let starBeat = 0;
     let starNote = 0;
     const toPoints = (xs) => xs.map(x => ({ x, y: GROUND }));
+    // 跨会话续玩只记「打到第几关」：同难度各存一条，通关或主动重开会抹回第一关
+    const resumeKey = "miniGameMarioResume:" + difficulty;
+    const readResume = () => {
+        try {
+            const saved = parseInt(localStorage.getItem(resumeKey), 10);
+            return Number.isFinite(saved) && saved > 0 ? Math.min(LEVEL_COUNT - 1, saved) : 0;
+        } catch (error) {
+            return 0;
+        }
+    };
+    const writeResume = (index) => {
+        try { localStorage.setItem(resumeKey, String(index)); } catch (error) { /* 隐私模式下只对当局生效 */ }
+    };
     let levelIndex = 0;
     let level = LEVELS[0];
     let checkpoints = toPoints(LEVELS[0].checkpoints);
@@ -445,10 +458,11 @@ export function createSuperMario(canvas, options, callback) {
             game.combo = 0;
             game.elapsed = 0;
         }
+        writeResume(levelIndex);
         respawn();
     }
 
-    function reset(startNow) {
+    function reset(startNow, index = 0) {
         inRoom = null;
         savedMain = null;
         warp = null;
@@ -470,7 +484,7 @@ export function createSuperMario(canvas, options, callback) {
             message: "",
             messageTime: 0
         };
-        loadLevel(0, false);
+        loadLevel(index, false);
         pushState(true);
     }
 
@@ -737,6 +751,7 @@ export function createSuperMario(canvas, options, callback) {
             game.score += 5000 + Math.floor(game.time) * 10 + game.lives * 1000;
             addParticles(player.x + 15, player.y, "#ffd83d", 70, 330);
             addParticles(player.x + 15, player.y, "#4cd97b", 45, 280);
+            writeResume(0);
         }
         const detail = won
             ? "救出公主 · 通关 8 世界 32 关 · 金币 " + game.coins + " · 击败 " + game.defeated
@@ -3027,7 +3042,7 @@ export function createSuperMario(canvas, options, callback) {
         ensureAudio();
     }
 
-    reset(false);
+    reset(false, readResume());
     draw();
     canvas.addEventListener("keydown", onKeyDown);
     canvas.addEventListener("keyup", onKeyUp);

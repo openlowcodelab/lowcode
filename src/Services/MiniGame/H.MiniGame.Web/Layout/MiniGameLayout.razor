@@ -304,7 +304,8 @@
     .mg-tone-tetris { --card-accent: #d26845; --card-soft: #fff0e8; }
     .mg-tone-mario { --card-accent: #cf4436; --card-soft: #ffe9e4; }
     .mg-tone-ddz { --card-accent: #2f7d5c; --card-soft: #e2f4ea; }
-    .mg-tone-racing { --card-accent: #e07a2f; --card-soft: #ffeee0; }
+    .mg-tone-racing { --card-accent: #1f4fd8; --card-soft: #e9eefc; }
+    .mg-tone-contra { --card-accent: #b0341f; --card-soft: #fbe8e2; }
     .mg-tone-hill { --card-accent: #5a8f3c; --card-soft: #eaf5df; }
     .mg-tone-xiangqi { --card-accent: #a8452f; --card-soft: #fbe9e2; }
     /* 象棋用子力字「象」当图标，衬线加粗才像棋子而不是普通字母 */
@@ -494,8 +495,22 @@
     /* 全屏换来的空间要真的落到画面上，否则只是换了块背景的白卡 */
     .mg-play-right:fullscreen .mg-stage-main, .mg-play-right:fullscreen .mg-stage-side { width: min(1280px, 100%); }
     .mg-play-right:fullscreen .mg-ddz { width: min(1240px, 100%); }
-    .mg-play-right:fullscreen .mg-kart { width: min(1400px, 100%); }
     .mg-play-right:fullscreen .mg-xq { width: min(760px, 100%); }
+    /* 竞速赛车：画布自带仪表，全屏时路面铺满整屏，触屏按钮收起来 */
+    .mg-play-right:fullscreen:has(.mg-race) { padding: 0; background: #cfe6f7 !important; }
+    .mg-play-right:fullscreen .mg-race { width: 100dvw; margin: 0; gap: 8px; }
+    .mg-play-right:fullscreen .mg-stage:has(.mg-race) > .mg-stage-side { display: none; }
+    .mg-play-right:fullscreen .mg-race-scene { border: 0; border-radius: 0; box-shadow: none; }
+    .mg-play-right:fullscreen .mg-race-svg { width: 100dvw; height: 100dvh; aspect-ratio: auto; }
+    .mg-play-right:fullscreen .mg-race-hud { top: 10px; left: 12px; right: 12px; }
+    .mg-play-right:fullscreen .mg-race-mini { width: 132px; height: 89px; }
+
+    /* 魂斗罗：全屏只留画面，信息与武器条压在画布顶部 */
+    .mg-play-right:fullscreen:has(.mg-contra) { padding: 0; background: #0d1a26 !important; }
+    .mg-play-right:fullscreen .mg-stage:has(.mg-contra) > .mg-stage-side { display: none; }
+    .mg-play-right:fullscreen .mg-contra { width: 100dvw; margin: 0; gap: 8px; }
+    .mg-play-right:fullscreen .mg-contra-scene { border: 0; border-radius: 0; box-shadow: none; }
+    .mg-play-right:fullscreen .mg-contra-svg { width: 100dvw; height: 100dvh; aspect-ratio: auto; }
     .mg-play-right:fullscreen .mg-tank { width: min(900px, 100%); }
 
     /* 超级玛丽：画布自带 HUD，全屏只留画布本身，按 16:9 铺满整屏（非 16:9 屏幕留黑边） */
@@ -906,57 +921,170 @@
     .mg-ddz-hand .mg-pcard:hover:not(:disabled) { transform: translateY(-8px); }
     .mg-ddz-hand .mg-pcard-picked { transform: translateY(-16px); }
 
-    /* ---------- 卡丁飞车（俯视环形赛道）---------- */
-    .mg-kart { display: flex; flex-direction: column; gap: 10px; width: min(880px, 100%); margin-inline: auto; }
-    .mg-kart-hud { display: flex; align-items: center; gap: 10px; font-size: 11px; color: #5b6577; flex-wrap: wrap; }
-    .mg-kart-pos { font-weight: 700; color: #1d2129; font-variant-numeric: tabular-nums; }
-    .mg-kart-charge { position: relative; flex: 1 1 120px; min-width: 110px; height: 17px; border-radius: 9px; background: #e5eaf2; overflow: hidden; }
-    .mg-kart-charge i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #37c2d0, #4a7dff); transition: width .1s linear; }
-    .mg-kart-charge b { position: relative; z-index: 1; display: grid; place-items: center; height: 100%; font-size: 10px; font-weight: 650; color: #23283a; }
-    .mg-kart-badges { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-    .mg-kart-boost, .mg-kart-chain, .mg-kart-shield { padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
-    .mg-kart-boost { background: #fff2dc; color: #b45518; }
-    .mg-kart-chain { background: #f1eaff; color: #7950b8; }
-    .mg-kart-shield { background: #e6f6ef; color: #188260; }
-    .mg-kart-scene {
-        position: relative; overflow: hidden; border: 3px solid #2b3245; border-radius: 14px;
-        background: #7cb56a; box-shadow: 0 6px 18px rgba(35, 41, 70, .12);
+
+    /* ---------- 竞速赛车（车尾第三人称伪 3D 场地赛）---------- */
+    .mg-race { display: flex; flex-direction: column; gap: 10px; width: min(1000px, 100%); margin-inline: auto; }
+    .mg-race-scene {
+        position: relative; overflow: hidden; border: 3px solid #26314a; border-radius: 14px;
+        background: #cfe6f7; box-shadow: 0 6px 18px rgba(35, 41, 70, .14);
     }
-    .mg-kart-svg { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 660; touch-action: none; }
-    .mg-kart-turf circle { fill: #6ba55d; opacity: .5; }
-    .mg-kart-shoulder, .mg-kart-curb, .mg-kart-asphalt, .mg-kart-center { fill: none; stroke-linejoin: round; stroke-linecap: round; }
-    .mg-kart-shoulder { stroke: #eef1f7; stroke-width: 110; }
-    .mg-kart-curb { stroke: #d8483f; stroke-width: 100; }
-    .mg-kart-asphalt { stroke: #39415a; stroke-width: 92; }
-    .mg-kart-center { stroke: rgba(255, 255, 255, .45); stroke-width: 4; stroke-dasharray: 26 24; }
-    .mg-kart-skid { stroke: rgba(18, 22, 34, .45); stroke-width: 5; stroke-linecap: round; }
-    .mg-kart-coin { fill: #ffd23f; stroke: #c99700; stroke-width: 2; }
-    .mg-kart-count {
-        fill: #fffdf5; stroke: #e0453a; stroke-width: 9; paint-order: stroke fill;
-        font-size: 132px; font-weight: 800; font-family: ui-rounded, "Segoe UI", system-ui, sans-serif; opacity: .92;
+    .mg-race-svg { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 600; touch-action: none; }
+    .mg-race-hills-far { fill: #8fb4d6; }
+    .mg-race-hills-near { fill: #6d94b8; }
+    .mg-race-road { fill: #4a5265; }
+    .mg-race-rumble-red { fill: #d8483f; }
+    .mg-race-rumble-white { fill: #f4f6fb; }
+    .mg-race-lane { fill: rgba(255, 255, 255, .58); }
+    .mg-race-finish { fill: rgba(244, 246, 251, .82); }
+    .mg-race-line { fill: rgba(120, 220, 255, .5); }
+    .mg-race-tree { fill: #2f6b2e; }
+    .mg-race-pole { fill: none; stroke: #5c6577; stroke-width: 3; }
+    .mg-race-board { fill: #f7d64a; stroke: #7c5a17; stroke-width: 1.5; }
+
+    /* 仪表压在画布顶部：转速表 + 挡位车速、圈速、名次与小地图共用一条带 */
+    .mg-race-hud {
+        position: absolute; z-index: 1; top: 8px; left: 8px; right: 8px; box-sizing: border-box;
+        display: flex; align-items: flex-start; gap: 12px; padding: 6px 10px; border-radius: 11px;
+        background: rgba(16, 28, 42, .52); color: #f0f6ff; backdrop-filter: blur(2px);
+        font-variant-numeric: tabular-nums;
     }
-    .mg-kart-keys { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 10.5px; color: #8b92a5; line-height: 1.5; }
-    .mg-kart-overlay {
-        position: absolute; inset: 0; display: grid; place-items: center; padding: 14px;
-        background: rgba(18, 24, 38, .5); backdrop-filter: blur(2px);
+    .mg-race-cluster { display: flex; align-items: center; gap: 8px; }
+    .mg-race-tach { width: 66px; height: 66px; }
+    .mg-race-tach-tick { stroke: rgba(240, 246, 255, .55); stroke-width: 2; }
+    .mg-race-tach-needle { stroke: #ff6a4d; stroke-width: 3.4; stroke-linecap: round; }
+    .mg-race-cluster-num { display: flex; flex-direction: column; line-height: 1.05; }
+    .mg-race-cluster-num strong { font-size: 25px; font-weight: 760; }
+    .mg-race-cluster-num span { font-size: 9.5px; color: #b9c8dc; letter-spacing: .06em; }
+    .mg-race-cluster-num b {
+        display: inline-block; margin-top: 3px; padding: 0 8px; border-radius: 6px; width: max-content;
+        background: #f0f6ff; color: #16233a; font-size: 14px; font-weight: 780;
     }
-    .mg-kart-dialog {
-        width: min(380px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
+    .mg-race-cluster-num b.redline { background: #ff6a4d; color: #2b0f0a; }
+    .mg-race-times { display: flex; gap: 12px; flex-wrap: wrap; padding-top: 3px; }
+    .mg-race-times div { display: flex; flex-direction: column; }
+    .mg-race-times small { font-size: 9.5px; color: #a9bcd2; letter-spacing: .05em; }
+    .mg-race-times strong { font-size: 13.5px; font-weight: 680; }
+    .mg-race-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+    .mg-race-pos { font-size: 20px; font-weight: 780; }
+    .mg-race-pos small { font-size: 10px; font-weight: 600; color: #b9c8dc; }
+    .mg-race-pen { font-size: 10px; color: #cfe0f2; max-width: 90px; }
+    .mg-race-mini { width: 104px; height: 70px; background: rgba(12, 22, 34, .34); border-radius: 8px; }
+    .mg-race-mini path { fill: none; stroke: rgba(240, 246, 255, .72); stroke-width: 3.2; stroke-linejoin: round; }
+    .mg-race-mini-line { fill: #f7d64a; }
+    .mg-race-mini-rival { fill: #8fb4d6; }
+    .mg-race-mini-me { fill: #ff6a4d; stroke: #2b0f0a; stroke-width: 1.2; }
+
+    .mg-race-keys { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 10.5px; color: #8b92a5; line-height: 1.5; }
+    .mg-race-overlay {
+        position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 14px;
+        background: rgba(14, 22, 34, .52); backdrop-filter: blur(2px);
+    }
+    .mg-race-dialog {
+        width: min(400px, 100%); box-sizing: border-box; padding: 20px; text-align: center;
         color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
         box-shadow: 0 14px 40px rgba(10, 27, 50, .3);
     }
-    .mg-kart-kicker { color: #b45518; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
-    .mg-kart-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
-    .mg-kart-dialog p { margin: 0 0 14px; color: #617086; font-size: 12px; line-height: 1.75; }
-    .mg-kart-touch { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-    .mg-kart-touch button {
+    .mg-race-kicker { color: #1f4fd8; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-race-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-race-dialog p { margin: 0 0 12px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-race-laps { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-bottom: 14px; font-size: 11px; }
+    .mg-race-laps span { display: flex; align-items: baseline; gap: 4px; }
+    .mg-race-laps small { color: #9298aa; }
+    .mg-race-laps strong { color: #1d2129; font-variant-numeric: tabular-nums; }
+    .mg-race-touch { display: none; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .mg-race-touch button {
         height: 42px; border: 1px solid #d6dce6; border-radius: 9px; background: #fff;
         color: #334155; font: 600 12px/1 inherit; font-family: inherit; cursor: pointer;
         touch-action: none; user-select: none;
     }
-    .mg-kart-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
-    .mg-kart-touch button.drift { border-color: #ffcf8f; background: #fff6e8; color: #a35a12; }
-    .mg-kart-touch button:active { transform: translateY(1px); filter: brightness(.97); }
+    .mg-race-touch button.gas { border-color: #9bd18f; background: #eef8ea; color: #2f6b2e; }
+    .mg-race-touch button.brake { border-color: #f0b0a8; background: #fdeeed; color: #a5312a; }
+    .mg-race-touch button.hand { border-color: #ffcf8f; background: #fff6e8; color: #a35a12; }
+    .mg-race-touch button:active { transform: translateY(1px); filter: brightness(.97); }
+    @@media (hover: none), (pointer: coarse) {
+        .mg-race-touch { display: grid; }
+        .mg-contra-touch { display: grid; }
+    }
+    @@media (hover: hover) and (pointer: fine) {
+        .mg-race-touch { display: none; }
+    }
+    @@media (max-width: 760px) {
+        .mg-race-dialog p, .mg-contra-dialog p { font-size: 11px; }
+        .mg-race-times { display: none; }
+        .mg-contra-hud { font-size: 10px; gap: 7px; }
+    }
+
+    /* ---------- 魂斗罗（横版跑动射击）---------- */
+    .mg-contra { display: flex; flex-direction: column; gap: 10px; width: min(980px, 100%); margin-inline: auto; }
+    .mg-contra-scene {
+        position: relative; overflow: hidden; border: 3px solid #1c2536; border-radius: 14px;
+        background: #0d1a26; box-shadow: 0 6px 18px rgba(12, 20, 34, .2);
+    }
+    .mg-contra-svg { display: block; width: 100%; height: auto; aspect-ratio: 960 / 540; touch-action: none; }
+    /* FC 像素风：关掉抗锯齿，方块边缘保持硬边 */
+    .mg-contra-svg { shape-rendering: crispEdges; }
+    .mg-contra-mark { fill: #1d2129; font-size: 15px; font-weight: 800; text-anchor: middle; font-family: ui-monospace, Consolas, monospace; }
+    .mg-contra-foe-runner { fill: #cfd6e4; stroke: #6f7a90; stroke-width: 1.6; }
+    .mg-contra-foe-shooter { fill: #b9c6dc; stroke: #5d6a80; stroke-width: 1.6; }
+    .mg-contra-foe-heavy { fill: #8f9bb3; stroke: #4c5568; stroke-width: 2; }
+    .mg-contra-foe-turret { fill: #7c8798; stroke: #414b5e; stroke-width: 2; }
+    .mg-contra-foe-drone { fill: #6fd0e8; stroke: #2b6d80; stroke-width: 1.6; }
+    .mg-contra-foe-bomber { fill: #e88a5a; stroke: #8c3f1c; stroke-width: 1.8; }
+    .mg-contra-shot-p { fill: #ffe9a3; }
+    .mg-contra-shot-e { fill: #ff7a5c; }
+    .mg-contra-core { fill: #ffe36b; stroke: #d8483f; stroke-width: 3; }
+    .mg-contra-shield { fill: rgba(120, 210, 255, .18); stroke: rgba(150, 225, 255, .7); stroke-width: 2; }
+
+    .mg-contra-hud {
+        position: absolute; z-index: 1; top: 8px; left: 8px; right: 8px; box-sizing: border-box;
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 5px 10px;
+        border-radius: 10px; background: rgba(12, 20, 34, .52); color: #eef4fb;
+        font-size: 11px; font-variant-numeric: tabular-nums; backdrop-filter: blur(2px);
+    }
+    .mg-contra-stage { font-weight: 700; }
+    .mg-contra-weapon b { margin-left: 4px; padding: 0 6px; border-radius: 5px; background: #ffd83d; color: #3a2600; font-size: 11px; }
+    .mg-contra-lives i { font-style: normal; color: #ff6a6a; margin-right: 2px; }
+    .mg-contra-time small { color: #a9bcd2; }
+    .mg-contra-boss { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+    .mg-contra-boss-bar { position: relative; flex: 1; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, .18); overflow: hidden; }
+    .mg-contra-boss-bar i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #e0453a, #ff9f43); transition: width .12s linear; }
+    .mg-contra-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .14); }
+    .mg-contra-progress i { position: absolute; inset: 0 auto 0 0; background: #4ac1e0; transition: width .16s linear; }
+
+    .mg-contra-keys { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 10.5px; color: #8b92a5; line-height: 1.5; }
+    .mg-contra-overlay {
+        position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 14px;
+        background: rgba(8, 14, 24, .58); backdrop-filter: blur(2px);
+    }
+    .mg-contra-dialog {
+        width: min(420px, 100%); max-height: 92%; overflow: auto; box-sizing: border-box; padding: 20px; text-align: center;
+        color: #1d2b3d; background: rgba(255, 255, 255, .96); border-radius: 12px;
+        box-shadow: 0 14px 40px rgba(6, 16, 30, .36);
+    }
+    .mg-contra-kicker { color: #b0341f; font-size: 10px; font-weight: 700; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .mg-contra-dialog h3 { margin: 8px 0; font-size: 21px; line-height: 1.3; }
+    .mg-contra-dialog p { margin: 0 0 12px; color: #617086; font-size: 12px; line-height: 1.75; }
+    .mg-contra-wide { width: min(460px, 100%); }
+    .mg-contra-rows { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+    .mg-contra-row {
+        display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px;
+        padding: 7px 10px; border: 1px solid #e2e7f0; border-radius: 9px; background: #f8fafd;
+        color: #253044; font: 600 12px/1.2 inherit; font-family: inherit; cursor: pointer; text-align: left;
+    }
+    .mg-contra-row:hover:not(:disabled) { border-color: #b0341f; background: #fff5f2; }
+    .mg-contra-row:disabled { opacity: .5; cursor: not-allowed; }
+    .mg-contra-row-no { color: #9298aa; font-variant-numeric: tabular-nums; }
+    .mg-contra-row-state { color: #6b788f; font-size: 11px; }
+    .mg-contra-touch { display: none; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .mg-contra-touch button {
+        height: 44px; border: 1px solid #d6dce6; border-radius: 10px; background: #fff;
+        color: #334155; font: 600 12px/1 inherit; font-family: inherit; cursor: pointer;
+        touch-action: none; user-select: none;
+    }
+    .mg-contra-touch button.jump { border-color: #a8c8ea; background: #eef4fd; color: #1f4a78; }
+    .mg-contra-touch button.fire { border-color: #f0b0a8; background: #fdeeed; color: #a5312a; }
+    .mg-contra-touch button.bomb { border-color: #ffcf8f; background: #fff6e8; color: #a35a12; }
+    .mg-contra-touch button:active { transform: translateY(1px); filter: brightness(.97); }
 
     /* ---------- 中国象棋 ---------- */
     .mg-xq { display: flex; flex-direction: column; gap: 10px; width: min(520px, 100%); margin-inline: auto; }
@@ -1024,7 +1152,6 @@
         .mg-ddz-hand .mg-pcard { width: 42px; height: 60px; }
         .mg-ddz-hand .mg-pcard + .mg-pcard { margin-left: -26px; }
         .mg-ddz-table { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .mg-kart-dialog p { font-size: 11px; }
         .mg-xq { width: 100%; }
     }
 

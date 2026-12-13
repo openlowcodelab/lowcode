@@ -31,13 +31,15 @@ public static class GameScoreCatalog
         ["super-mario"] = new("超级玛丽", 150000, 190000, 230000),
         ["tetris"] = new("俄罗斯方块", 4000, 8000, 16000),
         ["doudizhu"] = new("斗地主", 200, 360, 600),
-        // 狂飙赛车改成卡丁车环形赛道后，得分来源换成名次 + 漂移 + 金币
-        ["racing"] = new("卡丁飞车", 1500, 2200, 3000),
+        // 卡丁车换成拟真场地赛后，得分来源改成名次 + 圈速低于 par + 最快圈 + 超车 + 零接触，参照分按新口径重定
+        ["racing"] = new("竞速赛车", 1300, 1550, 1800),
         // 登山赛车改成「分段长赛道 + 里程 + 金币 + 连翻 + 登顶」composite 分后，参照分按新量纲抬高
         ["hill-climb"] = new("登山赛车", 1800, 2500, 3300),
         ["xiangqi"] = new("中国象棋", 620, 800, 980),
         ["gomoku"] = new("五子棋", 240, 300, 380),
-        ["tank-battle"] = new("坦克大战", 4800, 7500, 10500)
+        ["tank-battle"] = new("坦克大战", 4800, 7500, 10500),
+        // 魂斗罗按「击毁 + 幕通关数 + 剩余命 + 用时」计分，参照分对应「打到第 4~6 幕的一局好局」
+        ["contra"] = new("魂斗罗", 8000, 12000, 16000)
     };
 
     public static (string Name, int Reference)? Find(string? code, string? difficulty)

@@ -38,7 +38,7 @@ public static class GameCatalog
 
         new("super-mario", "超级玛丽", "M", "冒险", GameDifficulty.Normal,
             "原创像素风横版跳跃冒险，8 个世界共 32 关，顶砖块、钻管道、游水底、闯城堡。",
-            "← → / A D 移动，空格 / ↑ / W 跳跃（水底按住可连续划水），↓ / S 下蹲，按住 Shift 加速，X / J 发射火球，P 暂停，R 重开。顶问号砖出金币、蘑菇、火焰花与无敌星，大形态可顶碎砖块、受伤只缩小不掉命；踩栗子怪、踩乌龟出龟壳再踢飞连撞。带黑洞的管道顶部按住 ↓ 约半秒可进入金币密室，1-2 / 4-2 / 8-2 还藏着直达后面世界的传送区。地下、水底、高台、城堡各有玩法，城堡的坑是熔岩、还会转出火柱。过关自动接下一关，生命与分数一路带走；打完 8-4 才结算，中途耗尽生命可以从本世界第一关续关。",
+            "← → / A D 移动，空格 / ↑ / W 跳跃（水底按住可连续划水），↓ / S 下蹲，按住 Shift 加速，X / J 发射火球，P 暂停，R 重开。顶问号砖出金币、蘑菇、火焰花与无敌星，大形态可顶碎砖块、受伤只缩小不掉命；踩栗子怪、踩乌龟出龟壳再踢飞连撞。带黑洞的管道顶部按住 ↓ 约半秒可进入金币密室，1-2 / 4-2 / 8-2 还藏着直达后面世界的传送区。地下、水底、高台、城堡各有玩法，城堡的坑是熔岩、还会转出火柱。过关自动接下一关，生命与分数一路带走；打完 8-4 才结算，中途耗尽生命可以从打到的那一关续关（分数保留、生命补满）。每一档的进度都会记住，下次进来直接从打到的那一关开打，想重头再来点「从 1-1 重新开始」。",
             d => $"{SuperMarioGame.Preset(d).Stages} 关 · {SuperMarioGame.Preset(d).Lives} 条生命 · 每关 {SuperMarioGame.Preset(d).Time} 秒 · {(SuperMarioGame.Preset(d).Lasers ? "激光干扰" : "经典闯关")}", Fullscreen: true),
 
         new("tetris", "俄罗斯方块", "🧱", "经典", GameDifficulty.Hard,
@@ -51,10 +51,10 @@ public static class GameCatalog
             "先叫分（最高 3 分）定地主，地主独拿 3 张底牌。点击手牌选中、再点取消，空格出牌，Esc 不出，H 提示（挑战档关闭）。支持单张、对子、三带一 / 二、顺子、连对、飞机、四带二、炸弹与火箭；每个炸弹或火箭翻倍，春天再翻倍。",
             d => $"3 人局 · 17 张手牌 · 电脑{(DouDiZhuGame.Preset(d).AiSkill >= 80 ? "老手" : DouDiZhuGame.Preset(d).AiSkill >= 60 ? "熟手" : "新手")}", Fullscreen: true),
 
-        new("racing", "卡丁飞车", "🏁", "竞速", GameDifficulty.Normal,
-            "环形赛道卡丁车：漂移集气、松手喷气、抢在对手之前冲线。",
-            "↑ / W 油门，↓ / S 刹车或倒车，← → / A D 转向。过弯时按住 Shift（或空格）配合方向键甩尾漂移，气槽攒够松手就自动喷射，接连再漂能叠连喷倍率。🎁 道具箱随机给氮气瓶（按 N 释放）、集气、护盾或金币；压出白线会被草地拖慢，撞车掉速还会掉气。跑完设定圈数按名次结算，用时超过时限算未完赛，P 暂停、R 重开。",
-            d => $"{KartRacingGame.Preset(d).Laps} 圈 · {KartRacingGame.Preset(d).Opponents} 名对手 · 时限 {KartRacingGame.Preset(d).TimeLimit} 秒", Fullscreen: true),
+        new("racing", "竞速赛车", "🏁", "竞速", GameDifficulty.Normal,
+            "闭环场地赛：六速挡位、循迹刹车、外-内-外走线，跟对手抢每一个 0.1 秒。",
+            "↑ / W 油门，↓ / S 刹车，← → / A D 转向，空格 手刹甩头发夹弯。六速自动箱按转速升挡，顶到红线断油，所以直道末端别拖挡；弯前看 100 / 50 / 30 距离牌收油降挡，路面虚线是外-内-外的理想赛车线。抓地力是有限预算：弯里带着刹车硬转方向会推头冲出弯道，出弯油门给早了会甩尾，超过阈值直接打转，松开方向等车头回正。压路肩车身会颠，压草地同时掉抓地与极速，撞护栏掉速一半并记一次事故；L 键可以把车放回赛车线，罚 2 秒并失去零接触奖励。跑完设定圈数按名次结算，圈速、最快圈与三段分段计时都会记下；起步抢跑罚 1.5 秒，P 暂停、R 重开、G 切换赛车线。",
+            d => $"{CircuitRaceGame.Preset(d).Laps} 圈 · {CircuitRaceGame.Preset(d).Opponents} 名对手 · 时限 {CircuitRaceGame.Preset(d).TimeLimit} 秒", Fullscreen: true),
 
         new("hill-climb", "登山赛车", "⛰️", "竞速", GameDifficulty.Normal,
             "分段式长赛道冲山：缓丘、长坡、搓板路、石台阶、起跳台与必须飞越的深沟；五张场地 24 关阶梯，打穿后进入无尽段一路加长，六款车型、六条配件线，攒金币一路升级。",
@@ -74,7 +74,12 @@ public static class GameCatalog
         new("tank-battle", "坦克大战", "🛡️", "动作", GameDifficulty.Normal,
             "守住底部的老鹰基地，逐波清空来袭的敌方坦克。",
             "↑ ↓ ← → / WASD 驾驶，按住会一直朝那个方向开，松手即停；空格 / J 开炮，按住同样连发。不想一直按着就点侧栏的「自动开炮」或按 F 键，坦克会按冷却自动射击，这个设置会记住。砖墙能一层层打碎，钢墙打不动；水面挡坦克但炮弹能飞过，草地可以把车藏住。敌方坦克会巡游、对齐车道后朝你或基地开火，紫色重坦要吃两发。你的炮弹能和敌弹在空中对消，每波清空后进入下一波，基地被炸或生命耗尽即败，P 暂停、R 重开。",
-            d => $"{TankBattleGame.Preset(d).Waves} 波来袭 · 同屏最多 {TankBattleGame.Preset(d).EnemiesPerWave} 辆 · {TankBattleGame.Preset(d).Lives} 条命", Fullscreen: true)
+            d => $"{TankBattleGame.Preset(d).Waves} 波来袭 · 同屏最多 {TankBattleGame.Preset(d).EnemiesPerWave} 辆 · {TankBattleGame.Preset(d).Lives} 条命", Fullscreen: true),
+
+        new("contra", "魂斗罗", "🪖", "动作", GameDifficulty.Normal,
+            "横版跑动射击：八向开枪、一击即死、军械舱换枪，8 幕一路打到异型巢穴，每幕一个关底 boss。",
+            "← → / A D 跑动，空格 / J 跳，↓ 下蹲贴地扫，↑ 朝正上打、↑ + 方向斜上、↓ + 方向斜下；Z / K 开枪（按住连发），X / N 手雷清屏。打爆横飞的军械舱掉武器箱：M 机关枪、S 五路霰弹、F 穿透火焰、L 细长激光，死一次掉回步枪，掉在地上的枪包还能跑回去捡。中弹、被撞、掉坑、进熔岩都是一击即死，共三条命，按检查点复活。打通一幕自动接下一幕，关底 boss 身上有亮点的弱点部位，打弱点伤害翻倍；全部 8 幕打完才算通关。进度按玩家名记在服务端，下次打开直接落回上次那一幕，已通关的幕可以在「选幕」里重打。P 暂停、R 重打本幕。",
+            d => $"{ContraStages.Count} 幕 · 生命 {ContraGame.Preset(d).Lives} · 手雷 {ContraGame.Preset(d).Bombs} · 敌人血量 ×{ContraGame.Preset(d).EnemyHp:0.##}", Fullscreen: true)
     ];
 
     public static Entry? Find(string? code) =>

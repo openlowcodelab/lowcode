@@ -92,7 +92,7 @@ else
                     }
                     else if (game.Code == "racing")
                     {
-                        <KartRacingGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                        <CircuitRaceGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
                     }
                     else if (game.Code == "hill-climb")
                     {
@@ -109,6 +109,10 @@ else
                     else if (game.Code == "tank-battle")
                     {
                         <TankBattleGame Difficulty="@selectedDifficulty" OnFinished="OnGameFinished" />
+                    }
+                    else if (game.Code == "contra")
+                    {
+                        <ContraGame Difficulty="@selectedDifficulty" PlayerName="@playerName" OnFinished="OnGameFinished" />
                     }
                 </div>
             </div>
@@ -174,6 +178,8 @@ else
 
     [CascadingParameter] public MiniGameLayout? Layout { get; set; }
 
+    private const string DifficultyKey = "miniGameDifficulty:";
+
     private GameCatalog.Entry? game;
     private string playerName = "匿名玩家";
     private GameOutcome? lastOutcome;
@@ -181,6 +187,7 @@ else
     private int playCount;
     private int bestScore;
     private bool showMore;
+    private bool difficultyRestored;
 
     private ElementReference stageArea;
     private IJSObjectReference? fullscreenModule;
@@ -220,6 +227,21 @@ else
         if (normalized == selectedDifficulty) return;
         selectedDifficulty = normalized;
         lastOutcome = null;
+        difficultyRestored = true;
+        _ = PersistDifficultyAsync(normalized);
+    }
+
+    private async Task PersistDifficultyAsync(string level)
+    {
+        if (game is null) return;
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", DifficultyKey + game.Code, level);
+        }
+        catch (Exception)
+        {
+            // 隐私模式写不进去，本次会话内切换难度仍然生效
+        }
     }
 
     private async Task OnReduceMotionChanged(ChangeEventArgs e)
@@ -230,6 +252,25 @@ else
 
     protected override async Task OnInitializedAsync() => await RestorePlayerNameAsync();
 
+    /// <summary>把上次这一款选过的难度档取回来，省得每次进游戏都从默认档重来</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || difficultyRestored || game is null) return;
+        difficultyRestored = true;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("localStorage.getItem", DifficultyKey + game.Code);
+            if (saved is null || !GameDifficulty.All.Contains(saved) || saved == selectedDifficulty) return;
+            selectedDifficulty = saved;
+            lastOutcome = null;
+            StateHasChanged();
+        }
+        catch (Exception)
+        {
+            // 服务端预渲染或隐私模式下读不到，用目录默认档即可
+        }
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         game = GameCatalog.Find(Code);
@@ -239,6 +280,7 @@ else
         if (game is null) return;
 
         selectedDifficulty = game.Difficulty;
+        difficultyRestored = false;
         try
         {
             var stats = (await GameService.GetGameStatsAsync()).Data ?? [];

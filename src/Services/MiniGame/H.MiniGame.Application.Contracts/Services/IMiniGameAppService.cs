@@ -33,4 +33,10 @@ public interface IMiniGameAppService : IAppService
 
     /// <summary>购买配件升级或解锁车型；金币不足或已达上限时返回失败</summary>
     Task<BaseOutput<HillClimbProfileDto>> BuyHillClimbItemAsync(BuyHillClimbItemDto input);
+
+    /// <summary>魂斗罗进度：续玩所在幕、已解锁武器与各幕最佳成绩；无档案时返回初始档</summary>
+    Task<BaseOutput<ContraProfileDto>> GetContraProfileAsync(string? playerName);
+
+    /// <summary>一局魂斗罗结束：刷新续玩位置、单幕最佳与武器收集，返回最新进度</summary>
+    Task<BaseOutput<ContraProfileDto>> SaveContraRunAsync(SaveContraRunDto input);
 }

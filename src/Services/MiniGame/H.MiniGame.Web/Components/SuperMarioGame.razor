@@ -62,9 +62,13 @@
                 {
                     <div class="mg-mario-overlay">
                         <div class="mg-mario-dialog">
-                            <span class="mg-mario-kicker">WORLD 1-1 · @Level</span>
-                            <h3>向城堡出发</h3>
+                            <span class="mg-mario-kicker">WORLD @stage · @Level</span>
+                            <h3>@(stage == "1-1" ? "向城堡出发" : $"接着上次：WORLD {stage}")</h3>
                             <p>全程 8 个世界共 @preset.Stages 关，过关后自动接下一关，生命与分数一路带走；打完 8-4 才算通关。</p>
+                            @if (stage != "1-1")
+                            {
+                                <p>这一档的进度停在 <strong>WORLD @stage</strong>，直接开始就从这一关打起；关掉页面下次再进来也还是这一关。</p>
+                            }
                             <p>顶问号砖块拿蘑菇变大，大形态能顶碎砖块；踩扁栗子怪、踢飞龟壳，在时间结束前抵达城堡。</p>
                             <p>按住 <strong>↓ / S</strong> 下蹲，可钻过矮洞；站在带黑洞的管道顶部按住 <strong>↓ / S</strong> 约半秒，能进入管道另一头的金币密室。</p>
                             <p>跑得越快跳得越高，高速掉头会先打滑；拿到火焰花后按 <strong>X / J</strong> 发射火球。小心管道里探头的食人花，顶砖块能掀翻站在上面的敌人。</p>
@@ -75,7 +79,11 @@
                             {
                                 <div class="mg-mario-warning">挑战档已启用红色虚线激光干扰，请留意橙色预警。</div>
                             }
-                            <button class="h-btn h-btn-primary mg-mario-start" @onclick="StartAsync">开始冒险</button>
+                            <button class="h-btn h-btn-primary mg-mario-start" @onclick="StartAsync">@(stage == "1-1" ? "开始冒险" : $"从 @stage 继续")</button>
+                            @if (stage != "1-1")
+                            {
+                                <button class="h-btn" @onclick="RestartAsync">从 1-1 重新开始</button>
+                            }
                             <small>也可以按方向键或空格直接开始</small>
                         </div>
                     </div>
