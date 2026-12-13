@@ -231,6 +231,89 @@ function drawGeography(counts) {
     }
 }
 
+// 疆域的环是按大势手写的稀疏点，相邻顶点常隔 3~6 度，直连出来像个多边形压在精细的现代省界旁边。
+// 这里先 Chaikin 切一次角把硬拐点磨成缓弯，再反复取中点并沿法线偏移（分形位移），
+// 长边就不再是一根直线，而是有山脉河流感的曲折；顶点位置基本保留，半岛与河西走廊还认得出来。
+// 首层位移量取平均边长的比例并封顶，小诸侯国只抖出细纹，邻国之间也不至于互相咬穿。
+// 结果只由「政权名 + 起始年 + 环序号」决定（战国的魏和三国的魏重名），拖时间轴与缩放重画时同一条边界不会跳形。
+const RING_LEVELS = 3;
+const RING_AMP = .17;
+const RING_DECAY = .35;
+const RING_MAX = .5;
+const ringCache = new Map();
+
+function hashText(text) {
+    let h = 2166136261;
+    for (const ch of String(text)) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+    return h >>> 0;
+}
+
+function randFrom(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function dist(a, b) {
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+// Chaikin 切角：每条边取 25%/75% 两点，尖角变成缓弯而整体轮廓基本不缩
+function roundCorners(pts) {
+    const n = pts.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const a = pts[i], b = pts[(i + 1) % n];
+        out.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25]);
+        out.push([a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]);
+    }
+    return out;
+}
+
+function subdivide(pts, amp, rand) {
+    const n = pts.length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        const a = pts[i], b = pts[(i + 1) % n];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        const off = (rand() - .5) * 2 * amp;
+        out.push(a);
+        out.push([(a[0] + b[0]) / 2 + dy / len * off, (a[1] + b[1]) / 2 - dx / len * off]);
+    }
+    return out;
+}
+
+function softenRing(key, ring) {
+    const cached = ringCache.get(key);
+    if (cached) return cached;
+
+    const pts = ring.slice();
+    // 重合顶点会算出零长度边，法线一除就成 NaN
+    for (let i = pts.length - 1; i > 0; i--) {
+        if (dist(pts[i], pts[i - 1]) < 1e-4) pts.splice(i, 1);
+    }
+    if (pts.length > 1 && dist(pts[0], pts[pts.length - 1]) < 1e-4) pts.pop();
+
+    let out = pts;
+    if (pts.length >= 4) {
+        let perim = 0;
+        for (let i = 0; i < pts.length; i++) perim += dist(pts[i], pts[(i + 1) % pts.length]);
+        const rand = randFrom(hashText(key));
+        const amp = Math.min(RING_MAX, perim / pts.length * RING_AMP);
+        out = roundCorners(pts);
+        for (let level = 0; level < RING_LEVELS; level++) {
+            out = subdivide(out, amp * Math.pow(RING_DECAY, level), rand);
+        }
+    }
+    ringCache.set(key, out);
+    return out;
+}
+
 function drawTerritories(counts, legend) {
     const { year } = state;
     const visible = (data.territories || []).filter(t => t.start <= year && year <= t.end);
@@ -239,14 +322,14 @@ function drawTerritories(counts, legend) {
 
     for (const t of visible) {
         legend.push({ name: t.name, color: t.color });
-        const rings = t.polygons.map(ring => ring.map(([lon, lat]) => [lat, lon]));
+        const rings = t.polygons.map((ring, i) => softenRing(`${t.name} ${t.start}#${i}`, ring.map(([lon, lat]) => [lat, lon])));
         const capital = t.capital
             ? `<div class="km-pop-capital">都城：${esc(t.capital.name)}</div>`
             : '';
         const cap = capitalEntry(t);
         const moves = capitalMoves(cap);
         const polygon = L.polygon(rings, {
-            pane: 'territory', color: t.color, weight: 1.8, fillColor: t.color, fillOpacity: 0.42
+            pane: 'territory', color: t.color, weight: 1.8, fillColor: t.color, fillOpacity: 0.42, smoothFactor: .5
         }).bindPopup(() => popupShell(t.name, spanText(t.start, t.end),
             `<div class="km-pop-desc">${esc(t.note)}</div>${capital}${moves}`
             + (cap ? demoBtnHtml('capitals', cap.polity, '迁都演示') : '')))
