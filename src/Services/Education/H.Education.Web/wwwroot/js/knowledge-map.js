@@ -1,13 +1,22 @@
-// 知识地图：Leaflet 负责绘制，图层开关与时间轴由 Blazor 页面驱动。
-// 图层数据按年份过滤：疆域、古地名、周边部族、文化按起止年份区间，事件显示本时期内截至当年的条目；
-// 现代省份与现代地级市不随年份过滤，始终显示以便古今对照；地级市数据体积大，勾选该图层时才加载；
-// 地形是静态的山体阴影图，同样不随年份变化。
+// 知识地图：Leaflet 负责绘制，图层开关、子类筛选与时间轴由 Blazor 页面驱动。
+// 点状图层按起止年份过滤（诗词取创作年后、名人取在世年间），事件取本时期内截至当年的条目；
+// 现代省份、现代地级市与地形不随年份变化，始终作为古今对照；地级市数据体积大，勾选时才加载。
+// 动画演示交给 event-demo.js 的播放器，这里只负责把数据组装成 scene。
+import { createDemoPlayer } from './event-demo.js';
+
 const MODULE_URL = import.meta.url;
 
 // 初始视野比现代中国大出一圈，历史疆域与古地名里超出今日国界的部分（和林、奴儿干、碎叶等）也看得见
 const INITIAL_BOUNDS = [[8, 56], [60, 150]];
 // 地形底图覆盖范围，拖出这个范围后地图留白
 const TERRAIN_BOUNDS = [[-5, 25], [70, 180]];
+
+const POINT_LAYERS = [
+    { id: 'culture', pane: 'culture', color: '#165dff', radius: 6, labelZoom: 7, label: it => it.name },
+    { id: 'poems', pane: 'poems', color: '#7b5cd6', radius: 5.5, labelZoom: 7, label: it => `${it.author}·${it.name}` },
+    { id: 'figures', pane: 'figures', color: '#b0623a', radius: 6.5, labelZoom: 6, label: it => it.name },
+    { id: 'economy', pane: 'economy', color: '#12a150', radius: 5.5, labelZoom: 7, label: it => it.name }
+];
 
 let L = null;
 let map = null;
@@ -20,12 +29,16 @@ let provincesLayer = null;
 let provinceLabelLayer = null;
 let citiesLayer = null;
 let groups = null;
-let categories = {};
+let player = null;
+let catColors = {};
+let refIndex = {};
 let rootEl = null;
-let fullscreenNotifier = null;
+let hostRef = null;
 let cssFullscreen = false;
-let renderedEvents = [];
-let state = { year: 0, eraStart: 0, layers: new Set() };
+let linkHandler = null;
+let state = { year: 0, eraStart: 0, layers: new Set(), excluded: new Set() };
+let lastSig = '';
+let lastResult = null;
 
 function assetUrl(relative) {
     return new URL(relative, MODULE_URL).href;
@@ -51,10 +64,22 @@ async function ensureLeaflet() {
 }
 
 async function loadData() {
-    const [provinces, territories, places, culture, events, geography] = await Promise.all(
-        ['china-provinces.json', 'territories.json', 'places.json', 'culture.json', 'events.json', 'geography.json']
-            .map(name => fetch(assetUrl(`../data/${name}`)).then(r => r.json())));
-    return { provinces, territories, places, culture, events, geography };
+    const names = ['china-provinces.json', 'territories.json', 'places.json', 'geography.json',
+        'culture.json', 'poems.json', 'figures.json', 'economy.json',
+        'routes.json', 'capitals.json', 'eras.json', 'events.json', 'demos.json'];
+    const parts = await Promise.all(names.map(async name => {
+        try {
+            const r = await fetch(assetUrl(`../data/${name}`));
+            return r.ok ? await r.json() : null;
+        } catch (err) {
+            console.error(`图层数据加载失败：${name}`, err);
+            return null;
+        }
+    }));
+
+    const out = {};
+    names.forEach((name, i) => { out[name.replace('.json', '')] = parts[i] || (name === 'geography' || name === 'eras' || name === 'demos' ? {} : []); });
+    return out;
 }
 
 function ensureCities() {
@@ -85,16 +110,222 @@ function yearText(year) {
     return (year < 0 ? `公元前${-year}` : `公元${year}`) + '年';
 }
 
+function shortYear(year) {
+    if (year == null) return '?';
+    return year < 0 ? `前${-year}` : `${year}`;
+}
+
 function spanText(start, end) {
     return `${yearText(start)} — ${yearText(end)}`;
 }
 
-function popupHtml(title, meta, desc) {
-    return `<div class="km-pop">`
-        + `<div class="km-pop-title">${esc(title)}</div>`
-        + (meta ? `<div class="km-pop-meta">${meta}</div>` : '')
-        + (desc ? `<div class="km-pop-desc">${esc(desc)}</div>` : '')
+// 诗词只有 year、名人只有 birth/death、其余用 start/end，统一成区间后所有点图层共用一套过滤
+function beginOf(item) {
+    return item.start ?? item.year ?? item.birth;
+}
+
+function endOf(item) {
+    return item.end ?? (item.death != null ? item.death : 2026);
+}
+
+function colorOf(layerId, item) {
+    return (catColors[layerId] || {})[item.category]
+        || (POINT_LAYERS.find(p => p.id === layerId) || {}).color || '#165dff';
+}
+
+function metaHtml(text) {
+    return `<div class="km-pop-meta">${text}</div>`;
+}
+
+function quoteHtml(lines) {
+    return lines ? `<div class="km-pop-quote">${esc(lines)}</div>` : '';
+}
+
+function tagsHtml(items) {
+    return items && items.length
+        ? `<div class="km-pop-tags">${items.map(t => `<span>${esc(t)}</span>`).join('')}</div>`
+        : '';
+}
+
+// 跨图层引用写成 chip，点击后定位到对方并弹出详情，让各图层连成一张网
+function linksHtml(links) {
+    if (!links || !links.length) return '';
+    const chips = links.map(name => {
+        const kind = refIndex[`figures:${name}`] ? 'figures'
+            : refIndex[`events:${name}`] ? 'events'
+                : refIndex[`poems:${name}`] ? 'poems'
+                    : refIndex[`culture:${name}`] ? 'culture'
+                        : refIndex[`economy:${name}`] ? 'economy' : null;
+        return kind
+            ? `<button type="button" class="km-pop-link" data-ref="${kind}:${esc(name)}">${esc(name)}</button>`
+            : `<span class="km-pop-link plain">${esc(name)}</span>`;
+    }).join('');
+    return `<div class="km-pop-links">${chips}</div>`;
+}
+
+function demoBtnHtml(kind, key, label) {
+    return `<button type="button" class="km-pop-demo" data-demo="${kind}:${esc(key)}">▶ ${esc(label)}</button>`;
+}
+
+function popupShell(title, meta, body, foot) {
+    return `<div class="km-pop"><div class="km-pop-title">${esc(title)}</div>`
+        + (meta ? metaHtml(meta) : '')
+        + (body || '')
+        + (foot || '')
         + `</div>`;
+}
+
+function popupForLayer(layerId, it) {
+    const color = colorOf(layerId, it);
+    const dot = `<i class="km-pop-dot" style="background:${color}"></i>`;
+    const life = layerId === 'figures'
+        ? `${shortYear(it.birth)}—${shortYear(it.death)} · ${esc(it.place)}`
+        : `${esc(it.category)} · ${esc(it.place)} · ${esc(spanText(beginOf(it), endOf(it)))}`;
+
+    if (layerId === 'poems') {
+        const foot = linksHtml([it.author, ...(it.links || [])]);
+        return popupShell(it.name,
+            `${dot}${esc(it.author)} · ${esc(it.dynasty)} · ${yearText(it.year)} · ${esc(it.place)}`,
+            quoteHtml(it.lines) + `<div class="km-pop-desc">${esc(it.note)}</div>`, foot);
+    }
+
+    if (layerId === 'figures') {
+        const hasTrail = it.trail && it.trail.length > 2;
+        const foot = linksHtml([...(it.works || []), ...(it.links || [])])
+            + (hasTrail ? demoBtnHtml('trail', it.name, '足迹演示') : '');
+        return popupShell(it.name,
+            `${dot}${esc(it.category)} · ${esc(it.role)} · ${esc(it.place)}`,
+            `<div class="km-pop-desc">${esc(it.deeds)}</div>`, foot);
+    }
+
+    const foot = linksHtml(it.links || []);
+    return popupShell(it.name,
+        `${dot}${esc(it.category)} · ${esc(it.place)} · ${esc(life)}`,
+        `<div class="km-pop-desc">${esc(it.desc)}</div>`, foot);
+}
+
+function drawGeography(counts) {
+    const { year } = state;
+    const geo = data.geography || { countries: [], peoples: [] };
+    const peoples = (geo.peoples || []).filter(p => p.start <= year && year <= p.end);
+    counts.geo = (geo.countries || []).length + peoples.length;
+    if (!state.layers.has('geo')) return;
+
+    for (const c of geo.countries || []) {
+        L.marker([c.lat, c.lon], {
+            icon: L.divIcon({ className: 'km-anchor', html: '', iconSize: [0, 0] }),
+            interactive: false
+        }).bindTooltip(esc(c.name), {
+            permanent: true, direction: 'center', className: 'km-country-label'
+        }).addTo(groups.geo);
+    }
+
+    for (const p of peoples) {
+        L.marker([p.lat, p.lon], {
+            icon: L.divIcon({ className: 'km-anchor', html: '', iconSize: [0, 0] })
+        }).bindPopup(popupShell(p.name, spanText(p.start, p.end), `<div class="km-pop-desc">${esc(p.note)}</div>`))
+            .bindTooltip(esc(p.name), {
+                permanent: true, direction: 'center', className: 'km-people-label'
+            })
+            .addTo(groups.geo);
+    }
+}
+
+function drawTerritories(counts, legend) {
+    const { year } = state;
+    const visible = (data.territories || []).filter(t => t.start <= year && year <= t.end);
+    counts.territory = visible.length;
+    if (!state.layers.has('territory')) return visible;
+
+    for (const t of visible) {
+        legend.push({ name: t.name, color: t.color });
+        const rings = t.polygons.map(ring => ring.map(([lon, lat]) => [lat, lon]));
+        const capital = t.capital
+            ? `<div class="km-pop-capital">都城：${esc(t.capital.name)}</div>`
+            : '';
+        const cap = capitalEntry(t);
+        const moves = capitalMoves(cap);
+        const polygon = L.polygon(rings, {
+            pane: 'territory', color: t.color, weight: 1.8, fillColor: t.color, fillOpacity: 0.42
+        }).bindPopup(() => popupShell(t.name, spanText(t.start, t.end),
+            `<div class="km-pop-desc">${esc(t.note)}</div>${capital}${moves}`
+            + (cap ? demoBtnHtml('capitals', cap.polity, '迁都演示') : '')))
+            .bindTooltip(esc(t.name), { permanent: true, direction: 'center', className: 'km-territory-label' })
+            .on('mouseover', function () { this.setStyle({ weight: 3 }); })
+            .on('mouseout', function () { this.setStyle({ weight: 1.8 }); })
+            .addTo(groups.territory);
+
+        polygon.bringToFront();
+
+        if (t.capital) {
+            L.marker([t.capital.lat, t.capital.lon], {
+                icon: L.divIcon({
+                    className: 'km-capital', html: '<span class="km-capital-dot"></span>',
+                    iconSize: [13, 13], iconAnchor: [6.5, 6.5]
+                })
+            }).bindPopup(popupShell(t.capital.name, `${esc(t.name)}都城`, ''))
+                .bindTooltip(esc(t.capital.name), { direction: 'bottom', offset: [0, 8], className: 'km-tip' })
+                .addTo(groups.territory);
+        }
+    }
+
+    return visible;
+}
+
+function sharesToken(a, b) {
+    if (a.includes(b) || b.includes(a)) return true;
+    for (let i = 0; i + 2 <= a.length; i++) {
+        if (b.includes(a.slice(i, i + 2))) return true;
+    }
+    return false;
+}
+
+// 都城变迁数据按政权名单独存放，名字是"北宋南宋"这类合写，只能按包含关系对上疆域要素
+function capitalEntry(territory) {
+    return (data.capitals || []).find(c => c.moves && c.moves.length > 1
+        && sharesToken(territory.name, c.polity)) || null;
+}
+
+function capitalMoves(entry) {
+    if (!entry) return '';
+    const rows = entry.moves.map(m => `<li><b>${esc(yearText(m.year))}</b>${esc(m.name)}<span>${esc(m.note || '')}</span></li>`).join('');
+    return `<div class="km-pop-capital">都城变迁</div><ul class="km-pop-moves">${rows}</ul>`;
+}
+
+function drawCapitalArrows(counts) {
+    if (!state.layers.has('territory')) return;
+    const { year } = state;
+    for (const c of data.capitals || []) {
+        if (c.start > year || year > c.end || !c.moves || c.moves.length < 2) continue;
+        for (let i = 1; i < c.moves.length; i++) {
+            const a = c.moves[i - 1];
+            const b = c.moves[i];
+            if (b.year > year) continue;
+            const pts = bend([[a.lat, a.lon], [b.lat, b.lon]], 0.18);
+            L.polyline(pts, { pane: 'routes', color: '#8b5a2b', weight: 1.6, opacity: .8, dashArray: '5 5', interactive: false }).addTo(groups.routes);
+            L.marker(b, {
+                pane: 'routes', interactive: false,
+                icon: L.divIcon({ className: 'km-move-flag', html: '<i></i>', iconSize: [0, 0] })
+            }).addTo(groups.routes);
+            counts.capitals++;
+        }
+    }
+}
+
+function bend(pts, k) {
+    if (pts.length === 2) {
+        const [a, b] = pts;
+        const out = [];
+        for (let i = 0; i <= 16; i++) {
+            const u = i / 16;
+            const v = 1 - u;
+            const cLat = (a[0] + b[0]) / 2 - (b[1] - a[1]) * k;
+            const cLon = (a[1] + b[1]) / 2 + (b[0] - a[0]) * k;
+            out.push([v * v * a[0] + 2 * v * u * cLat + u * u * b[0], v * v * a[1] + 2 * v * u * cLon + u * u * b[1]]);
+        }
+        return out;
+    }
+    return pts;
 }
 
 function addGraticule() {
@@ -112,7 +343,7 @@ function namedCount(collection) {
 
 // 现代中国陆地作为底色，历史疆域叠在其上，读图时始终有今日版图作参照
 function buildLandLayer() {
-    return L.geoJSON(data.provinces, {
+    return L.geoJSON(data['china-provinces'], {
         pane: 'land',
         interactive: false,
         style: feature => feature.properties.name
@@ -131,19 +362,20 @@ function buildTerrainLayer() {
 }
 
 function buildProvinceLayer() {
+    const provinces = data['china-provinces'];
     const provinceStyle = feature => feature.properties.name
         ? { pane: 'base', color: '#a9b3bd', weight: 1, fillColor: '#ffffff', fillOpacity: 0 }
         : { pane: 'base', color: '#a9b3bd', weight: 1.2, dashArray: '4 4', fillOpacity: 0 };
 
-    const polygons = L.geoJSON(data.provinces, {
+    const polygons = L.geoJSON(provinces, {
         style: provinceStyle,
         onEachFeature: (feature, layer) => {
             const name = feature.properties.name;
-            if (name) layer.bindPopup(popupHtml(name, '现代省份', ''));
+            if (name) layer.bindPopup(popupShell(name, '现代省份', ''));
         }
     });
 
-    const labels = data.provinces.features
+    const labels = provinces.features
         .filter(f => f.properties.name && f.properties.label)
         .map(f => L.marker([f.properties.label[1], f.properties.label[0]], {
             icon: L.divIcon({ className: 'km-anchor', html: '', iconSize: [0, 0] }),
@@ -163,88 +395,26 @@ function buildCityLayer() {
             const name = feature.properties.name;
             if (!name) return;
             layer.bindTooltip(esc(name), { direction: 'center', className: 'km-tip' })
-                .bindPopup(popupHtml(name, '现代地级市', ''));
+                .bindPopup(popupShell(name, '现代地级市', ''));
         }
     });
 }
 
-function drawGeography(counts) {
+
+function filtered(list, layerId) {
     const { year } = state;
-    const peoples = data.geography.peoples.filter(p => p.start <= year && year <= p.end);
-    counts.geo = data.geography.countries.length + peoples.length;
-    if (!state.layers.has('geo')) return;
-
-    for (const c of data.geography.countries) {
-        L.marker([c.lat, c.lon], {
-            icon: L.divIcon({ className: 'km-anchor', html: '', iconSize: [0, 0] }),
-            interactive: false
-        }).bindTooltip(esc(c.name), {
-            permanent: true, direction: 'center', className: 'km-country-label'
-        }).addTo(groups.geo);
-    }
-
-    for (const p of peoples) {
-        L.marker([p.lat, p.lon], {
-            icon: L.divIcon({ className: 'km-anchor', html: '', iconSize: [0, 0] })
-        }).bindPopup(popupHtml(p.name, spanText(p.start, p.end), p.note))
-            .bindTooltip(esc(p.name), {
-                permanent: true, direction: 'center', className: 'km-people-label'
-            })
-            .addTo(groups.geo);
-    }
-}
-
-function drawTerritories(counts, legend) {
-    const { year } = state;
-    const visible = data.territories.filter(t => t.start <= year && year <= t.end);
-    counts.territory = visible.length;
-    if (!state.layers.has('territory')) return visible;
-
-    for (const t of visible) {
-        legend.push({ name: t.name, color: t.color });
-        const rings = t.polygons.map(ring => ring.map(([lon, lat]) => [lat, lon]));
-        const capital = t.capital
-            ? `<div class="km-pop-capital">都城：${esc(t.capital.name)}</div>`
-            : '';
-        const polygon = L.polygon(rings, {
-            pane: 'territory',
-            color: t.color,
-            weight: 1.8,
-            fillColor: t.color,
-            fillOpacity: 0.42
-        }).bindPopup(
-            `<div class="km-pop">`
-            + `<div class="km-pop-title">${esc(t.name)}</div>`
-            + `<div class="km-pop-meta">${esc(spanText(t.start, t.end))}</div>`
-            + capital
-            + `<div class="km-pop-desc">${esc(t.note)}</div>`
-            + `</div>`)
-            .bindTooltip(esc(t.name), { permanent: true, direction: 'center', className: 'km-territory-label' })
-            .on('mouseover', function () { this.setStyle({ weight: 3 }); })
-            .on('mouseout', function () { this.setStyle({ weight: 1.8 }); })
-            .addTo(groups.territory);
-
-        polygon.bringToFront();
-
-        if (t.capital) {
-            L.marker([t.capital.lat, t.capital.lon], {
-                icon: L.divIcon({
-                    className: 'km-capital', html: '<span class="km-capital-dot"></span>',
-                    iconSize: [13, 13], iconAnchor: [6.5, 6.5]
-                })
-            }).bindPopup(popupHtml(t.capital.name, `${esc(t.name)}都城`, ''))
-                .bindTooltip(esc(t.capital.name), { direction: 'bottom', offset: [0, 8], className: 'km-tip' })
-                .addTo(groups.territory);
-        }
-    }
-
-    return visible;
+    const skip = state.excluded;
+    return (list || []).filter(it => {
+        const start = beginOf(it);
+        if (start == null || start > year || endOf(it) < year) return false;
+        return !skip.has(`${layerId}:${it.category}`);
+    });
 }
 
 function visiblePlaces(territories) {
     const { year } = state;
     const capitals = territories.map(t => t.capital?.name).filter(Boolean);
-    const candidates = data.places
+    const candidates = (data.places || [])
         .filter(p => p.start <= year && year <= p.end)
         // 都城优先，其次存在时间早的先占位，保证被去重掉的是次要条目
         .sort((a, b) => (a.kind === '都城' ? 0 : 1) - (b.kind === '都城' ? 0 : 1) || a.start - b.start);
@@ -285,10 +455,9 @@ function drawPlaces(territories, counts) {
                 html: '<span class="km-place-dot"></span>',
                 iconSize: [9, 9], iconAnchor: [4.5, 4.5]
             })
-        }).bindPopup(popupHtml(
-            p.name,
+        }).bindPopup(() => popupShell(p.name,
             `${esc(p.kind)} · ${esc(p.modern)} · ${esc(spanText(p.start, p.end))}`,
-            p.desc));
+            `<div class="km-pop-desc">${esc(p.desc)}</div>`));
 
         marker.bindTooltip(esc(p.name), alwaysLabel
             ? {
@@ -301,96 +470,270 @@ function drawPlaces(territories, counts) {
     }
 }
 
-function drawCulture(counts) {
-    const { year } = state;
-    const visible = data.culture.filter(c => c.start <= year && year <= c.end);
-    counts.culture = visible.length;
-    if (!state.layers.has('culture')) return;
+// 文化/诗词/名人/经济四个点图层结构一致，共用一套画法，差别只在配色与弹窗
+function drawPoints(def, items, counts) {
+    counts[def.id] = items.length;
+    if (!state.layers.has(def.id)) return;
 
-    for (const c of visible) {
-        const color = categories[c.category] || '#165dff';
-        L.circleMarker([c.lat, c.lon], {
-            pane: 'culture',
-            radius: 6, color: '#fff', weight: 1.5, fillColor: color, fillOpacity: 0.95
-        }).bindPopup(popupHtml(
-            c.name,
-            `${esc(c.category)} · ${esc(c.place)} · ${esc(spanText(c.start, c.end))}`,
-            c.desc))
-            .bindTooltip(esc(c.name), { direction: 'top', className: 'km-tip' })
-            .addTo(groups.culture);
+    const group = groups[def.id];
+    const zoom = map.getZoom();
+    for (const it of items) {
+        const color = colorOf(def.id, it);
+        const marker = L.circleMarker([it.lat, it.lon], {
+            pane: def.pane, radius: def.radius, color: '#fff', weight: 1.4, fillColor: color, fillOpacity: 0.94
+        }).bindPopup(() => popupForLayer(def.id, it));
+
+        marker.bindTooltip(esc(def.label(it)), zoom >= def.labelZoom
+            ? { permanent: true, direction: 'right', offset: [7, 0], className: `km-dot-label km-dot-${def.id}` }
+            : { direction: 'top', className: 'km-tip' });
+
+        marker.addTo(group);
+        refIndex[`${def.id}:${it.name}`] = marker;
     }
 }
 
-function drawEvents(counts, eventList) {
+function routePath(route) {
+    const stops = (route.stops || []).map(s => [s.lat, s.lon]);
+    if (stops.length < 2) return [];
+    const out = [];
+    for (let i = 1; i < stops.length; i++) {
+        const seg = bend([stops[i - 1], stops[i]], 0.12);
+        out.push(...(i === 1 ? seg : seg.slice(1)));
+    }
+    return out;
+}
+
+function drawRoutes(counts) {
+    const { year } = state;
+    const visible = (data.routes || []).filter(r => r.start <= year && year <= r.end);
+    counts.routes = visible.length;
+    if (!state.layers.has('routes')) return;
+
+    for (const r of visible) {
+        const pts = routePath(r);
+        if (pts.length < 2) continue;
+        const color = r.color || (catColors.routes || {})[r.category] || '#c9a24a';
+        const line = L.polyline(pts, {
+            pane: 'routes', color, weight: 2.6, opacity: 0.9, dashArray: r.category === '其他' ? null : '9 6'
+        }).bindPopup(() => popupShell(r.name,
+            `${esc(r.category)} · ${esc(spanText(r.start, r.end))}`,
+            `<div class="km-pop-desc">${esc(r.desc)}</div>`
+            + `<ol class="km-pop-stops">${(r.stops || []).map(s => `<li><b>${esc(yearText(s.year))}</b>${esc(s.label)}<span>${esc(s.note || '')}</span></li>`).join('')}</ol>`,
+            demoBtnHtml('route', r.name, '路线演示')))
+            .addTo(groups.routes);
+
+        const mid = pts[Math.floor(pts.length / 2)];
+        L.marker(mid, {
+            pane: 'routes', interactive: false,
+            icon: L.divIcon({ className: 'km-route-label', html: `<span style="color:${color}">${esc(r.name)}</span>`, iconSize: [0, 0] })
+        }).addTo(groups.routes);
+        refIndex[`routes:${r.name}`] = line;
+    }
+}
+
+function drawEvents(counts) {
     const { year, eraStart } = state;
-    const visible = data.events
+    const demos = data.demos || {};
+    const visible = (data.events || [])
         .filter(e => e.year >= eraStart && e.year <= year)
         .sort((a, b) => b.year - a.year);
     counts.events = visible.length;
-    renderedEvents = [];
     if (!state.layers.has('events')) return;
 
     for (const e of visible) {
+        const hasDemo = !!demos[e.name];
         const marker = L.marker([e.lat, e.lon], {
             icon: L.divIcon({
                 className: 'km-event', html: '<span class="km-event-dot"></span>',
                 iconSize: [13, 13], iconAnchor: [6.5, 6.5]
             })
-        }).bindPopup(popupHtml(e.name, `${esc(yearText(e.year))} · ${esc(e.place)}`, e.desc))
+        }).bindPopup(() => popupShell(e.name,
+            `${esc(yearText(e.year))} · ${esc(e.place)}`,
+            `<div class="km-pop-desc">${esc(e.desc)}</div>`,
+            hasDemo ? demoBtnHtml('event', e.name, '动画演示') : ''))
             .bindTooltip(esc(e.name), { direction: 'top', className: 'km-tip' })
             .addTo(groups.events);
 
-        renderedEvents.push(marker);
-        eventList.push({ year: e.year, name: e.name, place: e.place, desc: e.desc });
+        refIndex[`events:${e.name}`] = marker;
     }
 }
 
-function render() {
-    const counts = { provinces: 0, cities: 0, geo: 0, territory: 0, places: 0, culture: 0, events: 0 };
-    const legend = [];
-    const eventList = [];
+function sceneForEvent(name) {
+    const demo = (data.demos || {})[name];
+    if (!demo) return null;
+    const ev = (data.events || []).find(e => e.name === name);
+    return { title: name, dur: demo.dur, sides: demo.sides, steps: demo.steps, intro: ev ? ev.desc : '' };
+}
 
-    counts.provinces = namedCount(data.provinces);
+// 人物足迹、都城迁转、既有路线都复用同一个播放器，数据不必各写一份动画
+function sceneForTrail(name) {
+    const f = (data.figures || []).find(it => it.name === name);
+    if (!f || !f.trail || f.trail.length < 3) return null;
+    const steps = [{ t: 0, kind: 'cap', cap: `${f.name} · ${f.role}` }];
+    const span = f.trail.length;
+    f.trail.forEach((p, i) => {
+        const t = Math.min(0.94, 0.05 + i * (0.85 / span));
+        steps.push({ t, kind: 'point', lon: p.lon, lat: p.lat, label: p.label, side: '足迹', sym: i === 0 ? 'dot' : 'city', cap: `${yearText(p.year)} ${p.label}${p.note ? ` · ${p.note}` : ''}` });
+        if (i > 0) {
+            const q = f.trail[i - 1];
+            steps.push({ t: Math.min(0.95, t + 0.01), kind: 'arrow', from: [q.lon, q.lat], to: [p.lon, p.lat], side: '足迹', curve: 0.15, dash: true });
+        }
+    });
+    steps.push({ t: 0.99, kind: 'cap', cap: `${f.deeds}` });
+    return { title: `${f.name}的足迹`, dur: 14 + span * 1.6, sides: { 足迹: '#8b5a2b' }, steps };
+}
+
+function sceneForCapitals(polity) {
+    const hit = (data.capitals || []).find(c => c.polity === polity);
+    if (!hit || !hit.moves || hit.moves.length < 2) return null;
+    const steps = [{ t: 0, kind: 'cap', cap: `${hit.polity}的都城一路搬过 ${hit.moves.length - 1} 次` }];
+    hit.moves.forEach((m, i) => {
+        const t = Math.min(0.92, 0.06 + i * (0.8 / hit.moves.length));
+        steps.push({ t, kind: 'point', lon: m.lon, lat: m.lat, label: m.name, side: '都', sym: 'star', cap: `${yearText(m.year)} ${m.name} · ${m.note || ''}` });
+        if (i > 0) {
+            const q = hit.moves[i - 1];
+            steps.push({ t: t + 0.01, kind: 'arrow', from: [q.lon, q.lat], to: [m.lon, m.lat], side: '迁', curve: 0.2 });
+        }
+    });
+    return { title: `${hit.polity}迁都`, dur: 10 + hit.moves.length * 2.4, sides: { 都: '#b03a2e', 迁: '#8b5a2b' }, steps };
+}
+
+function sceneForRoute(name) {
+    const r = (data.routes || []).find(x => x.name === name);
+    if (!r || !r.stops || r.stops.length < 2) return null;
+    const steps = [{ t: 0, kind: 'cap', cap: r.desc }];
+    r.stops.forEach((s, i) => {
+        const t = Math.min(0.95, 0.04 + i * (0.9 / r.stops.length));
+        steps.push({ t, kind: 'point', lon: s.lon, lat: s.lat, label: s.label, side: '线', sym: 'city', cap: `${yearText(s.year)} ${s.label}${s.note ? ` · ${s.note}` : ''}` });
+    });
+    steps.push({ t: 0.99, kind: 'route', ref: r.name });
+    return { title: r.name, dur: 12 + r.stops.length * 1.8, sides: { 线: r.color || '#c9a24a' }, steps };
+}
+
+function startScene(scene) {
+    if (!scene || !player) return false;
+    const ok = player.play(scene);
+    if (ok) hostRef?.invokeMethodAsync('OnDemoStart');
+    return ok;
+}
+
+function focusRef(key) {
+    const target = refIndex[key];
+    if (!target) return;
+    const latlng = target.getLatLng ? target.getLatLng() : target.getBounds?.().getCenter();
+    if (!latlng) return;
+    map.closePopup();
+    const still = map.getZoom() >= 6 && map.getCenter().equals(latlng, 6);
+    if (still) {
+        target.openPopup?.();
+        return;
+    }
+    // 平移动画结束后再弹窗，否则弹窗会被 setView 的落点变化甩开
+    map.once('moveend', () => target.openPopup?.());
+    map.setView(latlng, Math.max(map.getZoom(), 6), { animate: true });
+}
+
+function onPopupClick(e) {
+    const demo = e.target.closest('[data-demo]');
+    const link = e.target.closest('[data-ref]');
+    if (!demo && !link) return;
+    // 不阻断的话这次点击会冒泡到地图，Leaflet 的 closePopupOnClick 会把刚打开的详情关掉
+    e.stopPropagation();
+
+    if (demo) {
+        const [kind, key] = demo.dataset.demo.split(/:(.+)/);
+        const scene = kind === 'event' ? sceneForEvent(key)
+            : kind === 'trail' ? sceneForTrail(key)
+                : kind === 'capitals' ? sceneForCapitals(key)
+                    : kind === 'route' ? sceneForRoute(key) : null;
+        if (scene) {
+            map.closePopup();
+            startScene(scene);
+        }
+        return;
+    }
+
+    focusRef(link.dataset.ref);
+}
+
+function collectVisible() {
+    return {
+        culture: filtered(data.culture, 'culture'),
+        // 诗词写成后就一直存在，按年份累加而不是只取本朝代，越往后地图上的文学版图越丰富
+        poems: filtered(data.poems, 'poems'),
+        figures: filtered(data.figures, 'figures'),
+        economy: filtered(data.economy, 'economy'),
+        routes: (data.routes || []).filter(r => r.start <= state.year && state.year <= r.end
+            && !state.excluded.has(`routes:${r.category}`)),
+        territories: (data.territories || []).filter(t => t.start <= state.year && state.year <= t.end),
+        events: (data.events || []).filter(e => e.year >= state.eraStart && e.year <= state.year)
+    };
+}
+
+function signatureOf(vis) {
+    return [state.year, state.eraStart, map.getZoom(),
+        [...state.layers].sort().join(','), [...state.excluded].sort().join(','),
+        vis.culture.length, vis.poems.length, vis.figures.length, vis.economy.length,
+        vis.routes.length, vis.territories.length, vis.events.length].join('|');
+}
+
+function render() {
+    const vis = collectVisible();
+    // 时间轴播放时每帧都在重算，画面没变化就跳过整轮 DOM 重建
+    const sig = signatureOf(vis);
+    if (sig === lastSig && lastResult) return lastResult;
+    lastSig = sig;
+
+    const counts = { provinces: 0, cities: 0, geo: 0, territory: 0, places: 0, routes: 0, capitals: 0, culture: 0, poems: 0, figures: 0, economy: 0, events: 0 };
+    const legend = [];
+
+    counts.provinces = namedCount(data['china-provinces']);
     // -1 表示数据尚未加载，面板上显示为「勾选后加载」
     counts.cities = citiesData ? citiesData.features.length : -1;
 
-    const showLand = state.layers.has('geo');
-    if (showLand && !map.hasLayer(landLayer)) landLayer.addTo(map);
-    else if (!showLand && map.hasLayer(landLayer)) map.removeLayer(landLayer);
+    toggleLayer('geo', landLayer);
+    toggleLayer('terrain', terrainLayer);
+    syncProvinces();
+    syncCities();
 
-    const showTerrain = state.layers.has('terrain');
-    if (showTerrain && !map.hasLayer(terrainLayer)) terrainLayer.addTo(map);
-    else if (!showTerrain && map.hasLayer(terrainLayer)) map.removeLayer(terrainLayer);
-
-    const showProvinces = state.layers.has('provinces');
-    if (showProvinces && !map.hasLayer(provincesLayer)) {
-        provincesLayer.addTo(map);
-        provinceLabelLayer.addTo(map);
-    } else if (!showProvinces && map.hasLayer(provincesLayer)) {
-        map.removeLayer(provincesLayer);
-        map.removeLayer(provinceLabelLayer);
-    }
-
-    const showCities = state.layers.has('cities') && !!citiesData;
-    if (showCities && !citiesLayer) citiesLayer = buildCityLayer();
-    if (showCities && !map.hasLayer(citiesLayer)) {
-        citiesLayer.addTo(map);
-    } else if (!showCities && citiesLayer && map.hasLayer(citiesLayer)) {
-        map.removeLayer(citiesLayer);
-    }
-
-    groups.geo.clearLayers();
-    groups.territory.clearLayers();
-    groups.culture.clearLayers();
-    groups.events.clearLayers();
+    for (const key of Object.keys(groups)) groups[key].clearLayers();
+    refIndex = {};
 
     drawGeography(counts);
     const territories = drawTerritories(counts, legend);
     drawPlaces(territories, counts);
-    drawCulture(counts);
-    drawEvents(counts, eventList);
+    drawCapitalArrows(counts);
+    for (const def of POINT_LAYERS) drawPoints(def, vis[def.id], counts);
+    drawRoutes(counts);
+    drawEvents(counts);
 
-    return { ...counts, legend, eventList };
+    lastResult = { ...counts, legend };
+    return lastResult;
+}
+
+function toggleLayer(id, layer) {
+    if (!layer) return;
+    const on = state.layers.has(id);
+    if (on && !map.hasLayer(layer)) layer.addTo(map);
+    else if (!on && map.hasLayer(layer)) map.removeLayer(layer);
+}
+
+function syncProvinces() {
+    const on = state.layers.has('provinces');
+    if (on && !map.hasLayer(provincesLayer)) {
+        provincesLayer.addTo(map);
+        provinceLabelLayer.addTo(map);
+    } else if (!on && map.hasLayer(provincesLayer)) {
+        map.removeLayer(provincesLayer);
+        map.removeLayer(provinceLabelLayer);
+    }
+}
+
+function syncCities() {
+    const on = state.layers.has('cities') && !!citiesData;
+    if (on && !citiesLayer) citiesLayer = buildCityLayer();
+    if (on && !map.hasLayer(citiesLayer)) citiesLayer.addTo(map);
+    else if (!on && citiesLayer && map.hasLayer(citiesLayer)) map.removeLayer(citiesLayer);
 }
 
 function isFullscreen() {
@@ -399,14 +742,13 @@ function isFullscreen() {
 
 function applySize() {
     if (!map) return;
-    // 尺寸变化带过渡动画，稍后再量一次容器
     map.invalidateSize();
     setTimeout(() => { if (map) map.invalidateSize(); }, 250);
 }
 
 function onFullscreenChange() {
     applySize();
-    fullscreenNotifier?.invokeMethodAsync('OnFullscreenChange', isFullscreen());
+    hostRef?.invokeMethodAsync('OnFullscreenChange', isFullscreen());
 }
 
 // 内嵌页面或权限受限时原生全屏不可用，退回到铺满视口
@@ -417,11 +759,13 @@ function setCssFullscreen(on) {
     if (on) document.addEventListener('keydown', onEscKey);
     else document.removeEventListener('keydown', onEscKey);
     applySize();
-    fullscreenNotifier?.invokeMethodAsync('OnFullscreenChange', isFullscreen());
+    hostRef?.invokeMethodAsync('OnFullscreenChange', isFullscreen());
 }
 
 function onEscKey(e) {
-    if (e.key === 'Escape') setCssFullscreen(false);
+    if (e.key !== 'Escape') return;
+    if (player && player.isRunning()) player.stop();
+    else if (cssFullscreen) setCssFullscreen(false);
 }
 
 export async function toggleFullscreen() {
@@ -450,34 +794,32 @@ export async function toggleFullscreen() {
     return isFullscreen();
 }
 
-export async function init(containerId, cultureCategories, fullscreenRef) {
+// categoryColors 由页面下发，保证地图上的点和面板图例用同一套配色
+export async function init(containerId, categoryColors, dotnetRef) {
     await ensureLeaflet();
     data = await loadData();
-    categories = cultureCategories || {};
+    catColors = categoryColors || {};
+    hostRef = dotnetRef || null;
 
     const container = document.getElementById(containerId);
     if (!container) throw new Error(`地图容器不存在：${containerId}`);
 
     // 全屏作用于整块地图区域，时间轴、图例、图层面板一起保留
     rootEl = container.closest('.edu-km-root') || container;
-    fullscreenNotifier = fullscreenRef || null;
     document.addEventListener('fullscreenchange', onFullscreenChange);
+    container.addEventListener('click', onPopupClick);
 
     // 不设 maxBounds：拖到数据边缘后仍可继续拖，范围外留白
     map = L.map(container, {
-        center: [35, 106],
-        zoom: 4,
-        minZoom: 3,
-        maxZoom: 9,
-        zoomControl: false,
-        attributionControl: false
+        center: [35, 106], zoom: 4, minZoom: 3, maxZoom: 9,
+        zoomControl: false, attributionControl: false
     });
     L.control.zoom({ position: 'topleft' }).addTo(map);
 
-    // 底图、地形、政区、疆域、文化各占一层，保证叠放顺序与勾选顺序无关
-    [['land', 200], ['terrain', 210], ['base', 220], ['territory', 240], ['culture', 260]].forEach(([name, z]) => {
-        map.createPane(name).style.zIndex = z;
-    });
+    // 底图、地形、政区、疆域、点图层、路线各占一层，保证叠放顺序与勾选顺序无关
+    [['land', 200], ['terrain', 210], ['base', 220], ['territory', 240], ['routes', 250],
+    ['culture', 260], ['economy', 262], ['poems', 264], ['figures', 266], ['events', 280]]
+        .forEach(([name, z]) => { map.createPane(name).style.zIndex = z; });
 
     addGraticule();
     landLayer = buildLandLayer();
@@ -490,29 +832,137 @@ export async function init(containerId, cultureCategories, fullscreenRef) {
     groups = {
         geo: L.layerGroup().addTo(map),
         territory: L.layerGroup().addTo(map),
+        routes: L.layerGroup().addTo(map),
         culture: L.layerGroup().addTo(map),
+        poems: L.layerGroup().addTo(map),
+        figures: L.layerGroup().addTo(map),
+        economy: L.layerGroup().addTo(map),
         events: L.layerGroup().addTo(map)
     };
+
+    player = createDemoPlayer(L, map, rootEl, name => {
+        const r = (data.routes || []).find(x => x.name === name);
+        return r ? routePath(r) : null;
+    }, () => hostRef?.invokeMethodAsync('OnDemoEnd'));
 
     map.invalidateSize();
     // 首次定位不做动画：后台标签页里 rAF 不触发，动画平移会停在半路，视野就落不到目标范围
     map.fitBounds(INITIAL_BOUNDS, { animate: false });
-    // 缩放后古地名的标签密度策略会变，需要重画
-    map.on('zoomend', () => { if (data && groups) render(); });
+    // 缩放后标签密度策略会变，需要重画
+    map.on('zoomend', () => { if (data && groups) { lastSig = ''; render(); } });
+
+    return data.eras || {};
 }
 
-export async function setState(year, eraStart, layerIds) {
-    state = { year, eraStart, layers: new Set(layerIds || []) };
-    if (state.layers.has('cities')) await ensureCities();
-
+export function setState(year, eraStart, eraEnd, layerIds, excludedCats) {
+    state = {
+        year, eraStart, eraEnd,
+        layers: new Set(layerIds || []),
+        excluded: new Set(excludedCats || [])
+    };
+    if (state.layers.has('cities')) return ensureCities().then(render);
     return render();
 }
 
-export function focusEvent(index) {
-    const marker = renderedEvents[index];
-    if (!marker) return;
-    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 6));
-    marker.openPopup();
+const GUIDE_KINDS = ['events', 'culture', 'poems', 'figures', 'economy', 'routes'];
+
+// 讲解按整个时期取数（不受当前年份截断），这样拖到时期开头也能看到全貌；
+// 地图仍是逐年显示，点讲解条目时页面会把年份推到该条目上
+function inPeriod(start) {
+    return start != null && start >= state.eraStart && start <= state.eraEnd;
+}
+
+function guideText(kind, it) {
+    switch (kind) {
+        case 'poems': return it.lines || it.note;
+        case 'figures': return it.deeds;
+        default: return it.desc;
+    }
+}
+
+function guideSub(kind, it) {
+    switch (kind) {
+        case 'poems': return `${it.author}·${it.category}`;
+        case 'figures': return `${it.category}·${it.role}`;
+        default: return it.category || it.place || '';
+    }
+}
+
+function guideHasDemo(kind, it) {
+    if (kind === 'events') return !!(data.demos || {})[it.name];
+    if (kind === 'figures') return !!(it.trail && it.trail.length > 2);
+    if (kind === 'routes') return !!(it.stops && it.stops.length > 1);
+    return false;
+}
+
+function guideYear(kind, it) {
+    if (kind === 'events') return it.year;
+    if (kind === 'figures') return it.birth;
+    return beginOf(it);
+}
+
+function guideBelongs(kind, it) {
+    if (kind === 'events') return inPeriod(it.year);
+    // 人不能按出生年归代：郭守敬、关汉卿生在宋金，做的事在元，按"这一时期活过"才列得出来
+    if (kind === 'figures') return it.birth <= state.eraEnd && it.death >= state.eraStart;
+    return inPeriod(beginOf(it));
+}
+
+function guideEntries(kinds) {
+    const out = [];
+    for (const kind of kinds) {
+        const source = (data[kind] || []).filter(it => guideBelongs(kind, it));
+        for (const it of source) {
+            if (kind !== 'events' && state.excluded.has(`${kind}:${it.category}`)) continue;
+            out.push({
+                kind,
+                year: guideYear(kind, it),
+                name: it.name,
+                sub: guideSub(kind, it),
+                text: guideText(kind, it) || '',
+                place: it.place || '',
+                hasDemo: guideHasDemo(kind, it)
+            });
+        }
+    }
+    // 讲解按年代正序排，从上往下读就是这个时期一步步走过来
+    out.sort((a, b) => a.year - b.year || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    return out;
+}
+
+// 面板只拉当前分类的条目，避免每次年份变化都把六个图层全量传过互操作层
+export function getGuide(kind) {
+    if (!data) return [];
+    return guideEntries(kind === 'all' ? GUIDE_KINDS : [kind]);
+}
+
+export function focusGuide(kind, name) {
+    const target = refIndex[`${kind}:${name}`];
+    if (!target) return false;
+    const latlng = target.getLatLng ? target.getLatLng() : target.getBounds?.().getCenter();
+    if (!latlng) return false;
+    map.closePopup();
+    map.setView(latlng, Math.max(map.getZoom(), 6), { animate: true });
+    window.setTimeout(() => target.openPopup?.(), 320);
+    return true;
+}
+
+export function startGuideDemo(kind, name) {
+    const scene = kind === 'events' ? sceneForEvent(name)
+        : kind === 'figures' ? sceneForTrail(name)
+            : kind === 'routes' ? sceneForRoute(name) : null;
+    return startScene(scene);
+}
+
+
+export function startDemo(name) {
+    return startScene(sceneForEvent(name));
+}
+
+export function stopDemo() {
+    player?.stop();
+    hostRef?.invokeMethodAsync('OnDemoEnd');
+    return true;
 }
 
 export function invalidate() {
@@ -523,12 +973,19 @@ export function invalidate() {
 
 export function dispose() {
     if (!map) return;
+    player?.destroy();
+    player = null;
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     document.removeEventListener('keydown', onEscKey);
     if (document.fullscreenElement === rootEl) document.exitFullscreen().catch(() => { });
-    if (rootEl) rootEl.classList.remove('km-css-fullscreen');
+    if (rootEl) {
+        rootEl.classList.remove('km-css-fullscreen');
+        rootEl.classList.remove('km-demo-active');
+        const container = rootEl.querySelector('.edu-km-map');
+        container?.removeEventListener('click', onPopupClick);
+    }
     cssFullscreen = false;
-    fullscreenNotifier = null;
+    hostRef = null;
     rootEl = null;
     map.remove();
     map = null;
@@ -538,6 +995,11 @@ export function dispose() {
     provincesLayer = null;
     provinceLabelLayer = null;
     citiesLayer = null;
-    renderedEvents = [];
+    refIndex = {};
+    lastSig = '';
+    lastResult = null;
     data = null;
 }
+
+
+
