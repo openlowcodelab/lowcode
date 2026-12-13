@@ -803,7 +803,8 @@
 
     .edu-km-event-main {
         display: flex;
-        gap: 10px;
+        align-items: baseline;
+        gap: 8px;
         width: 100%;
         padding: 7px 9px 6px;
         border: 0;
@@ -816,7 +817,7 @@
     .edu-km-event-demo {
         display: block;
         width: 100%;
-        padding: 3px 9px 4px 71px;
+        padding: 3px 9px 4px 57px;
         border: 0;
         border-top: 1px dashed rgba(176, 58, 46, .3);
         background: rgba(176, 58, 46, .07);
@@ -832,12 +833,14 @@
             color: #8c2a22;
         }
 
+    /* 年份只当一条时间轴刻度，右对齐收成一列，宽度按最长的"前2150"定 */
     .edu-km-event-year {
         flex: none;
-        width: 62px;
-        font-size: 12px;
+        width: 40px;
+        font-size: 11px;
         font-weight: 600;
         color: #b03a2e;
+        text-align: right;
         font-variant-numeric: tabular-nums;
     }
 
@@ -856,16 +859,25 @@
     }
 
         .edu-km-event-top b {
+            flex: none;
+            max-width: 100%;
             font-size: 13px;
+            line-height: 1.35;
             color: #4a3b2a;
         }
 
-        /* 分类与身份标签跟在名称后面，让每行少一行才能多看几条 */
+        /* 分类与身份标签跟在名称后面，让每行少一行才能多看几条；
+           名称整行不缩，宽度不够时先截标签，别把名称挤成一列一个字 */
         .edu-km-event-top i {
-            flex: none;
+            flex: 0 1 auto;
+            min-width: 0;
             font-style: normal;
             font-size: 11px;
+            line-height: 1.4;
             color: #9a9184;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
     .edu-km-event-text em {
