@@ -102,7 +102,7 @@ export function createSuperMario(canvas, options, callback) {
     let starBeat = 0;
     let starNote = 0;
     const toPoints = (xs) => xs.map(x => ({ x, y: GROUND }));
-    // 跨会话续玩只记「打到第几关」：同难度各存一条，通关或主动重开会抹回第一关
+    // 跨会话续玩只记「打到第几关」：同难度各存一条，通关或主动重开会抹回 1-1
     const resumeKey = "miniGameMarioResume:" + difficulty;
     const readResume = () => {
         try {
@@ -1297,7 +1297,7 @@ export function createSuperMario(canvas, options, callback) {
 
     /** 进密室：把主场景整套实体收起来，出来时原样还回去 */
     function enterRoom(id) {
-        savedMain = { solids, coins, enemies, items, lifts, plants, checkpointIndex };
+        savedMain = { solids, coins, enemies, items, lifts, plants, bars, checkpointIndex };
         buildRoom(id);
         showMessage(`${inRoom.label} · ${inRoom.tip}`, 3.4);
         return solids.find(s => s.arrival);
@@ -1312,6 +1312,7 @@ export function createSuperMario(canvas, options, callback) {
         items = main.items;
         lifts = main.lifts;
         plants = main.plants;
+        bars = main.bars;
         checkpointIndex = main.checkpointIndex;
         inRoom = null;
         savedMain = null;

@@ -149,7 +149,7 @@ const PIECES = {
         { w: 460, ceiling: true, ground: [[0, 140], [340, 120]], lifts: [{ x: 190, y: 400, w: 62, dx: 0, dy: -110, period: 3.2 }], bars: [{ x: 300, y: 250, arms: 2, len: 40, speed: -1.8 }] },
         { w: 440, ceiling: true, blocks: [[120, 300, "brick", null], [160, 300, "brick", null], [200, 300, "question", "flower"]], bars: [{ x: 300, y: 320, arms: 4, len: 44, speed: 1.7 }] },
         { w: 480, ceiling: true, ground: [[0, 120], [240, 100], [420, 60]], platforms: [[150, 350, 80], [340, 310, 70]], bars: [{ x: 240, y: 220, arms: 2, len: 42, speed: -1.4 }] },
-        { w: 420, ceiling: true, stairs: [[120, 410], [160, 370], [200, 330], [240, 370], [280, 410]], bars: [{ x: 200, y: 260, arms: 4, len: 46, speed: 1.6 }] },
+        { w: 420, ceiling: true, stairs: [[120, 410], [160, 370], [200, 330], [240, 370], [280, 410]], bars: [{ x: 60, y: 340, arms: 4, len: 46, speed: 1.6 }] },
         { w: 460, ceiling: true, lifts: [{ x: 180, y: 380, w: 62, dx: 0, dy: -120, period: 3.8 }], enemies: [[360, "koopa"]], bars: [{ x: 320, y: 300, arms: 2, len: 44, speed: 2 }] }
     ]
 };
@@ -219,7 +219,8 @@ const CLASSIC_1_1 = {
 const hits = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /**
- * 在 [fromX, toX] 里找一个能放下 66 宽管道的位置：实地、左右不挨别的管、管顶上方 62px 无遮挡。
+ * 在 [fromX, toX] 里找一个能放下 66 宽管道的位置：实地、左右不挨别的管、管顶上方 62px 无遮挡、
+ * 且整段避开城堡火柱的旋转范围——火柱压住管顶时玩家既站不上去也跳不过去，密室直接变死路。
  * 第一轮还要求不压住小怪——乌龟生成坐标被管道盖住时会被管壁挤到另一侧，龟壳还会卡在管脚反复弹回来；
  * 整段都找不到就让位给管道，密室比这点小瑕疵重要。
  */
@@ -231,6 +232,12 @@ function findPipeSpot(out, fromX, toX) {
             for (const s of out.platforms) if (hits(clear, { x: s[0], y: s[1], w: s[2], h: 26 })) { ok = false; break; }
             if (ok) for (const s of out.blocks) if (hits(clear, { x: s[0], y: s[1], w: 40, h: 40 })) { ok = false; break; }
             if (ok) for (const s of out.stairs) if (hits(clear, { x: s[0], y: s[1], w: 40, h: GROUND - s[1] })) { ok = false; break; }
+            if (ok) for (const b of out.bars) {
+                const nx = Math.max(clear.x, Math.min(b.x, clear.x + clear.w));
+                const ny = Math.max(clear.y, Math.min(b.y, clear.y + clear.h));
+                const reach = b.len + 17;
+                if ((b.x - nx) ** 2 + (b.y - ny) ** 2 <= reach * reach) { ok = false; break; }
+            }
             if (ok) for (const s of out.pipes) if (!(x + 66 + 12 <= s[0] || s[0] + 66 + 12 <= x)) { ok = false; break; }
             if (ok && strict) for (const [ex, kind] of out.enemies) {
                 if (kind === "fish") continue;
@@ -273,14 +280,23 @@ function stamp(target, piece, cursor, world) {
     }
 }
 
-/** 检查点必须落在实地上：否则复活点直接在坑上方，会连续掉命 */
+/** 检查点必须落在实地上、且不被管道盖住：否则复活点悬在坑上或嵌进管壁，会连续掉命 */
 function snapCheckpoints(out, ideal) {
     const inside = (x) => out.ground.some(g => x >= g[0] + 40 && x + 30 <= g[0] + g[1] - 40);
-    if (inside(ideal)) return ideal;
-    const starts = out.ground.map(g => g[0] + 40).filter(x => x >= 120);
-    const behind = starts.filter(x => x < ideal);
-    if (behind.length) return Math.max(...behind);
-    return starts.length ? Math.min(...starts) : 80;
+    const onPipe = (x) => out.pipes.some(p => x + 42 > p[0] && p[0] + 78 > x);
+    let base = ideal;
+    if (!inside(base)) {
+        const starts = out.ground.map(g => g[0] + 40).filter(x => x >= 120);
+        const behind = starts.filter(x => x < ideal);
+        base = behind.length ? Math.max(...behind) : (starts.length ? Math.min(...starts) : 80);
+    }
+    if (inside(base) && !onPipe(base)) return Math.round(base);
+    for (let off = 20; off <= 320; off += 20) {
+        for (const x of [base - off, base + off]) {
+            if (x >= 120 && inside(x) && !onPipe(x)) return Math.round(x);
+        }
+    }
+    return Math.round(base);
 }
 
 function assemble(theme, world, targetOverride) {
